@@ -297,3 +297,47 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .onbbtn{display:block;cursor:pointer;text-align:center}
 .pinfo{margin:10px 16px 0;text-align:left;background:#f7f7f8;border-radius:12px;padding:10px 12px;font-size:13.5px;display:flex;flex-direction:column;gap:6px}
 .pinfo.priv{background:#fff6fb;border:1px solid #fde0f1}.pinfo small{font-size:11px;color:#9a9a9a}.pinfo a{color:#c0007e;font-weight:600;text-decoration:none}
+/* ===== Planilla estilo Excel ===== */
+.plwrap{padding:12px 16px 24px}
+.plgridw{overflow:auto;border:1px solid #e6e6ea;border-radius:12px;max-height:calc(100dvh - 290px);background:#fff;-webkit-overflow-scrolling:touch}
+.plgrid{border-collapse:separate;border-spacing:0;font-size:13px;min-width:1180px;width:100%}
+.plgrid th,.plgrid td{border-bottom:1px solid #eeeef2;border-right:1px solid #f1f1f4;padding:0 8px;height:44px;white-space:nowrap;text-align:left;vertical-align:middle;background:#fff}
+.plgrid thead th{position:sticky;top:0;z-index:3;background:#f6f6f8;font-size:11.5px;font-weight:700;color:#55575c;height:36px;text-transform:none}
+.plgrid .stk{position:sticky;left:0;z-index:2;min-width:210px;max-width:240px;box-shadow:1px 0 0 #e6e6ea}
+.plgrid thead th.stk{z-index:4}
+.plgrid .n{text-align:right}
+.plgrid tr.grp td{background:#fbf6f9;height:30px;font-size:11.5px;font-weight:700;color:#8a1a63;text-transform:uppercase;letter-spacing:.3px}
+.plgrid tfoot td{position:sticky;bottom:0;background:#fde6f4;font-weight:800;height:40px;z-index:2}
+.plgrid tfoot td.stk{z-index:3}
+.plwho{display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;text-align:left;width:100%;cursor:pointer;color:inherit}
+.plwho .av{width:32px;height:32px;font-size:11px;flex:none}
+.plwho span{min-width:0}.plwho b{display:block;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;max-width:175px}.plwho small{display:block;font-size:11px;color:#8a8a92;overflow:hidden;text-overflow:ellipsis;max-width:175px}
+.plcod{font-family:ui-monospace,Menlo,monospace;font-size:12px;font-weight:600}
+.plgrid td.n:has(.plc){padding:0}
+.plc{width:118px;height:42px;border:0;background:transparent;text-align:right;padding:0 10px;font:inherit;font-variant-numeric:tabular-nums;color:#0c0a0d;outline:none}
+.plc.tx{width:220px;text-align:left}
+.plc::placeholder{color:#c4c4cc}
+.plc:focus{background:#fff;box-shadow:inset 0 0 0 2px #f400a1;border-radius:2px}
+.plc.sv{background:#fffbea}.plc.ok{background:#e8f7ee}.plc.bad{background:#fdecec;box-shadow:inset 0 0 0 2px #e5484d}
+.plgrid td.tot{font-weight:700;font-variant-numeric:tabular-nums}
+.plgrid td.at{font-size:12px;color:#55575c}.plgrid td.at small{display:block;font-size:10.5px;color:#9a9a9a}
+.plgrid .w{color:var(--warn);font-weight:600}
+.plgrid .nil{color:#b8b8c0}
+.placsel{border:1px solid #e3e3e8;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff}
+/* ===== Teléfono y PC ===== */
+@media (min-width:900px){
+  #app.screen.wide{max-width:1320px}
+  #app.screen.wide .gtabs{padding-left:24px;padding-right:24px}
+  #app.screen.wide .gbody{max-width:980px;margin:0 auto;width:100%;box-sizing:border-box}
+  #app.screen.wplan .gbody{max-width:none;padding:0}
+  #app.screen.wplan .plwrap{padding:16px 24px 24px}
+  .plhead{display:flex;align-items:center;gap:20px}.plhead .plmes{margin:0;min-width:280px}.plhead .plk{flex:1;grid-template-columns:repeat(4,1fr);margin:0}
+  .plgridw{max-height:calc(100dvh - 250px)}
+  .plgrid{font-size:13.5px}
+}
+@media (max-width:600px){
+  .plgrid .stk{min-width:138px;max-width:150px}
+  .plwho small{display:none}.plwho b{max-width:100px;white-space:normal;line-height:1.2;font-size:12.5px}
+  .plwho .av{width:28px;height:28px}
+  .plgridw{max-height:calc(100dvh - 330px)}
+}

@@ -341,7 +341,7 @@ function badgeGrid(sid) {
   return `<div class="h3">Insignias <span>${b.size} de ${BADGES.length}</span></div><div class="bgrid">${BADGES.map(([k, e, n, d]) => `<div class="bdg ${b.has(k) ? 'on' : ''}" title="${esc(d)}"><div>${e}</div><b>${n}</b><small>${d}</small></div>`).join('')}</div>`;
 }
 let rtimer = null;
-function rerender() { if (S.phase !== 'app' || S.sheet) return; if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
+function rerender() { if (S.phase !== 'app' || S.sheet) return; if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
 
 /* ================== VISTAS: INGRESO ================== */
 const firma = (cls = '') => `<button class="firma ${cls}" data-about>de <img src="rosita.svg" alt=""> <img class="rlwm" src="wordmark.svg" alt="rosita labs"></button>`;
@@ -900,6 +900,8 @@ function viewPerfil() {
    Montos: planilla/{AAAA-MM} → p.{persona} = { q1, q2, hx, nx, por, en }
    La asistencia (días, tardanzas, entradas sin marcar, horas extra) sale de lo que ya se marca en la app. */
 const canPlanilla = () => !!S.me && (isAdmin() || ((S.plAcc || {}).sids || []).includes(S.me.id));
+// Solo ver (p. ej. Contabilidad): ve montos y asistencia, no escribe
+const canVerPlanilla = () => canPlanilla() || (!!S.me && ((S.plAcc || {}).ver || []).includes(S.me.id));
 const MESES_PL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const mesTxt = m => `${MESES_PL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
 const mesMove = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
@@ -910,7 +912,7 @@ const numQ = v => { const t = String(v ?? '').replace(/[Qq\s,]/g, ''); if (!t) r
 // Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos)
 const plGente = () => Object.values(S.staff).filter(p => p.active !== false)
   .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
-const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : storeN(p.store);
+const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' ? 'Gerencia' : storeN(p.store);
 const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
@@ -961,31 +963,47 @@ async function plAsistencia(mes, force) {
 const attTx = (x, flex) => !x ? '' : [x.dias ? `${x.dias} ${x.dias === 1 ? 'día' : 'días'}` : flex ? '' : '0 días', x.tarde ? `${x.tarde} tarde` : '', x.sinEnt ? `${x.sinEnt} sin marcar` : '', x.perm ? `${x.perm} permiso${x.perm > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
 
 function viewPlanilla() {
-  const mes = S.plMes || nowParts().day.slice(0, 7);
+  const mes = S.plMes || nowParts().day.slice(0, 7), edita = canPlanilla();
   plAbrir(mes);
   const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente();
-  let h = `<div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${finMes(mes).slice(8)}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
-  if (S.plErr) return h + `<div class="note">${esc(S.plErr)}</div>`;
-  if (!data) return h + loadView();
+  let h = `<div class="plhead"><div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${finMes(mes).slice(8)}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
+  if (S.plErr) return h + `</div><div class="note">${esc(S.plErr)}</div>`;
+  if (!data) return h + `</div>` + loadView();
   const filas = gente.map(p => ({ p, r: plFila(mes, p.id) }));
   const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
-  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div class="t"><b>${QZ(sum('q1') + sum('q2') + sum('hx'))}</b><span>total del mes</span></div></div>`;
-  h += `<div class="plbar"><span>${faltan ? `✏️ Faltan ${faltan} ${faltan === 1 ? 'persona' : 'personas'} por llenar` : '✅ Todos tienen sus dos quincenas'}</span><button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
+  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div class="t"><b>${QZ(sum('q1') + sum('q2') + sum('hx'))}</b><span>total del mes</span></div></div></div>`;
+  h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
-  if (att.err) h += `<div class="rsmall" style="margin:0 2px 6px;color:var(--warn)">No se pudo leer la asistencia (${esc(att.err)}).</div>`;
-  if (isAdmin()) h += `<div class="pladm"><button class="wide ghost" data-placc>🔐 Quién maneja la planilla${((S.plAcc || {}).sids || []).length ? ` · ${(S.plAcc.sids || []).map(s => first(dirP(s).n)).join(', ')}` : ''}</button></div>`;
+  const celda = (p, r, k, ph) => edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
+  const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
   let cur = null;
   for (const { p, r } of filas) {
-    const g = plGrupo(p);
-    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<div class="gh" style="margin:14px 2px 6px;display:flex"><span style="flex:1">${esc(g)}</span><span>${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</span></div>`; }
-    const a = (att.per || {})[p.id], flex = isFlex(p), tot = plTot(r);
-    const linea = isSup(p) ? '' : [a && qEmpezo(mes, 'q1') && attTx(a.q1, flex) ? `1ª: ${attTx(a.q1, flex)}` : '', a && qEmpezo(mes, 'q2') && attTx(a.q2, flex) ? `2ª: ${attTx(a.q2, flex)}` : '', a && (a.q1.xmin + a.q2.xmin) ? `🌙 ${hmin(a.q1.xmin + a.q2.xmin)} extra registradas` : ''].filter(Boolean).join('<br>');
-    h += `<button class="urow plrow" data-plp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(nomC(p))}</b><small><b class="plcod">${esc(p.cod || 'sin código')}</b>${p.role === 'fundador' ? '' : ' · ' + esc(storeN(p.store))}</small>
-      <small class="plm"><span class="${r.q1 == null ? 'nil' : ''}">1ª ${r.q1 == null ? '—' : QZ(r.q1)}</span><span class="${r.q2 == null ? 'nil' : ''}">2ª ${r.q2 == null ? '—' : QZ(r.q2)}</span>${r.hx ? `<span>extra ${QZ(r.hx)}</span>` : ''}</small>
-      ${linea ? `<small class="pla">${linea}</small>` : ''}</div><div class="pltot">${tot ? QZ(tot) : '—'}${r.por ? `<small>${esc(first(dirP(r.por).n))}</small>` : ''}</div></button>`;
+    const g = plGrupo(p), a = (att.per || {})[p.id];
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="6"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
+    const xm = a ? a.q1.xmin + a.q2.xmin : 0;
+    h += `<tr><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
+      <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
+      <td class="n">${celda(p, r, 'q1', '0.00')}</td><td class="n">${celda(p, r, 'q2', '0.00')}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td>
+      <td class="n tot" data-pltot="${p.id}">${plTot(r) ? QZ(plTot(r)) : '—'}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
+      <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
-  h += `<div class="note">Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Solo ven esta pestaña Gerencia y quienes Gerencia autoriza: el resto del equipo nunca ve montos.</div>`;
-  return `<div style="padding:12px 16px">${h}</div>`;
+  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sum('q1') + sum('q2') + sum('hx'))}</td><td colspan="4"></td></tr></tfoot></table></div>`;
+  h += `<div class="note">${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  return `<div class="plwrap">${h}</div>`;
+}
+// Guarda una celda de la planilla al salir de ella
+async function plCelda(inp) {
+  const [sid, k] = inp.dataset.plc.split('|'), mes = S.plMes, r = plFila(mes, sid);
+  let v;
+  if (k === 'nx') { v = inp.value.trim().slice(0, 120) || null; if (v === (r.nx || null)) return; }
+  else { v = numQ(inp.value); if (Number.isNaN(v)) { inp.classList.add('bad'); toast('Escribe solo números, por ejemplo 1500 o 1,500.00'); return; } inp.classList.remove('bad'); if (v === (r[k] ?? null)) { inp.value = v == null ? '' : QZ(v).slice(1); return; } inp.value = v == null ? '' : QZ(v).slice(1); }
+  inp.classList.add('sv');
+  try {
+    await setDoc(D('planilla', mes), { p: { [sid]: { [k]: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900);
+    const t = document.querySelector(`[data-pltot="${sid}"]`); if (t) { const rr = { ...plFila(mes, sid), [k]: v }; t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—'; }
+  } catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
 function plPagoSheet(sh) {
@@ -999,7 +1017,7 @@ function plPagoSheet(sh) {
   <label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">
   ${r.por ? `<div class="rsmall" style="margin:2px 0 8px">Última vez lo escribió <b>${esc(dirP(r.por).n)}</b> ${r.en ? ago(tsMs(r.en)) : ''}</div>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
-  <button class="wide" data-plsave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
+  ${canPlanilla() ? `<button class="wide" data-plsave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button>` : ''}<button class="wide ghost" data-close>${canPlanilla() ? 'Cancelar' : 'Cerrar'}</button>`);
 }
 async function plGuardar() {
   const sh = S.sheet, g = id => ($('#' + id) || {}).value ?? '';
@@ -1015,15 +1033,16 @@ async function plGuardar() {
 
 // Quién maneja la planilla (solo Gerencia lo cambia)
 function plAccSheet(sh) {
-  const sel = new Set(sh.sids), gente = Object.values(S.staff).filter(p => p.active !== false && p.role !== 'admin').sort((a, b) => a.n.localeCompare(b.n));
-  return sheetWrap(`<h4>Quién maneja la planilla</h4><div class="sub">Pueden ver y escribir los montos de todo el personal. Tú siempre tienes acceso.</div>
-  <div class="placc">${gente.map(p => `<label class="urow">${av(dirP(p.id))}<div style="flex:1"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}</small></div><input type="checkbox" data-plpick="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></label>`).join('')}</div>
+  const ed = new Set(sh.sids), ve = new Set(sh.ver), gente = Object.values(S.staff).filter(p => p.active !== false && p.role !== 'admin').sort((a, b) => a.n.localeCompare(b.n));
+  const fila = p => `<div class="urow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}</small></div><select class="placsel" data-placp="${p.id}">${opt('', 'Sin acceso', ed.has(p.id) ? 'e' : ve.has(p.id) ? 'v' : '')}${opt('e', 'Llena', ed.has(p.id) ? 'e' : ve.has(p.id) ? 'v' : '')}${opt('v', 'Solo ve', ed.has(p.id) ? 'e' : ve.has(p.id) ? 'v' : '')}</select></div>`;
+  return sheetWrap(`<h4>Acceso a la planilla</h4><div class="sub"><b>Llena:</b> escribe los montos (encargada de pagos). <b>Solo ve:</b> ve montos y asistencia para revisar y cuadrar cuentas (Contabilidad). Tú siempre tienes acceso.</div>
+  <div class="placc">${gente.map(fila).join('')}</div>
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-placcsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
 async function plAccGuardar() {
-  const sh = S.sheet, sids = [...document.querySelectorAll('[data-plpick]:checked')].map(x => x.dataset.plpick).slice(0, 10);
+  const sh = S.sheet, sel = [...document.querySelectorAll('[data-placp]')], sids = sel.filter(x => x.value === 'e').map(x => x.dataset.placp).slice(0, 10), ver = sel.filter(x => x.value === 'v').map(x => x.dataset.placp).slice(0, 10);
   S.busy = true; render();
-  try { await setDoc(D('meta', 'planillaAcceso'), { sids, por: S.me.id, en: serverTimestamp() }); S.busy = false; S.sheet = null; render(); toast('Acceso a la planilla actualizado'); }
+  try { await setDoc(D('meta', 'planillaAcceso'), { sids, ver, por: S.me.id, en: serverTimestamp() }); S.busy = false; S.sheet = null; render(); toast('Acceso a la planilla actualizado'); }
   catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 
@@ -1287,7 +1306,7 @@ function gestionTabs() {
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isMgr()) t.push(['camb', 'Descansos']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
-  if (canPlanilla()) t.push(['planilla', 'Planilla 💰']);
+  if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
   return t;
 }
 function viewGestion() {
@@ -1735,6 +1754,7 @@ function render() {
   <nav class="bnav"><button data-tab="inicio" class="${t === 'inicio' ? 'on' : ''}">${ico('home')}</button><button data-tab="equipo" class="${t === 'equipo' ? 'on' : ''}">${ico('users')}${pend ? `<i>${pend}</i>` : ''}</button>
   ${isSup() ? `<button data-crear class="mark">${ico('plus')}</button>` : `<button data-tab="marcar" class="mark ${['trabajando', 'extra'].includes(myState()) ? 'working' : ''}">${ico(myState() === 'fuera' ? 'in' : myState() === 'salio' ? 'check' : 'clock')}</button>`}
   <button data-tab="perfil" class="pfnav ${t === 'perfil' ? 'on' : ''}">${av(S.me)}</button></nav>` + sheetHtml();
+  root.classList.toggle('wide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
   appBadge();
@@ -1966,7 +1986,7 @@ document.addEventListener('click', async e => {
   if (d.plmes) { S.plMes = mesMove(S.plMes || nowParts().day.slice(0, 7), +d.plmes); render(); return; }
   if (d.plp) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plpago', sid: d.plp, mes: S.plMes }; render(); return; }
   if (d.plsave !== undefined) return plGuardar();
-  if (d.placc !== undefined) { S.sheet = { kind: 'placc', sids: [...((S.plAcc || {}).sids || [])] }; render(); return; }
+  if (d.placc !== undefined) { S.sheet = { kind: 'placc', sids: [...((S.plAcc || {}).sids || [])], ver: [...((S.plAcc || {}).ver || [])] }; render(); return; }
   if (d.placcsave !== undefined) return plAccGuardar();
   if (d.plcod !== undefined) { S.sheet = { kind: 'plcod' }; render(); return; }
   if (d.plcodok !== undefined) return plCodGuardar();
@@ -2130,9 +2150,23 @@ document.addEventListener('input', e => {
   if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; }
   if (t.id === 'u_r') { const r = ROLES[t.value]; $('#u_rd').textContent = r ? r.d : ''; }
 });
+// Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
+document.addEventListener('keydown', e => {
+  const t = e.target; if (!t.classList || !t.classList.contains('plc')) return;
+  if (e.key === 'Escape') { const [sid, k] = t.dataset.plc.split('|'), r = plFila(S.plMes, sid); t.value = k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1); t.blur(); return; }
+  if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault(); const k = t.dataset.plc.split('|')[1], col = [...document.querySelectorAll(`.plc[data-plc$="|${k}"]`)], i = col.indexOf(t);
+  const nx = col[i + (e.key === 'ArrowUp' ? -1 : 1)]; if (nx) { nx.focus(); nx.select(); } else t.blur();
+});
+// Al entrar a una celda se selecciona lo escrito (como Excel); el clic no quita la selección
+let plSel = null;
+document.addEventListener('focusin', e => { const t = e.target; if (t.classList && t.classList.contains('plc')) { try { t.select(); } catch (er) { } plSel = t; } });
+document.addEventListener('mouseup', e => { if (plSel && e.target === plSel) e.preventDefault(); plSel = null; }, true);
+document.addEventListener('focusout', () => setTimeout(() => { const a = document.activeElement; if (S._plPend && !(a && a.classList && a.classList.contains('plc'))) { S._plPend = false; rerender(); } }, 50));
 document.addEventListener('keydown', e => { if (e.target.id === 'c_tx' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendCom(); } });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.classList && t.classList.contains('plc')) return plCelda(t);
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
