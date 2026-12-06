@@ -169,7 +169,7 @@ async function enter(sid) {
   startListeners();
   setTimeout(() => { S.phase = 'app'; S.tab = 'inicio'; render(); handleDeep(); checkSalGer(); autoCodigos(); if (PUSH_OK() && Notification.permission === 'granted') pushToken(false); }, 600);
 }
-function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = []; S.plSub = null; }
+function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = []; S.plSub = null; S.salSub = false; }
 // Última conexión: se guarda al abrir la app y al volver a ella (máximo una vez cada 3 min)
 let lastSeenAt = 0;
 function markVisto() { if (!S.me || document.hidden || Date.now() - lastSeenAt < 180e3) return; lastSeenAt = Date.now(); setDoc(D('visto', S.me.id), { at: serverTimestamp() }).catch(() => { lastSeenAt = 0; }); }
@@ -917,6 +917,7 @@ const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
 const nomC = p => p.nc || p.n;
+const salOf = sid => ((S.sal || {})[sid] || {}).m ?? null;
 const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0);
 
 function plAbrir(mes) {
@@ -927,6 +928,8 @@ function plAbrir(mes) {
   const off = onSnapshot(D('planilla', mes), s => { S.plData[mes] = s.exists() ? s.data() : { p: {} }; rerender(); },
     e => { console.error('planilla', e); S.plErr = 'No tienes acceso a la planilla.'; rerender(); });
   S.plSub = { mes, off }; S.unsub.push(off);
+  // Salario mensual de cada persona (lo asigna Gerencia; lo ven quienes ven la planilla)
+  if (!S.salSub) { S.salSub = true; S.unsub.push(onSnapshot(D('salarios', 'base'), s2 => { S.sal = s2.exists() ? (s2.data().s || {}) : {}; rerender(); }, e => { console.error('salarios', e); S.sal = {}; })); }
   plAsistencia(mes);
 }
 // Resumen de asistencia por persona y quincena (se lee una vez por mes)
@@ -972,26 +975,46 @@ function viewPlanilla() {
   const filas = gente.map(p => ({ p, r: plFila(mes, p.id) }));
   const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
   h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div class="t"><b>${QZ(sum('q1') + sum('q2') + sum('hx'))}</b><span>total del mes</span></div></div></div>`;
-  h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
+  h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
+  const salC = p => isAdmin() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
+  const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
   const celda = (p, r, k, ph) => edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
-  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
   let cur = null;
   for (const { p, r } of filas) {
     const g = plGrupo(p), a = (att.per || {})[p.id];
-    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="6"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="7"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
     h += `<tr><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
-      <td class="n">${celda(p, r, 'q1', '0.00')}</td><td class="n">${celda(p, r, 'q2', '0.00')}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td>
+      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td>
       <td class="n tot" data-pltot="${p.id}">${plTot(r) ? QZ(plTot(r)) : '—'}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
       <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
-  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sum('q1') + sum('q2') + sum('hx'))}</td><td colspan="4"></td></tr></tfoot></table></div>`;
-  h += `<div class="note">${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sum('q1') + sum('q2') + sum('hx'))}</td><td colspan="4"></td></tr></tfoot></table></div>`;
+  h += `<div class="note">${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
 }
+// Salario mensual (solo Gerencia)
+async function plSalario(inp) {
+  const sid = inp.dataset.plsal, v = numQ(inp.value);
+  if (Number.isNaN(v)) { inp.classList.add('bad'); return toast('Escribe solo números, por ejemplo 3200'); }
+  inp.classList.remove('bad'); inp.value = v == null ? '' : QZ(v).slice(1); if (v === salOf(sid)) return;
+  inp.classList.add('sv');
+  try { await setDoc(D('salarios', 'base'), { s: { [sid]: { m: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true }); inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900); }
+  catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
+}
+// Llena las quincenas vacías con la mitad del salario
+async function plLlenar(q) {
+  const mes = S.plMes, xs = plGente().filter(p => salOf(p.id) != null && plFila(mes, p.id)[q] == null);
+  if (!xs.length) return toast('No hay celdas vacías con salario asignado');
+  if (!confirmarPl(xs.length, q)) return;
+  try { await setDoc(D('planilla', mes), { p: Object.fromEntries(xs.map(p => [p.id, { [q]: Math.round(salOf(p.id) / 2 * 100) / 100, por: S.me.id, en: serverTimestamp() }])) }, { merge: true }); toast(`${xs.length} ${xs.length === 1 ? 'celda llenada' : 'celdas llenadas'} con la mitad del salario`); }
+  catch (e) { console.error(e); toast('No se pudo llenar: ' + (e.code || e.message)); }
+}
+const confirmarPl = (n, q) => { S.plConf = S.plConf || {}; const k = S.plMes + q; if (S.plConf[k] && Date.now() - S.plConf[k] < 8000) { delete S.plConf[k]; return true; } S.plConf[k] = Date.now(); toast(`Toca otra vez para llenar ${n} ${n === 1 ? 'celda vacía' : 'celdas vacías'} de la ${q === 'q1' ? '1ª' : '2ª'} quincena`); return false; };
 // Guarda una celda de la planilla al salir de ella
 async function plCelda(inp) {
   const [sid, k] = inp.dataset.plc.split('|'), mes = S.plMes, r = plFila(mes, sid);
@@ -1008,9 +1031,9 @@ async function plCelda(inp) {
 
 function plPagoSheet(sh) {
   const p = S.staff[sh.sid] || {}, r = plFila(sh.mes, sh.sid), a = (((S.plAtt || {})[sh.mes] || {}).per || {})[sh.sid], v = k => sh.f && sh.f[k] != null ? sh.f[k] : (r[k] == null ? '' : r[k]);
-  const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = (r.q1 || 0) + (r.q2 || 0), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0;
+  const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = salOf(sh.sid) ?? ((r.q1 || 0) + (r.q2 || 0)), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0;
   const bloque = (q, l) => `<div class="plq"><label class="lbl">${l}</label><input id="pl_${q}" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v(q))}">${a && !isSup(p) && qEmpezo(sh.mes, q) ? `<small>${attTx(a[q], isFlex(p)) || 'sin marcas'}${a[q].sinSal ? ` · ${a[q].sinSal} sin salida` : ''}${a[q].porJefe ? ` · ${a[q].porJefe} salida${a[q].porJefe > 1 ? 's' : ''} marcada${a[q].porJefe > 1 ? 's' : ''} por su jefe` : ''}</small>` : ''}</div>`;
-  return sheetWrap(`<h4>${esc(nomC(p))}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}${p.nc ? '' : ' · <span style="color:var(--warn)">aún no llena su nombre completo</span>'}</div>
+  return sheetWrap(`<h4>${esc(nomC(p))}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}${salOf(sh.sid) != null ? ` · salario ${QZ(salOf(sh.sid))}` : ''}${p.nc ? '' : ' · <span style="color:var(--warn)">aún no llena su nombre completo</span>'}</div>
   <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
   <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
   ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
@@ -1094,8 +1117,8 @@ async function autoCodigos() {
 // Descarga para Excel (CSV con acentos)
 function plCsv() {
   const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Código', 'Nombre completo', 'Tienda / área', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
-  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
   const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -1991,6 +2014,7 @@ document.addEventListener('click', async e => {
   if (d.plcod !== undefined) { S.sheet = { kind: 'plcod' }; render(); return; }
   if (d.plcodok !== undefined) return plCodGuardar();
   if (d.plcsv !== undefined) return plCsv();
+  if (d.plfill) return plLlenar(d.plfill);
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
@@ -2153,6 +2177,7 @@ document.addEventListener('input', e => {
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
   const t = e.target; if (!t.classList || !t.classList.contains('plc')) return;
+  if (t.dataset.plsal) { if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const col = [...document.querySelectorAll('[data-plsal]')], nx = col[col.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1)]; nx ? (nx.focus(), nx.select()) : t.blur(); } return; }
   if (e.key === 'Escape') { const [sid, k] = t.dataset.plc.split('|'), r = plFila(S.plMes, sid); t.value = k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1); t.blur(); return; }
   if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault(); const k = t.dataset.plc.split('|')[1], col = [...document.querySelectorAll(`.plc[data-plc$="|${k}"]`)], i = col.indexOf(t);
@@ -2166,7 +2191,7 @@ document.addEventListener('focusout', () => setTimeout(() => { const a = documen
 document.addEventListener('keydown', e => { if (e.target.id === 'c_tx' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendCom(); } });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.classList && t.classList.contains('plc')) return plCelda(t);
+  if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : plCelda(t);
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }

@@ -341,3 +341,5 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
   .plwho .av{width:28px;height:28px}
   .plgridw{max-height:calc(100dvh - 330px)}
 }
+.plgrid th.sal,.plgrid td.sal{background:#f7fbff}.plgrid thead th.sal{background:#eaf3fe;color:#1d4f91}
+.plgrid tfoot td.sal{background:#fde6f4}

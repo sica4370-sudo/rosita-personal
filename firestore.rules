@@ -199,6 +199,11 @@ service cloud.firestore {
       allow write: if canPlanilla() && mes.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
         && request.resource.data.keys().hasOnly(['p']);
     }
+    // Salario mensual de cada persona: lo asigna solo Gerencia; lo ven quienes ven la planilla
+    match /salarios/{doc} {
+      allow read: if canVerPlanilla();
+      allow write: if isAdmin() && doc == 'base' && request.resource.data.keys().hasOnly(['s']);
+    }
     // Quién maneja la planilla: lo decide solo Gerencia; todos pueden saber si tienen acceso
     match /meta/planillaAcceso {
       allow read: if hasMe();

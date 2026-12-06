@@ -46,6 +46,7 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - Junto a cada monto se ve la asistencia de esa quincena (días, tardanzas, días sin marcar, permisos, salidas que marcó el jefe) y las horas extra registradas en la app, con una referencia de pago (salario ÷ 30 ÷ 8 × horas).
 - **Excel**: descarga el mes en CSV (montos + asistencia).
 - **Vista estilo Excel**: una tabla con foto, nombre completo, código y tienda de cada persona; se escribe directo en las celdas (Enter baja, Tab avanza, Escape deshace) y cada celda se guarda sola. En PC la app se abre a lo ancho; en el teléfono la tabla se desliza de lado con el nombre fijo.
+- **Salario mensual** (`salarios/base`): lo asigna solo Gerencia en la columna azul; lo ven quienes ven la planilla. En gris se sugiere la mitad para cada quincena, y los botones *↧ 1ª/2ª con salario* llenan las celdas vacías con esa mitad (sin tocar lo ya escrito). La referencia de horas extra usa salario ÷ 30 ÷ 8 × horas.
 - **Acceso** (`meta/planillaAcceso`): *Llena* (`sids`, la encargada de pagos) escribe montos; *Solo ve* (`ver`, Contabilidad) ve montos y asistencia para cuadrar cuentas. Gerencia siempre. Nadie más ve montos, ni la propia persona. Los montos viven en `planilla/{AAAA-MM}`.
 
 ## Equipos (jefes de área)
