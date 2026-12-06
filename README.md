@@ -75,7 +75,7 @@ cd public && python3 -m http.server 5055
 ## Publicación
 
 La app se publica sola en **GitHub Pages** (`.github/workflows/pages.yml`) cada vez que se sube un cambio a `main`:
-https://sica4370-sudo.github.io/rosita-personal/
+https://talento.rositalabs.com/ (dominio propio; https://sica4370-sudo.github.io/rosita-personal/ redirige ahí)
 
 Las reglas de Firestore (`firestore.rules`) se publican desde la consola de Firebase → Firestore → Reglas, o con `npm run deploy`. El flujo `firebase-deploy.yml` (Firebase Hosting) queda como opción manual.
 

@@ -17,7 +17,7 @@ if (!KEY) { console.log("Falta el secreto ROSITA_SERVICE_ACCOUNT: todavía no se
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(KEY)) });
 const db = admin.firestore();
 const { FieldValue, Timestamp, FieldPath } = admin.firestore;
-const APP = process.env.APP_URL || "https://sica4370-sudo.github.io/rosita-personal/";
+const APP = process.env.APP_URL || "https://talento.rositalabs.com/";
 const TZ = "America/Guatemala";
 
 function gtNow() {
