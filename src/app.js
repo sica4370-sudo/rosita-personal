@@ -914,6 +914,7 @@ const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : storeN(p.store);
 const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
+const nomC = p => p.nc || p.n;
 const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0);
 
 function plAbrir(mes) {
@@ -979,7 +980,7 @@ function viewPlanilla() {
     if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<div class="gh" style="margin:14px 2px 6px;display:flex"><span style="flex:1">${esc(g)}</span><span>${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</span></div>`; }
     const a = (att.per || {})[p.id], flex = isFlex(p), tot = plTot(r);
     const linea = isSup(p) ? '' : [a && qEmpezo(mes, 'q1') && attTx(a.q1, flex) ? `1ª: ${attTx(a.q1, flex)}` : '', a && qEmpezo(mes, 'q2') && attTx(a.q2, flex) ? `2ª: ${attTx(a.q2, flex)}` : '', a && (a.q1.xmin + a.q2.xmin) ? `🌙 ${hmin(a.q1.xmin + a.q2.xmin)} extra registradas` : ''].filter(Boolean).join('<br>');
-    h += `<button class="urow plrow" data-plp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small><b class="plcod">${esc(p.cod || 'sin código')}</b>${p.role === 'fundador' ? '' : ' · ' + esc(storeN(p.store))}</small>
+    h += `<button class="urow plrow" data-plp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(nomC(p))}</b><small><b class="plcod">${esc(p.cod || 'sin código')}</b>${p.role === 'fundador' ? '' : ' · ' + esc(storeN(p.store))}</small>
       <small class="plm"><span class="${r.q1 == null ? 'nil' : ''}">1ª ${r.q1 == null ? '—' : QZ(r.q1)}</span><span class="${r.q2 == null ? 'nil' : ''}">2ª ${r.q2 == null ? '—' : QZ(r.q2)}</span>${r.hx ? `<span>extra ${QZ(r.hx)}</span>` : ''}</small>
       ${linea ? `<small class="pla">${linea}</small>` : ''}</div><div class="pltot">${tot ? QZ(tot) : '—'}${r.por ? `<small>${esc(first(dirP(r.por).n))}</small>` : ''}</div></button>`;
   }
@@ -991,7 +992,7 @@ function plPagoSheet(sh) {
   const p = S.staff[sh.sid] || {}, r = plFila(sh.mes, sh.sid), a = (((S.plAtt || {})[sh.mes] || {}).per || {})[sh.sid], v = k => sh.f && sh.f[k] != null ? sh.f[k] : (r[k] == null ? '' : r[k]);
   const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = (r.q1 || 0) + (r.q2 || 0), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0;
   const bloque = (q, l) => `<div class="plq"><label class="lbl">${l}</label><input id="pl_${q}" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v(q))}">${a && !isSup(p) && qEmpezo(sh.mes, q) ? `<small>${attTx(a[q], isFlex(p)) || 'sin marcas'}${a[q].sinSal ? ` · ${a[q].sinSal} sin salida` : ''}${a[q].porJefe ? ` · ${a[q].porJefe} salida${a[q].porJefe > 1 ? 's' : ''} marcada${a[q].porJefe > 1 ? 's' : ''} por su jefe` : ''}</small>` : ''}</div>`;
-  return sheetWrap(`<h4>${esc(p.n)}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}</div>
+  return sheetWrap(`<h4>${esc(nomC(p))}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}${p.nc ? '' : ' · <span style="color:var(--warn)">aún no llena su nombre completo</span>'}</div>
   <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
   <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
   ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
@@ -1058,7 +1059,7 @@ async function plCodGuardar() {
 function plCsv() {
   const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Código', 'Nombre completo', 'Tienda / área', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
-  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', p.n, plGrupo(p), r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
   const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -1139,6 +1140,8 @@ function onbSheet(sh) {
     <label class="wide ghost onbbtn">${S.me.photo ? 'Cambiar foto' : 'Tomar o elegir foto'}<input type="file" accept="image/*" data-photo hidden></label>${err}
     <button class="wide" data-onbnext ${S.me.photo ? '' : 'disabled'}>Siguiente</button>`;
   if (paso === 'datos') body = `<div class="onbic">📇</div><h4>Tus datos</h4><div class="sub">Tu celular lo ven Gerencia y tu jefe. Tu contacto de emergencia, solo Gerencia.</div>
+    <label class="lbl">Tu nombre completo</label><input id="o_nc" class="fin" autocomplete="name" value="${esc(f.nc ?? (S.me.nc || ''))}" placeholder="Nombres y apellidos, como en tu DPI">
+    <div class="rsmall" style="margin:-4px 0 8px">Se usa en la planilla. En la app te seguimos viendo como <b>${esc(S.me.n)}</b>.</div>
     <label class="lbl">Tu celular / WhatsApp</label><input id="o_cel" class="fin" type="tel" inputmode="tel" value="${esc(f.cel || '')}" placeholder="Ej.: 5555 1234">
     <label class="lbl">Tu cumpleaños</label><input id="o_cum" class="fin" type="date" value="${esc(f.cum || (S.me.cumple ? '2000-' + S.me.cumple : ''))}">
     <div class="rsmall" style="margin:-4px 0 8px">Solo usamos el día y el mes, para felicitarte en la app 🎂</div>
@@ -1167,7 +1170,8 @@ async function onbPin() {
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar el PIN. Revisa tu internet e intenta otra vez.'; render(); }
 }
 function onbDatos() {
-  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value, en: $('#o_en').value.trim(), et: $('#o_et').value.trim() };
+  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value, en: $('#o_en').value.trim(), et: $('#o_et').value.trim() };
+  if (f.nc.split(' ').filter(Boolean).length < 2 || f.nc.length > 80) { sh.err = 'Escribe tu nombre completo: nombres y apellidos'; return render(); }
   if (!telOk(f.cel)) { sh.err = 'Escribe tu número de celular (8 números)'; return render(); }
   if (!f.cum) { sh.err = 'Escoge tu fecha de cumpleaños'; return render(); }
   if (f.en.length < 3 || !telOk(f.et)) { sh.err = 'Escribe el nombre y el teléfono de tu contacto de emergencia'; return render(); }
@@ -1180,10 +1184,10 @@ async function onbFin() {
     const sid = S.me.id, cumple = f.cum.slice(5), b = writeBatch(db);
     b.set(D('fichas', sid), { cel: f.cel, en: serverTimestamp() });
     b.set(D('emergencia', sid), { n: f.en, tel: f.et, en: serverTimestamp() });
-    b.update(D('staff', sid), { cumple, perfilOk: true, pinTemp: false });
+    b.update(D('staff', sid), { cumple, nc: f.nc, perfilOk: true, pinTemp: false });
     b.set(D('notes', sid), { bio: f.bio || deleteField(), gustos: f.gus || deleteField() }, { merge: true });
     await b.commit();
-    Object.assign(S.me, { cumple, perfilOk: true, pinTemp: false }); S.notes[sid] = { ...(S.notes[sid] || {}), bio: f.bio, gustos: f.gus };
+    Object.assign(S.me, { cumple, nc: f.nc, perfilOk: true, pinTemp: false }); if (S.staff[sid]) S.staff[sid].nc = f.nc; S.notes[sid] = { ...(S.notes[sid] || {}), bio: f.bio, gustos: f.gus };
     S.busy = false; S.sheet = null; render(); toast(`¡Listo, ${first(S.me.n)}! Ya estás en Rosita 🌷`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar. Revisa tu internet e intenta otra vez.'; render(); }
 }
@@ -1569,6 +1573,7 @@ function userSheet(sh) {
   const roles = ROLE_ORDER.filter(r => isAdmin() || !['admin', 'fundador'].includes(r));
   return sheetWrap(`<h4>${isNew ? 'Crear usuario' : 'Editar usuario'}</h4><div class="sub">${isNew ? 'Al guardar, la persona aparece en la pantalla de ingreso' : esc(u.n)}</div>
   <label class="lbl">Nombre completo</label><input id="u_n" class="fin" value="${esc(u.n || '')}" placeholder="Ej.: Elizabeth Pérez">
+  <label class="lbl">Nombre completo <span style="font-weight:400;color:#737373">(para la planilla)</span></label><input id="u_nc" class="fin" value="${esc(u.nc || '')}" placeholder="Lo llena la persona al entrar">
   <label class="lbl">Código de colaborador</label><input id="u_cod" class="fin" value="${esc(u.cod || (isNew ? codSugerido(u.store || 'of', u.role) : ''))}" placeholder="${esc(codSugerido(u.store || 'of', u.role))}" style="text-transform:uppercase">
   <div class="rsmall" style="margin:-4px 0 8px">Es de la persona: no cambia aunque la muevan de tienda.</div>
   <label class="lbl">Puesto</label><input id="u_p" class="fin" value="${esc(u.puesto || '')}" placeholder="Ej.: Asesora de ventas">
@@ -1779,7 +1784,7 @@ function readUserForm() {
   const v = id => $('#' + id) ? $('#' + id).value : '';
   const b = v('u_b');
   const medios = [...document.querySelectorAll('#u_md input:checked')].map(x => +x.value).sort();
-  return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, '') };
+  return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
 }
 async function createAuthUser(email, pin) {
   const sec = initializeApp(firebaseConfig, 'creator-' + Date.now()), a2 = getAuth(sec);
@@ -1794,7 +1799,7 @@ async function saveUser() {
   if (!sh.id && !/^\d{4}$/.test(f.pin)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod || null };
+    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod || null, nc: f.nc || null };
     const dupe = f.cod && Object.values(S.staff).find(x => x.cod === f.cod && x.id !== sh.id);
     if (dupe) { S.busy = false; sh.err = `El código ${f.cod} ya es de ${dupe.n}`; return render(); }
     const hh = S.horarios[f.horario];
@@ -1925,9 +1930,9 @@ document.addEventListener('click', async e => {
   if (d.onbnext !== undefined) { S.sheet.i = (S.sheet.i || 0) + 1; S.sheet.err = null; render(); return; }
   if (d.onbdatos !== undefined) return onbDatos();
   if (d.onbfin !== undefined) return onbFin();
-  if (d.onbback !== undefined) { const sh = S.sheet; if ($('#o_cel')) sh.f = { ...(sh.f || {}), cel: $('#o_cel').value, cum: $('#o_cum').value, en: $('#o_en').value, et: $('#o_et').value }; if ($('#o_bio')) sh.f = { ...(sh.f || {}), bio: $('#o_bio').value, gus: $('#o_gus').value }; sh.i = Math.max(0, (sh.i || 0) - 1); sh.err = null; render(); return; }
+  if (d.onbback !== undefined) { const sh = S.sheet; if ($('#o_cel')) sh.f = { ...(sh.f || {}), nc: $('#o_nc').value, cel: $('#o_cel').value, cum: $('#o_cum').value, en: $('#o_en').value, et: $('#o_et').value }; if ($('#o_bio')) sh.f = { ...(sh.f || {}), bio: $('#o_bio').value, gus: $('#o_gus').value }; sh.i = Math.max(0, (sh.i || 0) - 1); sh.err = null; render(); return; }
   if (d.onbedit !== undefined) {
-    const sid = S.me.id, f = { bio: bioOf(sid), gus: gustosOf(sid) };
+    const sid = S.me.id, f = { bio: bioOf(sid), gus: gustosOf(sid), nc: S.me.nc || '' };
     try { const [a, b] = await Promise.all([getDoc(D('fichas', sid)), getDoc(D('emergencia', sid))]); if (a.exists()) f.cel = a.data().cel; if (b.exists()) { f.en = b.data().n; f.et = b.data().tel; } } catch (er) { }
     S.sheet = { kind: 'onb', i: ONB_PASOS().indexOf('datos'), edit: true, f }; render(); return;
   }

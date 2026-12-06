@@ -50,8 +50,9 @@ service cloud.firestore {
       // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda y asignan horario y descanso a su gente
       allow update: if canGrant(sid) && onlyKeys(['store', 'horario', 'descanso']);
       // Cada quien completa su perfil: cumpleaños y que ya creó su PIN
-      allow update: if hasMe() && me().sid == sid && onlyKeys(['cumple', 'perfilOk', 'pinTemp'])
-        && request.resource.data.get('pinTemp', false) == false;
+      allow update: if hasMe() && me().sid == sid && onlyKeys(['cumple', 'perfilOk', 'pinTemp', 'nc'])
+        && request.resource.data.get('pinTemp', false) == false
+        && (!('nc' in request.resource.data) || (request.resource.data.nc is string && request.resource.data.nc.size() <= 80));
     }
 
     match /uids/{uid} {
