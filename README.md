@@ -37,6 +37,16 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Tiendas** (Gestión → Tiendas): en cada tienda, toca *Usar mi ubicación actual* estando ahí, para que el marcaje verifique que la persona está en su tienda.
 - **Descansos** (Gestión → Descansos): cuando alguien necesita faltar, en vez de descontarle se **mueve su descanso** a otra fecha. Lo aprueba Gerencia o el jefe de su departamento.
 
+## Planilla y control de personal
+
+**Gestión → Planilla 💰** junta en un solo lugar lo que se paga y lo que cada persona marcó:
+
+- Cada persona tiene un **código de colaborador** (`DLR-REG-01`, `DLR-OFI-03`, `DLR-FUN-01`…). Es de la persona: si la mueven de tienda solo cambia su tienda. Se edita en Personas → editar; al crear a alguien se sugiere el siguiente código libre. El botón *Asignar códigos* reparte de una vez los de la lista inicial (`CODIGOS_INI` en `src/data.js`).
+- Por mes: **1ª quincena (1–15)**, **2ª quincena (16–fin)** y **horas extra autorizadas** en quetzales, con el motivo o quién autorizó. Queda guardado quién escribió cada monto y cuándo.
+- Junto a cada monto se ve la asistencia de esa quincena (días, tardanzas, días sin marcar, permisos, salidas que marcó el jefe) y las horas extra registradas en la app, con una referencia de pago (salario ÷ 30 ÷ 8 × horas).
+- **Excel**: descarga el mes en CSV (montos + asistencia).
+- **Acceso**: solo Gerencia y las personas que Gerencia anota en *Quién maneja la planilla* (`meta/planillaAcceso`). Nadie más ve montos, ni la propia persona. Los montos viven en `planilla/{AAAA-MM}`.
+
 ## Roles
 
 | Rol | Puede |

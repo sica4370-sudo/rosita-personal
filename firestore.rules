@@ -22,6 +22,12 @@ service cloud.firestore {
       return hasMe() && sid != me().sid && (isAdmin()
         || (role() == 'jefe' && staffDept(sid) == me().dept && !(staffRole(sid) in ['jefe', 'admin', 'fundador'])));
     }
+    // Planilla: Gerencia y quienes Gerencia anotó en meta/planillaAcceso
+    function canPlanilla() {
+      return hasMe() && (isAdmin()
+        || (exists(/databases/$(db)/documents/meta/planillaAcceso)
+            && me().sid in get(/databases/$(db)/documents/meta/planillaAcceso).data.get('sids', [])));
+    }
     function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
     match /meta/setup {
@@ -60,7 +66,7 @@ service cloud.firestore {
     // Marcas: cada quien crea las suyas; gerencia, jefes y encargadas pueden leerlas
     match /marks/{id} {
       allow read: if hasMe() && (resource.data.sid == me().sid
-        || role() in ['admin', 'jefe', 'fundador', 'encargada']);
+        || role() in ['admin', 'jefe', 'fundador', 'encargada'] || canPlanilla());
       allow create: if hasMe() && request.resource.data.sid == me().sid && !('por' in request.resource.data);
       // Salida que da Gerencia (o el jefe del área) a quien olvidó marcarla
       allow create: if request.resource.data.type == 'salida' && request.resource.data.get('por', '') == me().sid
@@ -157,6 +163,21 @@ service cloud.firestore {
     match /visto/{sid} {
       allow read: if isMgr();
       allow write: if hasMe() && me().sid == sid && request.resource.data.keys().hasOnly(['at']);
+    }
+
+    // ---------- Planilla quincenal ----------
+    // Montos de cada persona por mes (planilla/AAAA-MM). Nadie más los ve: ni la propia persona.
+    match /planilla/{mes} {
+      allow read: if canPlanilla();
+      allow write: if canPlanilla() && mes.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
+        && request.resource.data.keys().hasOnly(['p']);
+    }
+    // Quién maneja la planilla: lo decide solo Gerencia; todos pueden saber si tienen acceso
+    match /meta/planillaAcceso {
+      allow read: if hasMe();
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sids', 'por', 'en'])
+        && request.resource.data.sids is list && request.resource.data.sids.size() <= 10;
     }
 
     // Estado del envío de avisos (lo maneja solo el servidor)

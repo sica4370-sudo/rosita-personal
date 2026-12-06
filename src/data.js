@@ -72,3 +72,27 @@ export function restReason(st, hor, dateStr, cambios) {
 
 // Reacciones del muro (estilo Facebook)
 export const RX = [['❤️', 'Me encanta'], ['👏', 'Aplausos'], ['😂', 'Me divierte'], ['😮', 'Me asombra'], ['🔥', 'Fuego'], ['🙏', 'Gracias']];
+
+// ---------- Códigos de colaborador ----------
+// El código es de la persona (no cambia si la mueven de tienda). Las letras solo dicen dónde empezó.
+export const COD_PREFIJO = { re: 'REG', be: 'BEN', fe: 'FE', am: 'AMO', gr: 'GRA', bo: 'BON', mi: 'MIS', fi: 'FID', ut: 'UTZ', la: 'ALT', cc: 'MET', pr: 'PRA', ol: 'ONL', of: 'OFI' };
+export const codPrefijo = (store, role) => role === 'fundador' ? 'FUN' : (COD_PREFIJO[store] || 'OFI');
+// Lista inicial (hoja "Planilla quincenal", dic 2026) para asignar los códigos de una sola vez
+export const CODIGOS_INI = [
+  ['DLR-REG-01', 'Amanda'], ['DLR-REG-02', 'Eugenia'], ['DLR-REG-03', 'Belinda'], ['DLR-REG-04', 'Evelyn Utz'],
+  ['DLR-BEN-01', 'Sandra'], ['DLR-BEN-02', 'Ale'], ['DLR-BEN-03', 'Annabela'], ['DLR-BEN-04', 'Vilma'],
+  ['DLR-FE-01', 'Carmen'], ['DLR-FE-02', 'Miriam'], ['DLR-FE-03', 'Yeymi'],
+  ['DLR-AMO-01', 'Juana'], ['DLR-AMO-02', 'Liliana'], ['DLR-AMO-03', 'Daniela'],
+  ['DLR-GRA-01', 'Heidi'], ['DLR-GRA-02', 'Paola Chamorro'],
+  ['DLR-BON-01', 'Keila'], ['DLR-BON-02', 'Leo'], ['DLR-BON-03', 'Briss'],
+  ['DLR-MIS-01', 'Marisol'], ['DLR-MIS-02', 'Yessenia'],
+  ['DLR-UTZ-01', 'Debora Utz'], ['DLR-UTZ-02', 'Elizabeth Ventura'], ['DLR-UTZ-03', 'Rosy Ventura'],
+  ['DLR-ALT-01', 'Mary Alt'], ['DLR-ALT-02', 'Guadalupe Alt'], ['DLR-ALT-03', 'Patty Alt'],
+  ['DLR-MET-01', 'Estefani Met'], ['DLR-MET-02', 'Jenyfer Met'], ['DLR-MET-03', 'Ana Maria Met'],
+  ['DLR-ONL-01', 'Matilde'],
+  ['DLR-FID-01', 'Alejandrina'], ['DLR-FID-02', 'Astrid C'],
+  ['DLR-PRA-01', 'Glendy'], ['DLR-PRA-02', 'Melanie'], ['DLR-PRA-03', 'Ruby'],
+  ['DLR-OFI-01', 'Zule'], ['DLR-OFI-02', 'Azucena'], ['DLR-OFI-03', 'Widman'], ['DLR-OFI-04', 'Abner'],
+  ['DLR-OFI-05', 'Norma'], ['DLR-OFI-06', 'Bryan Mejía'], ['DLR-OFI-07', 'Astrid Colop'], ['DLR-OFI-08', 'Alan Sic'],
+  ['DLR-FUN-01', 'Lucas Sic'], ['DLR-FUN-02', 'Rosa Tzul']
+];

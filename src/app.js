@@ -4,7 +4,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
-import { ROLES, ROLE_ORDER, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason } from './data.js';
+import { ROLES, ROLE_ORDER, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -169,7 +169,7 @@ async function enter(sid) {
   startListeners();
   setTimeout(() => { S.phase = 'app'; S.tab = 'inicio'; render(); handleDeep(); checkSalGer(); if (PUSH_OK() && Notification.permission === 'granted') pushToken(false); }, 600);
 }
-function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = []; }
+function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = []; S.plSub = null; }
 // Última conexión: se guarda al abrir la app y al volver a ella (máximo una vez cada 3 min)
 let lastSeenAt = 0;
 function markVisto() { if (!S.me || document.hidden || Date.now() - lastSeenAt < 180e3) return; lastSeenAt = Date.now(); setDoc(D('visto', S.me.id), { at: serverTimestamp() }).catch(() => { lastSeenAt = 0; }); }
@@ -207,6 +207,8 @@ function startListeners() {
     for (let i = 1; i <= SAL_DIAS; i++) { const dd = addDays(day, -i); S.unsub.push(onSnapshot(D('days', dd), s => { S.pendDays[dd] = s.exists() ? s.data() : {}; rerender(); }, () => { })); }
     S.unsub.push(onSnapshot(query(C('salidasGer'), where('day', '>=', addDays(day, -7))), s => { S.salDadas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); }, e => console.error('salidasGer', e)));
   }
+  // Quién maneja la planilla (para mostrar la pestaña solo a esas personas)
+  S.unsub.push(onSnapshot(D('meta', 'planillaAcceso'), s => { S.plAcc = s.exists() ? s.data() : { sids: [] }; rerender(); }, () => { S.plAcc = { sids: [] }; }));
   if (isAdmin()) S.unsub.push(onSnapshot(D('meta', 'calendario'), s => { S.gcal = s.exists() ? s.data() : {}; rerender(); }, () => { S.gcal = null; }));
 }
 // Historial de llegadas para las rachas (una sola lectura al entrar; hoy llega en vivo)
@@ -891,6 +893,174 @@ function viewPerfil() {
     ${firma('pfirma')}</div>`;
 }
 
+/* ===== PLANILLA Y CONTROL DE PERSONAL =====
+   Solo la ven Gerencia y quienes Gerencia autoriza (meta/planillaAcceso).
+   Montos: planilla/{AAAA-MM} → p.{persona} = { q1, q2, hx, nx, por, en }
+   La asistencia (días, tardanzas, entradas sin marcar, horas extra) sale de lo que ya se marca en la app. */
+const canPlanilla = () => !!S.me && (isAdmin() || ((S.plAcc || {}).sids || []).includes(S.me.id));
+const MESES_PL = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const mesTxt = m => `${MESES_PL[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`;
+const mesMove = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const finMes = m => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); return `${m}-${String(d.getDate()).padStart(2, '0')}`; };
+const quin = day => +day.slice(8, 10) <= 15 ? 'q1' : 'q2';
+const QZ = n => 'Q' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const numQ = v => { const t = String(v ?? '').replace(/[Qq\s,]/g, ''); if (!t) return null; const n = Number(t); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN; };
+// Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos)
+const plGente = () => Object.values(S.staff).filter(p => p.active !== false)
+  .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
+const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : storeN(p.store);
+const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
+// ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
+const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
+const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0);
+
+function plAbrir(mes) {
+  S.plMes = mes;
+  if (S.plSub && S.plSub.mes === mes) return;
+  if (S.plSub) { try { S.plSub.off(); } catch (e) { } }
+  S.plData = S.plData || {}; S.plErr = null;
+  const off = onSnapshot(D('planilla', mes), s => { S.plData[mes] = s.exists() ? s.data() : { p: {} }; rerender(); },
+    e => { console.error('planilla', e); S.plErr = 'No tienes acceso a la planilla.'; rerender(); });
+  S.plSub = { mes, off }; S.unsub.push(off);
+  plAsistencia(mes);
+}
+// Resumen de asistencia por persona y quincena (se lee una vez por mes)
+async function plAsistencia(mes, force) {
+  S.plAtt = S.plAtt || {};
+  if (S.plAtt[mes] && !force) return;
+  S.plAtt[mes] = { loading: true }; rerender();
+  try {
+    const a = mes + '-01', z = finMes(mes), hoy = nowParts().day;
+    const [ds, ms, cs] = await Promise.all([
+      getDocs(query(C('days'), where(documentId(), '>=', a), where(documentId(), '<=', z))),
+      getDocs(query(C('marks'), where('day', '>=', a), where('day', '<=', z))),
+      getDocs(query(C('cambios'), where('rest', '>=', a), where('rest', '<=', z)))
+    ]);
+    const days = Object.fromEntries(ds.docs.map(d => [d.id, d.data() || {}]));
+    const cambios = cs.docs.map(d => ({ id: d.id, ...d.data() }));
+    const per = {}, vacio = () => ({ dias: 0, tarde: 0, sinEnt: 0, sinSal: 0, porJefe: 0, perm: 0, xmin: 0 });
+    const R = (sid, q) => ((per[sid] = per[sid] || { q1: vacio(), q2: vacio() })[q]);
+    for (const p of Object.values(S.staff)) {
+      if (p.active === false || isSup(p)) continue;
+      const hor = S.horarios[p.horario], cd = dayCreated(p);
+      for (let d = a; d <= z && d < hoy; d = addDays(d, 1)) {
+        const x = days[d] || {}, arr = (x.arr || {})[p.id], q = quin(d);
+        if (arr) { R(p.id, q).dias++; if (arr.late > 0) R(p.id, q).tarde++; if (!(x.out || {})[p.id]) R(p.id, q).sinSal++; }
+        else if (hor && !hor.flex && (!cd || d >= cd) && worksOn(p, hor, d, cambios)) R(p.id, q).sinEnt++;
+      }
+    }
+    ms.docs.forEach(d => { const m = d.data(); if (!S.staff[m.sid]) return; if (m.type === 'extrafin') R(m.sid, quin(m.day)).xmin += m.extraMin || 0; if (m.type === 'salida' && m.por) R(m.sid, quin(m.day)).porJefe++; });
+    cambios.filter(c => c.tipo === 'permiso' && c.estado === 'aprobado' && S.staff[c.sid]).forEach(c => R(c.sid, quin(c.rest)).perm++);
+    S.plAtt[mes] = { per, at: Date.now() };
+  } catch (e) { console.error('asistencia', e); S.plAtt[mes] = { err: e.code || e.message }; }
+  rerender();
+}
+const attTx = (x, flex) => !x ? '' : [x.dias ? `${x.dias} ${x.dias === 1 ? 'día' : 'días'}` : flex ? '' : '0 días', x.tarde ? `${x.tarde} tarde` : '', x.sinEnt ? `${x.sinEnt} sin marcar` : '', x.perm ? `${x.perm} permiso${x.perm > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+
+function viewPlanilla() {
+  const mes = S.plMes || nowParts().day.slice(0, 7);
+  plAbrir(mes);
+  const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente();
+  let h = `<div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${finMes(mes).slice(8)}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
+  if (S.plErr) return h + `<div class="note">${esc(S.plErr)}</div>`;
+  if (!data) return h + loadView();
+  const filas = gente.map(p => ({ p, r: plFila(mes, p.id) }));
+  const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
+  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div class="t"><b>${QZ(sum('q1') + sum('q2') + sum('hx'))}</b><span>total del mes</span></div></div>`;
+  h += `<div class="plbar"><span>${faltan ? `✏️ Faltan ${faltan} ${faltan === 1 ? 'persona' : 'personas'} por llenar` : '✅ Todos tienen sus dos quincenas'}</span><button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
+  if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
+  if (att.err) h += `<div class="rsmall" style="margin:0 2px 6px;color:var(--warn)">No se pudo leer la asistencia (${esc(att.err)}).</div>`;
+  if (isAdmin()) h += `<div class="pladm">${canUsers() && filas.some(x => !x.p.cod) ? `<button class="wide ghost" data-plcod>🏷️ Asignar códigos (${filas.filter(x => !x.p.cod).length} sin código)</button>` : ''}<button class="wide ghost" data-placc>🔐 Quién maneja la planilla${((S.plAcc || {}).sids || []).length ? ` · ${(S.plAcc.sids || []).map(s => first(dirP(s).n)).join(', ')}` : ''}</button></div>`;
+  let cur = null;
+  for (const { p, r } of filas) {
+    const g = plGrupo(p);
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<div class="gh" style="margin:14px 2px 6px;display:flex"><span style="flex:1">${esc(g)}</span><span>${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</span></div>`; }
+    const a = (att.per || {})[p.id], flex = isFlex(p), tot = plTot(r);
+    const linea = isSup(p) ? '' : [a && qEmpezo(mes, 'q1') && attTx(a.q1, flex) ? `1ª: ${attTx(a.q1, flex)}` : '', a && qEmpezo(mes, 'q2') && attTx(a.q2, flex) ? `2ª: ${attTx(a.q2, flex)}` : '', a && (a.q1.xmin + a.q2.xmin) ? `🌙 ${hmin(a.q1.xmin + a.q2.xmin)} extra registradas` : ''].filter(Boolean).join('<br>');
+    h += `<button class="urow plrow" data-plp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small><b class="plcod">${esc(p.cod || 'sin código')}</b>${p.role === 'fundador' ? '' : ' · ' + esc(storeN(p.store))}</small>
+      <small class="plm"><span class="${r.q1 == null ? 'nil' : ''}">1ª ${r.q1 == null ? '—' : QZ(r.q1)}</span><span class="${r.q2 == null ? 'nil' : ''}">2ª ${r.q2 == null ? '—' : QZ(r.q2)}</span>${r.hx ? `<span>extra ${QZ(r.hx)}</span>` : ''}</small>
+      ${linea ? `<small class="pla">${linea}</small>` : ''}</div><div class="pltot">${tot ? QZ(tot) : '—'}${r.por ? `<small>${esc(first(dirP(r.por).n))}</small>` : ''}</div></button>`;
+  }
+  h += `<div class="note">Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Solo ven esta pestaña Gerencia y quienes Gerencia autoriza: el resto del equipo nunca ve montos.</div>`;
+  return `<div style="padding:12px 16px">${h}</div>`;
+}
+
+function plPagoSheet(sh) {
+  const p = S.staff[sh.sid] || {}, r = plFila(sh.mes, sh.sid), a = (((S.plAtt || {})[sh.mes] || {}).per || {})[sh.sid], v = k => sh.f && sh.f[k] != null ? sh.f[k] : (r[k] == null ? '' : r[k]);
+  const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = (r.q1 || 0) + (r.q2 || 0), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0;
+  const bloque = (q, l) => `<div class="plq"><label class="lbl">${l}</label><input id="pl_${q}" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v(q))}">${a && !isSup(p) && qEmpezo(sh.mes, q) ? `<small>${attTx(a[q], isFlex(p)) || 'sin marcas'}${a[q].sinSal ? ` · ${a[q].sinSal} sin salida` : ''}${a[q].porJefe ? ` · ${a[q].porJefe} salida${a[q].porJefe > 1 ? 's' : ''} marcada${a[q].porJefe > 1 ? 's' : ''} por su jefe` : ''}</small>` : ''}</div>`;
+  return sheetWrap(`<h4>${esc(p.n)}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}</div>
+  <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
+  <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
+  ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
+  <label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">
+  ${r.por ? `<div class="rsmall" style="margin:2px 0 8px">Última vez lo escribió <b>${esc(dirP(r.por).n)}</b> ${r.en ? ago(tsMs(r.en)) : ''}</div>` : ''}
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+  <button class="wide" data-plsave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function plGuardar() {
+  const sh = S.sheet, g = id => ($('#' + id) || {}).value ?? '';
+  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')) }, nx = g('pl_nx').trim().slice(0, 120);
+  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), nx };
+  if ([f.q1, f.q2, f.hx].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
+  S.busy = true; sh.err = null; render();
+  try {
+    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    S.busy = false; S.sheet = null; render(); toast(`Guardado · ${first((S.staff[sh.sid] || {}).n)}`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+
+// Quién maneja la planilla (solo Gerencia lo cambia)
+function plAccSheet(sh) {
+  const sel = new Set(sh.sids), gente = Object.values(S.staff).filter(p => p.active !== false && p.role !== 'admin').sort((a, b) => a.n.localeCompare(b.n));
+  return sheetWrap(`<h4>Quién maneja la planilla</h4><div class="sub">Pueden ver y escribir los montos de todo el personal. Tú siempre tienes acceso.</div>
+  <div class="placc">${gente.map(p => `<label class="urow">${av(dirP(p.id))}<div style="flex:1"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}</small></div><input type="checkbox" data-plpick="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></label>`).join('')}</div>
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-placcsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function plAccGuardar() {
+  const sh = S.sheet, sids = [...document.querySelectorAll('[data-plpick]:checked')].map(x => x.dataset.plpick).slice(0, 10);
+  S.busy = true; render();
+  try { await setDoc(D('meta', 'planillaAcceso'), { sids, por: S.me.id, en: serverTimestamp() }); S.busy = false; S.sheet = null; render(); toast('Acceso a la planilla actualizado'); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+
+// Asignar de una vez los códigos de la lista inicial a quien todavía no tiene
+function plCodMatch() {
+  const libres = Object.values(S.staff).filter(p => !p.cod && p.active !== false), usados = new Set(Object.values(S.staff).map(p => p.cod).filter(Boolean)), tomados = new Set(), ok = [], sin = [];
+  const tienda = cod => { const px = cod.split('-')[1]; return Object.keys(COD_PREFIJO).find(k => COD_PREFIJO[k] === px); };
+  for (const [cod, n] of CODIGOS_INI) {
+    if (usados.has(cod)) continue;
+    const pool = libres.filter(p => !tomados.has(p.id)), st = tienda(cod);
+    let m = pool.filter(p => norm(p.n).trim() === norm(n).trim());
+    if (m.length !== 1) m = pool.filter(p => sameN(p.n, n));
+    if (m.length !== 1) m = pool.filter(p => norm(first(p.n)) === norm(first(n)) && (cod.includes('-FUN-') ? p.role === 'fundador' : p.store === st));
+    if (m.length === 1) { tomados.add(m[0].id); ok.push({ cod, n, p: m[0] }); } else sin.push({ cod, n });
+  }
+  return { ok, sin };
+}
+function plCodSheet() {
+  const { ok, sin } = plCodMatch();
+  return sheetWrap(`<h4>Asignar códigos</h4><div class="sub">Con la lista de la hoja de planilla</div>
+  ${ok.length ? `<div class="h3" style="margin-top:4px">Se van a asignar <span>${ok.length}</span></div><div class="lcard">${ok.map(x => `<div class="lrow">${av(dirP(x.p.id))}<div style="flex:1;min-width:0"><b>${esc(x.p.n)}</b><small>${esc(storeN(x.p.store))}${norm(x.p.n) !== norm(x.n) ? ` · en la hoja: ${esc(x.n)}` : ''}</small></div><span class="st g">${esc(x.cod)}</span></div>`).join('')}</div>` : '<div class="note">No hay códigos nuevos que asignar.</div>'}
+  ${sin.length ? `<div class="h3">No los encontré en la app <span>${sin.length}</span></div><div class="rsmall" style="margin:0 2px 8px">${sin.map(x => `${esc(x.n)} (${esc(x.cod)})`).join(' · ')}<br>Asígnaselos a mano en Personas → editar, o créales su usuario.</div>` : ''}
+  ${ok.length ? `<button class="wide" data-plcodok ${S.busy ? 'disabled' : ''}>Asignar ${ok.length} códigos</button>` : ''}<button class="wide ghost" data-close>Cerrar</button>`);
+}
+async function plCodGuardar() {
+  const { ok } = plCodMatch(); if (!ok.length) return;
+  S.busy = true; render();
+  try { const b = writeBatch(db); ok.forEach(x => b.update(D('staff', x.p.id), { cod: x.cod })); await b.commit(); ok.forEach(x => { S.staff[x.p.id].cod = x.cod; }); S.busy = false; S.sheet = null; render(); toast(`${ok.length} códigos asignados`); }
+  catch (e) { console.error(e); S.busy = false; render(); toast('No se pudieron asignar: ' + (e.code || e.message)); }
+}
+
+// Descarga para Excel (CSV con acentos)
+function plCsv() {
+  const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Código', 'Nombre completo', 'Tienda / área', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', p.n, plGrupo(p), r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 /* ===== GESTIÓN ===== */
 function gestionTabs() {
   const t = [];
@@ -899,6 +1069,7 @@ function gestionTabs() {
   if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
   if (isMgr()) t.push(['camb', 'Descansos']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
+  if (canPlanilla()) t.push(['planilla', 'Planilla 💰']);
   return t;
 }
 function viewGestion() {
@@ -907,7 +1078,7 @@ function viewGestion() {
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
   let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas })[S.sub]();
+  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla })[S.sub]();
   return h + `</div>`;
 }
 function viewMiTienda() {
@@ -1052,7 +1223,7 @@ function viewPeople() {
   for (const p of all) {
     if (p.store !== cur) { cur = p.store; h += `<div class="gh" style="margin:14px 2px 6px">${esc(storeN(cur))}</div>`; }
     const hor = S.horarios[p.horario];
-    h += `<button class="urow ${p.active === false ? 'off' : ''}" data-uedit="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}${p.active === false ? ' · desactivado' : ''}</b><small>${esc((ROLES[p.role] || {}).l || p.role)} · ${horLbl(hor)} · descansa ${p.descanso >= 0 ? DIAS_C[p.descanso] : '—'}${(p.medios || []).length ? ` · ½ día ${p.medios.map(d => DIAS_C[d]).join(' ')}` : ''}${S.visto ? `<span style="display:block">📱 ${seenTxt(p.id)}</span>` : ''}</small></div>${ico('edit')}</button>`;
+    h += `<button class="urow ${p.active === false ? 'off' : ''}" data-uedit="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}${p.active === false ? ' · desactivado' : ''}</b><small>${p.cod ? `<b style="display:inline;font-size:12px;color:#0c0a0d">${esc(p.cod)}</b> · ` : ''}${esc((ROLES[p.role] || {}).l || p.role)} · ${horLbl(hor)} · descansa ${p.descanso >= 0 ? DIAS_C[p.descanso] : '—'}${(p.medios || []).length ? ` · ½ día ${p.medios.map(d => DIAS_C[d]).join(' ')}` : ''}${S.visto ? `<span style="display:block">📱 ${seenTxt(p.id)}</span>` : ''}</small></div>${ico('edit')}</button>`;
   }
   return h;
 }
@@ -1113,6 +1284,9 @@ function sheetHtml() {
   if (sh.kind === 'about') return sheetWrap(`<img class="r" src="${(window.RositaLabs && window.RositaLabs.mascota) || 'rosita.svg'}" alt=""><div class="awm"><img class="rlwm" src="wordmark-dark.svg" alt="rosita labs" style="width:160px;height:auto"></div><div class="app">Personal</div>
     <div class="rows"><div class="row"><span>Versión</span><span>${VERSION}</span></div><div class="row"><span>Para</span><span>Textiles D'La Rossa</span></div><div class="row"><span>Hecho por</span><span>Rosita Labs</span></div></div>${window.RositaLabs && window.RositaLabs.navidad ? '<div class="fies">¡Felices fiestas de parte de Rosita Labs!</div>' : ''}<div class="made">Hecho en Quetzaltenango, Guatemala</div><button class="aclose" data-close>Cerrar</button>`, 'about');
   if (sh.kind === 'user') return userSheet(sh);
+  if (sh.kind === 'plpago') return plPagoSheet(sh);
+  if (sh.kind === 'placc') return plAccSheet(sh);
+  if (sh.kind === 'plcod') return plCodSheet(sh);
   if (sh.kind === 'hor') return horSheet(sh);
   if (sh.kind === 'store') return storeSheet(sh);
   if (sh.kind === 'mapa') return `<div class="sheet-bg"><div class="sheet mapsheet"><h4>📍 ${esc(sh.back.s.n || 'Tienda')}</h4><div class="sub">Toca el mapa o arrastra el pin hasta la tienda</div>
@@ -1179,11 +1353,19 @@ function sheetHtml() {
   }
   return '';
 }
+// Siguiente código libre para la tienda (o FUN para fundadores): DLR-REG-05, DLR-OFI-09…
+function codSugerido(store, role) {
+  const px = 'DLR-' + codPrefijo(store, role) + '-';
+  const n = Math.max(0, ...Object.values(S.staff).map(x => x.cod || '').filter(c => c.startsWith(px)).map(c => parseInt(c.slice(px.length), 10) || 0));
+  return px + String(n + 1).padStart(2, '0');
+}
 function userSheet(sh) {
   const u = sh.u || {}, isNew = !sh.id, hs = Object.values(S.horarios);
   const roles = ROLE_ORDER.filter(r => isAdmin() || !['admin', 'fundador'].includes(r));
   return sheetWrap(`<h4>${isNew ? 'Crear usuario' : 'Editar usuario'}</h4><div class="sub">${isNew ? 'Al guardar, la persona aparece en la pantalla de ingreso' : esc(u.n)}</div>
   <label class="lbl">Nombre completo</label><input id="u_n" class="fin" value="${esc(u.n || '')}" placeholder="Ej.: Elizabeth Pérez">
+  <label class="lbl">Código de colaborador</label><input id="u_cod" class="fin" value="${esc(u.cod || (isNew ? codSugerido(u.store || 'of', u.role) : ''))}" placeholder="${esc(codSugerido(u.store || 'of', u.role))}" style="text-transform:uppercase">
+  <div class="rsmall" style="margin:-4px 0 8px">Es de la persona: no cambia aunque la muevan de tienda.</div>
   <label class="lbl">Puesto</label><input id="u_p" class="fin" value="${esc(u.puesto || '')}" placeholder="Ej.: Asesora de ventas">
   <label class="lbl">Rol en la app</label><select id="u_r" class="fin">${roles.map(r => opt(r, ROLES[r].l, u.role || 'asesora')).join('')}</select>
   <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[u.role || 'asesora'].d)}</div>
@@ -1390,7 +1572,7 @@ function readUserForm() {
   const v = id => $('#' + id) ? $('#' + id).value : '';
   const b = v('u_b');
   const medios = [...document.querySelectorAll('#u_md input:checked')].map(x => +x.value).sort();
-  return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null };
+  return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, '') };
 }
 async function createAuthUser(email, pin) {
   const sec = initializeApp(firebaseConfig, 'creator-' + Date.now()), a2 = getAuth(sec);
@@ -1405,7 +1587,9 @@ async function saveUser() {
   if (!sh.id && !/^\d{4}$/.test(f.pin)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH };
+    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod || null };
+    const dupe = f.cod && Object.values(S.staff).find(x => x.cod === f.cod && x.id !== sh.id);
+    if (dupe) { S.busy = false; sh.err = `El código ${f.cod} ya es de ${dupe.n}`; return render(); }
     const hh = S.horarios[f.horario];
     if (f.medioH && hh && (toMin(f.medioH) <= toMin(hh.ini) || toMin(f.medioH) >= toMin(hh.fin))) { S.busy = false; sh.err = `La hora de corte debe estar entre ${hh.ini} y ${hh.fin}`; return render(); }
     if (!sh.id) {
@@ -1529,6 +1713,15 @@ document.addEventListener('click', async e => {
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
   if (d.uedit) { S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
+  // planilla
+  if (d.plmes) { S.plMes = mesMove(S.plMes || nowParts().day.slice(0, 7), +d.plmes); render(); return; }
+  if (d.plp) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plpago', sid: d.plp, mes: S.plMes }; render(); return; }
+  if (d.plsave !== undefined) return plGuardar();
+  if (d.placc !== undefined) { S.sheet = { kind: 'placc', sids: [...((S.plAcc || {}).sids || [])] }; render(); return; }
+  if (d.placcsave !== undefined) return plAccGuardar();
+  if (d.plcod !== undefined) { S.sheet = { kind: 'plcod' }; render(); return; }
+  if (d.plcodok !== undefined) return plCodGuardar();
+  if (d.plcsv !== undefined) return plCsv();
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
