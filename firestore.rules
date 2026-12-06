@@ -153,10 +153,21 @@ service cloud.firestore {
       allow read: if hasMe() && resource.data.to == me().sid;
       allow create: if hasMe() && request.resource.data.from == me().sid && request.resource.data.to != me().sid
         && request.resource.data.keys().hasOnly(['to', 'from', 'type', 'post', 'c', 'tx', 'at', 'read', 'sent'])
-        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida']
+        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut']
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;
+    }
+
+    // Solicitudes de horas extra (oficina): cada quien pide las suyas; solo Gerencia autoriza
+    match /extras/{id} {
+      allow read: if hasMe() && (resource.data.sid == me().sid || isAdmin());
+      allow create: if hasMe() && request.resource.data.sid == me().sid && request.resource.data.estado == 'pendiente'
+        && request.resource.data.keys().hasOnly(['sid', 'dia', 'horas', 'mot', 'estado', 'at'])
+        && request.resource.data.mot is string && request.resource.data.mot.size() <= 140;
+      allow update: if isAdmin() && onlyKeys(['estado', 'decidedBy', 'decidedAt'])
+        && request.resource.data.estado in ['aprobado', 'rechazado'] && request.resource.data.decidedBy == me().sid;
+      allow delete: if isAdmin() || (hasMe() && resource.data.sid == me().sid && resource.data.estado == 'pendiente');
     }
 
     // Celular de cada persona: lo ven ella, Gerencia, su jefe de área y quienes manejan la planilla

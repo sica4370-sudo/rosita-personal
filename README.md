@@ -49,6 +49,14 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Salario mensual** (`salarios/base`): lo asigna solo Gerencia en la columna azul; lo ven quienes ven la planilla. En gris se sugiere la mitad para cada quincena, y los botones *↧ 1ª/2ª con salario* llenan las celdas vacías con esa mitad (sin tocar lo ya escrito). La referencia de horas extra usa salario ÷ 30 ÷ 8 × horas.
 - **Acceso** (`meta/planillaAcceso`): *Llena* (`sids`, la encargada de pagos) escribe montos; *Solo ve* (`ver`, Contabilidad) ve montos y asistencia para cuadrar cuentas. Gerencia siempre. Nadie más ve montos, ni la propia persona. Los montos viven en `planilla/{AAAA-MM}`.
 
+## Horas extra con autorización (solo oficina)
+
+Las horas extra solo se pagan al personal de oficina. Esa persona toca **🙋 Solicitar horas extra** (para hoy o mañana, cuántas horas y qué va a hacer); Gerencia la autoriza en **Gestión → Horas extra** (también le llega aviso al celular). Ya autorizada, ese día le aparece **🌙 Iniciar horas extra** y luego **Terminar**; lo trabajado queda registrado (`marks` con `aut`) y aparece en la planilla. Sin autorización el botón no existe. El personal de tienda no marca horas extra. Datos: `extras/{id}`.
+
+## Comisiones
+
+En la planilla, **Venta propia del mes** y **Comisión 1%** (se calcula sola y suma al total). Cualquiera que venda comisiona.
+
 ## Equipos (jefes de área)
 
 **Gestión → Equipos**: la jefa de Ventas (o cualquier jefe de área) cambia de **tienda**, **horario** y **día de descanso** a la gente de su área, una por una o con *Horario para todo el equipo* por tienda. No puede cambiar roles, códigos ni a otros jefes; Gerencia puede con todos. El código de la persona no cambia cuando la mueven.

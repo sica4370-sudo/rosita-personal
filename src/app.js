@@ -207,6 +207,9 @@ function startListeners() {
     for (let i = 1; i <= SAL_DIAS; i++) { const dd = addDays(day, -i); S.unsub.push(onSnapshot(D('days', dd), s => { S.pendDays[dd] = s.exists() ? s.data() : {}; rerender(); }, () => { })); }
     S.unsub.push(onSnapshot(query(C('salidasGer'), where('day', '>=', addDays(day, -7))), s => { S.salDadas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); }, e => console.error('salidasGer', e)));
   }
+  // Solicitudes de horas extra: Gerencia ve todas las recientes; cada quien las suyas
+  S.extras = [];
+  S.unsub.push(onSnapshot(isAdmin() ? query(C('extras'), where('dia', '>=', addDays(day, -14))) : query(C('extras'), where('sid', '==', S.me.id)), s => { S.extras = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('extras', e)));
   // Quién maneja la planilla (para mostrar la pestaña solo a esas personas)
   S.unsub.push(onSnapshot(D('meta', 'planillaAcceso'), s => { S.plAcc = s.exists() ? s.data() : { sids: [] }; rerender(); }, () => { S.plAcc = { sids: [] }; }));
   if (isAdmin()) S.unsub.push(onSnapshot(D('meta', 'calendario'), s => { S.gcal = s.exists() ? s.data() : {}; rerender(); }, () => { S.gcal = null; }));
@@ -434,7 +437,7 @@ function heroCard() {
     const o = openExtra([...(S.myMarksY || []), ...S.myMarks]), m = (o.day === day ? 0 : 1440) + np.min - o.min;
     return `<div class="hero h-lunch"><small>🌙 Horas extra</small><h2>${hmin(Math.max(0, m))}</h2><p>Empezaste a las ${o.hm}${o.day !== day ? ' (ayer)' : ''}</p><button class="hbtn" data-mark="extrafin" ${S.busy ? 'disabled' : ''}>${ico('out')} Terminar horas extra</button></div>`;
   }
-  const xbtn = hor && hor.flex ? '' : `<button class="hbtn2" data-mark="extra" style="margin-top:10px">🌙 Voy a trabajar horas extra</button>`;
+  const xbtn = xtraBtn(hor, false);
   if (!works && st === 'fuera') {
     const r = restReason(u, hor, day, S.cambios);
     return `<div class="hero h-off"><small>${DIAS[new Date(day + 'T12:00:00').getDay()]}</small><h2>${r.k === 'permiso' ? 'Hoy tienes permiso 📝' : 'Hoy descansas 🌷'}</h2><p>${r.k === 'permiso' ? 'Tu permiso está aprobado. ¡Que te vaya bien!' : r.k === 'cambio' ? `Cambiaste tu descanso: trabajas el ${niceDate(r.c.work)}` : r.k === 'descanso' ? 'Es tu día de descanso' : 'Hoy no tienes turno'}</p>${xbtn}</div>`;
@@ -444,10 +447,10 @@ function heroCard() {
       <button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} ${S.busy ? 'Verificando ubicación…' : 'Empezar a trabajar'}</button></div>`; }
   if (st === 'fuera') {
     const late = np.min - ini0, free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role);
-    if (np.min >= toMin(hor.fin)) return `<div class="hero h-in"><small>${hr}, ${esc(first(u.n))}</small><h2>Tu jornada ya terminó</h2><p>Tu horario de hoy: ${hor.ini}–${hor.fin}</p><button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} Marcar</button></div>`;
+    if (np.min >= toMin(hor.fin)) return `<div class="hero h-in"><small>${hr}, ${esc(first(u.n))}</small><h2>Tu jornada ya terminó</h2><p>Tu horario de hoy: ${hor.ini}–${hor.fin}</p>${needsExtraAut() ? xtraBtn(hor, false) : `<button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} Marcar</button>`}</div>`;
     return `<div class="hero h-in"><small>${hr}, ${esc(first(u.n))}</small><h2>${late > 120 ? 'No has marcado tu entrada' : late > (hor.tol || 5) ? `Vas ${late} min tarde` : `Tu entrada es a las ${hor.ini}`}</h2>${hor.medio ? `<p>☀️ Hoy trabajas medio día: ${hor.ini}–${hor.fin}</p>` : ''}${hor.perm ? `<p>📝 Hoy tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
       <p>${ico('pin')} ${free ? 'Desde la oficina, una tienda u otro lugar' : esc(storeN(u.store))}</p>
-      <button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} ${S.busy ? 'Verificando ubicación…' : 'Marcar entrada'}</button></div>`;
+      <button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} ${S.busy ? 'Verificando ubicación…' : 'Marcar entrada'}</button>${needsExtraAut() ? xtraBtn(hor, true) : ''}</div>`;
   }
   if (st === 'almuerzo') {
     const o = S.myMarks.filter(x => x.type === 'almuerzo').pop(), m = np.min - o.min;
@@ -461,7 +464,7 @@ function heroCard() {
   const e = S.myMarks.find(x => x.type === 'entrada'), lunchOk = LUNCH_ON && hor.lunch > 0 && !S.myMarks.some(x => x.type === 'almuerzo');
   const permOk = hor.permT === 'medio' && !S.myMarks.some(x => x.type === 'permsal');
   return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ${e.hm}${hor.flex ? `${hor.flexIni && !e.late ? ' · a tiempo ✓' : ''} · salida libre` : `${e.late ? '' : ' · a tiempo ✓'} · sales a las ${hor.fin}${hor.medio ? ' (medio día)' : hor.permT === 'sale' ? ' (permiso)' : ''}`}</p>${permOk ? `<p>📝 Tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
-    ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}<button class="hbtn2" data-mark="salida">${ico('out')} Marcar salida</button></div></div>`;
+    ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}<button class="hbtn2" data-mark="salida">${ico('out')} Marcar salida</button></div>${xtraBtn(hor, true)}</div>`;
 }
 // Reacciones a notas: notes/{sid}.rx = { persona: emoji }
 function noteRxBadge(n) { const v = Object.values(n.rx || {}); if (!v.length) return ''; const c = {}; v.forEach(e => c[e] = (c[e] || 0) + 1); return `<i class="nrxb">${Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join('')}${v.length > 1 ? v.length : ''}</i>`; }
@@ -561,7 +564,7 @@ function bellLine(x) {
     return `${nm} ${w}${t ? `: “${esc(snip(t))}”` : ''}`;
   }
   if (x.type === 'rx') return `${nm} reaccionó ${esc(x.tx || '❤️')} a tu publicación`;
-  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste' }[x.type] || '';
+  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra' }[x.type] || '';
   return `${nm} ${w}${x.tx ? `: “${esc(snip(x.tx))}”` : ''}`;
 }
 function bellSheet(sh) {
@@ -579,6 +582,8 @@ async function bellOpen(id) {
   const x = bellItems().find(y => y.id === id); if (!x) return;
   if (x.k === 'a' && x.unread) { const a = (S.avisos || []).find(y => y.id === x.id); if (a) a.read = true; updateDoc(D('avisos', x.id), { read: true }).catch(() => { }); }
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
+  if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
+  if (x.type === 'xaut') { S.sheet = null; S.tab = 'inicio'; render(); return; }
   if (!x.post || !S.posts.find(p => p.id === x.post)) { S.sheet = null; render(); return toast('Esa publicación ya no está'); }
   if (['comment', 'reply'].includes(x.type) || (x.type === 'mention' && x.c)) return openComs(x.post);
   S.sheet = null; goPost(x.post);
@@ -918,7 +923,10 @@ const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
 const nomC = p => p.nc || p.n;
 const salOf = sid => ((S.sal || {})[sid] || {}).m ?? null;
-const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0);
+// Comisión: 1% de la venta propia del mes (cualquiera que venda comisiona)
+const COMISION = 0.01;
+const comOf = r => r.vt ? Math.round(r.vt * COMISION * 100) / 100 : 0;
+const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0) + comOf(r);
 
 function plAbrir(mes) {
   S.plMes = mes;
@@ -973,28 +981,28 @@ function viewPlanilla() {
   if (S.plErr) return h + `</div><div class="note">${esc(S.plErr)}</div>`;
   if (!data) return h + `</div>` + loadView();
   const filas = gente.map(p => ({ p, r: plFila(mes, p.id) }));
-  const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
-  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div class="t"><b>${QZ(sum('q1') + sum('q2') + sum('hx'))}</b><span>total del mes</span></div></div></div>`;
+  const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), sumC = filas.reduce((t, x) => t + comOf(x.r), 0), totM = filas.reduce((t, x) => t + plTot(x.r), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
+  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div><b>${QZ(sumC)}</b><span>comisiones</span></div><div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
   h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
   const salC = p => isAdmin() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
-  const celda = (p, r, k, ph) => edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
+  const celda = (p, r, k, ph) => (k === 'hx' || k === 'nx') && !needsExtraAut(p) && !r[k] ? '<span class="nil">no aplica</span>' : edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
-  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n com">Venta propia del mes</th><th class="n com">Comisión 1%</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
   let cur = null;
   for (const { p, r } of filas) {
     const g = plGrupo(p), a = (att.per || {})[p.id];
-    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="7"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="9"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
     h += `<tr><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
-      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td>
+      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="n com">${celda(p, r, 'vt', '0.00')}</td><td class="n com" data-plcom="${p.id}">${comOf(r) ? QZ(comOf(r)) : '<span class="nil">—</span>'}</td>
       <td class="n tot" data-pltot="${p.id}">${plTot(r) ? QZ(plTot(r)) : '—'}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
       <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
-  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sum('q1') + sum('q2') + sum('hx'))}</td><td colspan="4"></td></tr></tfoot></table></div>`;
-  h += `<div class="note">${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n com">${QZ(sum('vt'))}</td><td class="n com">${QZ(sumC)}</td><td class="n">${QZ(totM)}</td><td colspan="4"></td></tr></tfoot></table></div>`;
+  h += `<div class="note">Las <b>horas extra</b> solo se pagan al personal de oficina. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
 }
 // Salario mensual (solo Gerencia)
@@ -1025,7 +1033,7 @@ async function plCelda(inp) {
   try {
     await setDoc(D('planilla', mes), { p: { [sid]: { [k]: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
     inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900);
-    const t = document.querySelector(`[data-pltot="${sid}"]`); if (t) { const rr = { ...plFila(mes, sid), [k]: v }; t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—'; }
+    const rr = { ...plFila(mes, sid), [k]: v }, t = document.querySelector(`[data-pltot="${sid}"]`), cm = document.querySelector(`[data-plcom="${sid}"]`); if (t) t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—'; if (cm) cm.textContent = comOf(rr) ? QZ(comOf(rr)) : '—';
   } catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
@@ -1037,6 +1045,7 @@ function plPagoSheet(sh) {
   <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
   <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
   ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
+  <label class="lbl">Venta propia del mes (Q) <span style="font-weight:400;color:#737373">· comisión 1%${r.vt ? ': ' + QZ(comOf(r)) : ''}</span></label><input id="pl_vt" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('vt'))}">
   <label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">
   ${r.por ? `<div class="rsmall" style="margin:2px 0 8px">Última vez lo escribió <b>${esc(dirP(r.por).n)}</b> ${r.en ? ago(tsMs(r.en)) : ''}</div>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
@@ -1044,12 +1053,12 @@ function plPagoSheet(sh) {
 }
 async function plGuardar() {
   const sh = S.sheet, g = id => ($('#' + id) || {}).value ?? '';
-  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')) }, nx = g('pl_nx').trim().slice(0, 120);
-  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), nx };
-  if ([f.q1, f.q2, f.hx].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
+  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')), vt: numQ(g('pl_vt')) }, nx = g('pl_nx').trim().slice(0, 120);
+  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), vt: g('pl_vt'), nx };
+  if ([f.q1, f.q2, f.hx, f.vt].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, vt: f.vt, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
     S.busy = false; S.sheet = null; render(); toast(`Guardado · ${first((S.staff[sh.sid] || {}).n)}`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
@@ -1117,8 +1126,8 @@ async function autoCodigos() {
 // Descarga para Excel (CSV con acentos)
 function plCsv() {
   const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
-  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Venta propia', 'Comisión 1%', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', r.vt ?? '', comOf(r) || '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
   const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -1320,6 +1329,63 @@ function bulkCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'PINs-temporales.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+/* ===== HORAS EXTRA CON AUTORIZACIÓN (oficina) =====
+   La persona pide permiso para trabajar horas extra; Gerencia lo aprueba y ese día se desbloquea
+   el botón para iniciar y terminar las horas extra. extras/{id} = { sid, dia, mot, horas, estado, ... } */
+const needsExtraAut = (p = S.me) => !!p && p.store === 'of' && !isSup(p);
+const xDeHoy = (estado, day = nowParts().day) => (S.extras || []).find(x => x.sid === S.me.id && x.dia === day && x.estado === estado);
+const xAut = () => xDeHoy('aprobado');
+const xPendCount = () => isAdmin() ? (S.extras || []).filter(x => x.estado === 'pendiente').length : 0;
+// Botón de horas extra en la tarjeta de inicio, según el caso
+function xtraBtn(hor, enTurno) {
+  if (hor && hor.flex) return '';
+  // Las horas extra solo se pagan a oficina: el personal de tienda no las marca
+  if (!needsExtraAut()) return '';
+  const a = xAut(), pe = xDeHoy('pendiente') || xDeHoy('pendiente', addDays(nowParts().day, 1));
+  if (a) return enTurno ? `<div class="xchip ok">✅ Horas extra autorizadas para hoy · podrás iniciarlas al marcar tu salida</div>` : `<button class="hbtn2" data-mark="extra" style="margin-top:10px">🌙 Iniciar horas extra <small style="opacity:.75">· autorizó ${esc(first(dirP(a.decidedBy).n))}</small></button>`;
+  if (pe) return `<div class="xchip">⏳ Pediste horas extra para ${pe.dia === nowParts().day ? 'hoy' : 'mañana'} · esperando autorización</div>`;
+  const re = xDeHoy('rechazado');
+  return `${re ? `<div class="xchip no">✕ No se autorizaron tus horas extra de hoy</div>` : ''}<button class="hbtn2" data-xpedir style="margin-top:10px">🙋 Solicitar horas extra</button>`;
+}
+function xPedirSheet(sh) {
+  const hoy = nowParts().day;
+  return sheetWrap(`<div style="text-align:center"><div style="font-size:42px">🌙</div><h4>Solicitar horas extra</h4><div class="sub">Gerencia la revisa. Cuando la autorice, te aparece el botón para iniciar y terminar tus horas extra.</div></div>
+  <label class="lbl">¿Para cuándo?</label><select id="xp_d" class="fin">${opt(hoy, 'Hoy · ' + niceDate(hoy), sh.dia || hoy)}${opt(addDays(hoy, 1), 'Mañana · ' + niceDate(addDays(hoy, 1)), sh.dia || hoy)}</select>
+  <label class="lbl">¿Cuántas horas más o menos?</label><select id="xp_h" class="fin">${[1, 2, 3, 4, 5, 6].map(n => opt(n, n + (n === 1 ? ' hora' : ' horas'), sh.horas || 2)).join('')}</select>
+  <label class="lbl">¿Qué vas a hacer?</label><input id="xp_m" class="fin" maxlength="140" value="${esc(sh.mot || '')}" placeholder="Ej.: Cerrar el inventario de bodega">
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-xpsave ${S.busy ? 'disabled' : ''}>Enviar solicitud</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function xPedir() {
+  const sh = S.sheet, dia = $('#xp_d').value, horas = +$('#xp_h').value, mot = $('#xp_m').value.trim().slice(0, 140);
+  Object.assign(sh, { dia, horas, mot });
+  if (mot.length < 4) { sh.err = 'Cuéntale a Gerencia qué vas a hacer'; return render(); }
+  S.busy = true; sh.err = null; render();
+  try {
+    const b = writeBatch(db), ref = doc(C('extras'));
+    b.set(ref, { sid: S.me.id, dia, horas, mot, estado: 'pendiente', at: serverTimestamp() });
+    Object.values(S.staff).filter(p => p.role === 'admin' && p.active !== false && p.id !== S.me.id).forEach(p => b.set(doc(C('avisos')), { to: p.id, from: S.me.id, type: 'xpide', post: null, c: false, tx: `${dia === nowParts().day ? 'Hoy' : 'Mañana'} · ${horas} h · ${mot}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false }));
+    await b.commit(); S.busy = false; S.sheet = null; render(); toast('Solicitud enviada · te avisamos cuando la autoricen');
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo enviar: ' + (e.code || e.message); render(); }
+}
+// Gerencia: Gestión → Horas extra
+function viewExtras() {
+  const xs = (S.extras || []).slice().sort((a, b) => (a.estado === 'pendiente' ? 0 : 1) - (b.estado === 'pendiente' ? 0 : 1) || b.dia.localeCompare(a.dia) || tsMs(b.at) - tsMs(a.at));
+  const pend = xs.filter(x => x.estado === 'pendiente'), rest = xs.filter(x => x.estado !== 'pendiente').slice(0, 30);
+  const row = x => { const p = dirP(x.sid), usado = x.estado === 'aprobado' && x.min; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${x.dia === nowParts().day ? 'Hoy' : esc(niceDate(x.dia))} · ${x.horas || '?'} h · ${esc(x.mot || '')}${x.decidedBy ? ` · ${x.estado === 'aprobado' ? 'autorizó' : 'rechazó'} ${esc(first(dirP(x.decidedBy).n))}` : ''}</small></div>${x.estado === 'pendiente' ? `<button class="st g" style="border:0;cursor:pointer" data-xok="${x.id}">Autorizar</button><button class="st" style="border:0;cursor:pointer;background:var(--warn-bg);color:var(--warn);margin-left:4px" data-xno="${x.id}">No</button>` : `<span class="st ${x.estado === 'aprobado' ? 'g' : 'p'}">${x.estado === 'aprobado' ? '✓ autorizada' : 'rechazada'}</span>`}</div>`; };
+  return `<div class="note" style="margin:0 0 12px">El personal de oficina pide aquí sus horas extra. Al autorizarlas, ese día le aparece el botón para <b>iniciar y terminar</b> sus horas extra, y lo que trabaje queda registrado para la planilla.</div>
+  ${pend.length ? `<div class="h3" style="margin-top:0">Por autorizar <span>${pend.length}</span></div><div class="lcard">${pend.map(row).join('')}</div>` : '<div class="note" style="margin:0 0 12px">✅ No hay solicitudes pendientes.</div>'}
+  ${rest.length ? `<div class="h3">Últimos días</div><div class="lcard">${rest.map(row).join('')}</div>` : ''}`;
+}
+async function xDecidir(id, ok) {
+  const x = (S.extras || []).find(y => y.id === id); if (!x) return;
+  try {
+    const b = writeBatch(db);
+    b.update(D('extras', id), { estado: ok ? 'aprobado' : 'rechazado', decidedBy: S.me.id, decidedAt: serverTimestamp() });
+    b.set(doc(C('avisos')), { to: x.sid, from: S.me.id, type: 'xaut', post: null, c: ok, tx: ok ? `Autorizó tus horas extra de ${x.dia === nowParts().day ? 'hoy' : niceDate(x.dia)}. Ya puedes iniciarlas desde Inicio.` : `No autorizó tus horas extra de ${x.dia === nowParts().day ? 'hoy' : niceDate(x.dia)}.`, at: serverTimestamp(), read: false, sent: false });
+    await b.commit(); toast(ok ? `Horas extra autorizadas · ${first(dirP(x.sid).n)} ya puede iniciarlas` : 'Solicitud rechazada');
+  } catch (e) { console.error(e); toast('No se pudo guardar: ' + (e.code || e.message)); }
+}
+
 /* ===== GESTIÓN ===== */
 function gestionTabs() {
   const t = [];
@@ -1327,6 +1393,7 @@ function gestionTabs() {
   if (canUsers()) t.push(['people', 'Personas']);
   if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
   if (canTeams()) t.push(['equipos', 'Equipos']);
+  if (isAdmin()) t.push(['extras', 'Horas extra']);
   if (isMgr()) t.push(['camb', 'Descansos']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
@@ -1337,8 +1404,8 @@ function viewGestion() {
   if (!tabs.length) return viewMiTienda();
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
-  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos })[S.sub]();
+  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
+  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras })[S.sub]();
   return h + `</div>`;
 }
 function viewMiTienda() {
@@ -1550,6 +1617,7 @@ function sheetHtml() {
   if (sh.kind === 'user') return userSheet(sh);
   if (sh.kind === 'plpago') return plPagoSheet(sh);
   if (sh.kind === 'onb') return onbSheet(sh);
+  if (sh.kind === 'xpedir') return xPedirSheet(sh);
   if (sh.kind === 'bulk') return bulkSheet(sh);
   if (sh.kind === 'team') return teamSheet(sh);
   if (sh.kind === 'teamhor') return teamHorSheet(sh);
@@ -1768,7 +1836,7 @@ function render() {
   if (comUnsub && !(S.sheet && S.sheet.kind === 'coms')) { comUnsub(); comUnsub = null; }
   const t = S.tab, gt = gestionTabs().length, bc = bellCount();
   const title = { inicio: '', marcar: 'Marcar', equipo: gt ? 'Gestión' : 'Mi tienda', perfil: 'Perfil' }[t];
-  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
+  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length + xPendCount();
   const body = { inicio: viewInicio, marcar: viewMarcar, equipo: viewGestion, perfil: viewPerfil }[t]();
   // Conserva la posición de la pantalla en cada actualización (reacciones, datos en vivo, reloj); solo vuelve arriba al cambiar de pestaña
   const sc = $('.sbody') ? $('.sbody').scrollTop : 0, keep = S._keepScroll || S._lastTab === t; S._keepScroll = false; S._lastTab = t;
@@ -1815,8 +1883,10 @@ async function tryPin() {
 async function doMark(type, ok) {
   const u = S.me, np = nowParts(), hor = horDe(u, np.day), st = S.stores[u.store] || {};
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
+  if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
+  if (type === 'extra' && needsExtraAut(u) && !xAut()) { toast(xDeHoy('pendiente') ? 'Tu solicitud de horas extra aún no está autorizada' : 'Primero solicita tus horas extra y espera la autorización'); if (!xDeHoy('pendiente')) { S.sheet = { kind: 'xpedir' }; render(); } return; }
   if (type === 'salida' && hor && hor.flex && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
-  if (type === 'entrada' && !ok && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
+  if (type === 'entrada' && !ok && needsExtraAut(u) && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
   S.busy = true; render();
   const g = await geo();
   let gps = { ok: g.ok };
@@ -1827,7 +1897,7 @@ async function doMark(type, ok) {
   try {
     const b = writeBatch(db);
     const xo = type === 'extrafin' ? openExtra([...(S.myMarksY || []), ...S.myMarks]) : null, xmin = xo ? (xo.day === np.day ? 0 : 1440) + np.min - xo.min : 0;
-    b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
+    b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
     if (type === 'entrada') upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
     if (type === 'salida') upd.out = { [u.id]: np.hm };
@@ -1986,6 +2056,11 @@ document.addEventListener('click', async e => {
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
   if (d.uedit) { S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
+  // horas extra con autorización
+  if (d.xpedir !== undefined) { S.sheet = { kind: 'xpedir' }; render(); return; }
+  if (d.xpsave !== undefined) return xPedir();
+  if (d.xok) return xDecidir(d.xok, true);
+  if (d.xno) return xDecidir(d.xno, false);
   // primer ingreso
   if (d.onbpin !== undefined) return onbPin();
   if (d.onbnext !== undefined) { S.sheet.i = (S.sheet.i || 0) + 1; S.sheet.err = null; render(); return; }
