@@ -1,6 +1,6 @@
-# Rosita · Personal
+# Rosita · Talento
 
-App del equipo de **Textiles D'La Rossa**: marcaje con ubicación, horarios y días de descanso, muro estilo red social (notas, anuncios, fotos de tienda y reconocimientos) y gestión de personal.
+App del equipo (antes "Rosita Personal") de **Textiles D'La Rossa**: marcaje con ubicación, horarios y días de descanso, muro estilo red social (notas, anuncios, fotos de tienda y reconocimientos) y gestión de personal.
 
 Hecho por **Rosita Labs**.
 

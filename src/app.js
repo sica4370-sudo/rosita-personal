@@ -813,7 +813,7 @@ function postCard(it) {
   if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
   if (it.kind === 'foto') { badge = `<span class="rt auto">${esc(it.tag || '📷')}</span>`; body = `<div class="pfoto"><img src="${it.img}" alt="" loading="lazy"></div><div class="pcap" style="padding-top:8px"><b>${esc(first(p.n))}</b> ${nl(it.tx || '')}</div>`; }
   const sub = it.kind === 'foto' ? (it.store === 'fuera' ? `📍 ${esc(it.lugar || 'Otra actividad')}` : `${esc(storeN(it.store))} · ${esc((S.stores[it.store] || {}).city || '')}`) : `${esc(p.puesto || '')}`;
-  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita</b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Personal'}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p)}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}</b><small>${sub}</small></div></button>`;
+  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita</b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p)}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}</b><small>${sub}</small></div></button>`;
   return `<article class="post" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div>${body}
   <div class="pact rxwrap">${open ? `<div class="rxbar">${RX.map(([e, l]) => `<button data-rxe="${e}" data-rxp="${it.id}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
     <button type="button" data-rx="${it.id}" class="rxbtn ${mine ? 'on' : ''}">${mine ? `<span class="rxe">${mine}</span>${(RX.find(x => x[0] === mine) || [0, 'Reaccionaste'])[1]}` : `${ico('heart')}Reaccionar`}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn cbtn">${ico('comment')}Comentar</button></div>
@@ -1204,6 +1204,9 @@ async function saveDarSal() {
 }
 /* ====== Novedades de la app: aviso que cada persona ve una sola vez al abrir la app ====== */
 const NOVEDADES = [
+  { id: 'talento-2026-12', ic: '🌷', t: 'Ahora somos Rosita Talento',
+    tx: 'La app del equipo cambió de nombre: ahora se llama <b>Rosita Talento</b>.',
+    tx2: 'Todo sigue igual: tu marcaje, tus rachas, tus reconocimientos y el muro del equipo.' },
   { id: 'sin-almuerzo-2026-11', ic: '🕐', t: 'Cambio en el marcaje',
     tx: 'A partir de ahora solo marcas tu <b>entrada</b> y tu <b>salida</b>. Ya no se marca la salida a almuerzo.',
     tx2: 'Recuerda marcar tu salida todos los días al terminar tu jornada. Si se te olvida, tu jefe tendrá que marcarla por ti y te llegará un aviso.',
@@ -1337,7 +1340,7 @@ function sheetHtml() {
   if (sh.kind === 'seen') return seenSheet(sh);
   if (sh.kind === 'perfil') return profSheet(sh);
   if (sh.kind === 'texto') return textoSheet(sh);
-  if (sh.kind === 'about') return sheetWrap(`<img class="r" src="${(window.RositaLabs && window.RositaLabs.mascota) || 'rosita.svg'}" alt=""><div class="awm"><img class="rlwm" src="wordmark-dark.svg" alt="rosita labs" style="width:160px;height:auto"></div><div class="app">Personal</div>
+  if (sh.kind === 'about') return sheetWrap(`<img class="r" src="${(window.RositaLabs && window.RositaLabs.mascota) || 'rosita.svg'}" alt=""><div class="awm"><img class="rlwm" src="wordmark-dark.svg" alt="rosita labs" style="width:160px;height:auto"></div><div class="app">Talento</div>
     <div class="rows"><div class="row"><span>Versión</span><span>${VERSION}</span></div><div class="row"><span>Para</span><span>Textiles D'La Rossa</span></div><div class="row"><span>Hecho por</span><span>Rosita Labs</span></div></div>${window.RositaLabs && window.RositaLabs.navidad ? '<div class="fies">¡Felices fiestas de parte de Rosita Labs!</div>' : ''}<div class="made">Hecho en Quetzaltenango, Guatemala</div><button class="aclose" data-close>Cerrar</button>`, 'about');
   if (sh.kind === 'user') return userSheet(sh);
   if (sh.kind === 'plpago') return plPagoSheet(sh);

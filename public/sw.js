@@ -1,4 +1,4 @@
-// Rosita Personal · service worker: la app abre aunque la señal esté mala
+// Rosita Talento · service worker: la app abre aunque la señal esté mala
 const CACHE = 'rosita-personal-v23';
 const SHELL = ['./', 'index.html', 'app.js', 'base.css', 'app.css', 'rosita.svg', 'wordmark.svg', 'wordmark-dark.svg', 'manifest.json', 'icon-192.png', 'rosita-labs-intro.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

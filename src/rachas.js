@@ -1,4 +1,4 @@
-// Rachas estilo Duolingo e insignias de Rosita Personal.
+// Rachas estilo Duolingo e insignias de Rosita Talento.
 // Todo se calcula con el resumen diario (days/{fecha}.arr): quién llegó, a qué hora y cuántos minutos tarde.
 export const COMODIN_MAX = 15;   // un comodín cubre hasta 15 min de tardanza
 export const COMODINES_MES = 2;  // comodines por persona cada mes

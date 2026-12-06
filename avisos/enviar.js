@@ -1,4 +1,4 @@
-/* Rosita Personal · avisos al celular
+/* Rosita Talento · avisos al celular
    Lo ejecuta GitHub Actions cada 5 minutos (6:00 a. m. a 10:55 p. m., hora de Guatemala).
    1) Avisos personales pendientes (/avisos con sent=false): comentarios, respuestas, menciones y reconocimientos.
    2) Publicaciones nuevas que interesan a todos: anuncios (a quien va dirigido) y Rosita Noticias / Arena (a todos).
@@ -116,7 +116,7 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
             const p = staff[c.sid] || {}, per = c.tipo === "permiso";
             const ev = await api(base, "POST", {
               summary: per ? `📝 ${nombre(c.sid)} · ${c.medio ? MEDIO[c.medio] : "falta todo el día"}` : `🔄 ${nombre(c.sid)} descansa (trabaja el ${nice(c.work)})`,
-              description: [`Tienda/área: ${tienda(p.store) || p.dept || "—"}`, c.mot ? `Motivo: ${c.mot}` : "", per ? "Permiso con descuento" : "Cambio de descanso, sin descuento", `Aprobó: ${c.decidedBy ? nombre(c.decidedBy) : "—"}`, "Rosita · Personal"].filter(Boolean).join("\n"),
+              description: [`Tienda/área: ${tienda(p.store) || p.dept || "—"}`, c.mot ? `Motivo: ${c.mot}` : "", per ? "Permiso con descuento" : "Cambio de descanso, sin descuento", `Aprobó: ${c.decidedBy ? nombre(c.decidedBy) : "—"}`, "Rosita · Talento"].filter(Boolean).join("\n"),
               start: { date: c.rest }, end: { date: addD(c.rest, 1) }, transparency: "transparent",
               extendedProperties: { private: { rosita: d.id } } });
             await d.ref.update({ gcal: ev.id }); n++;

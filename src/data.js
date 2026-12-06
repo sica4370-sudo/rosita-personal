@@ -1,4 +1,4 @@
-// Catálogos y reglas de negocio de Rosita Personal
+// Catálogos y reglas de negocio de Rosita Talento
 export const ROLES = {
   admin:     { l: 'Gerencia',            d: 'Ve y administra todo: personal, horarios, tiendas y descansos' },
   fundador:  { l: 'Fundadores',          d: 'Ven quién llegó y publican anuncios' },
