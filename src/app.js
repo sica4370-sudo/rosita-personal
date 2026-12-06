@@ -167,7 +167,7 @@ async function enter(sid) {
   S.me.photo = (S.dir.find(x => x.id === sid) || {}).photo;
   pushRecent(sid);
   startListeners();
-  setTimeout(() => { S.phase = 'app'; S.tab = 'inicio'; render(); handleDeep(); checkSalGer(); if (PUSH_OK() && Notification.permission === 'granted') pushToken(false); }, 600);
+  setTimeout(() => { S.phase = 'app'; S.tab = 'inicio'; render(); handleDeep(); checkSalGer(); autoCodigos(); if (PUSH_OK() && Notification.permission === 'granted') pushToken(false); }, 600);
 }
 function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } }); S.unsub = []; S.plSub = null; }
 // Última conexión: se guarda al abrir la app y al volver a ella (máximo una vez cada 3 min)
@@ -973,7 +973,7 @@ function viewPlanilla() {
   h += `<div class="plbar"><span>${faltan ? `✏️ Faltan ${faltan} ${faltan === 1 ? 'persona' : 'personas'} por llenar` : '✅ Todos tienen sus dos quincenas'}</span><button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
   if (att.err) h += `<div class="rsmall" style="margin:0 2px 6px;color:var(--warn)">No se pudo leer la asistencia (${esc(att.err)}).</div>`;
-  if (isAdmin()) h += `<div class="pladm">${canUsers() && filas.some(x => !x.p.cod) ? `<button class="wide ghost" data-plcod>🏷️ Asignar códigos (${filas.filter(x => !x.p.cod).length} sin código)</button>` : ''}<button class="wide ghost" data-placc>🔐 Quién maneja la planilla${((S.plAcc || {}).sids || []).length ? ` · ${(S.plAcc.sids || []).map(s => first(dirP(s).n)).join(', ')}` : ''}</button></div>`;
+  if (isAdmin()) h += `<div class="pladm"><button class="wide ghost" data-placc>🔐 Quién maneja la planilla${((S.plAcc || {}).sids || []).length ? ` · ${(S.plAcc.sids || []).map(s => first(dirP(s).n)).join(', ')}` : ''}</button></div>`;
   let cur = null;
   for (const { p, r } of filas) {
     const g = plGrupo(p);
@@ -1053,6 +1053,23 @@ async function plCodGuardar() {
   S.busy = true; render();
   try { const b = writeBatch(db); ok.forEach(x => b.update(D('staff', x.p.id), { cod: x.cod })); await b.commit(); ok.forEach(x => { S.staff[x.p.id].cod = x.cod; }); S.busy = false; S.sheet = null; render(); toast(`${ok.length} códigos asignados`); }
   catch (e) { console.error(e); S.busy = false; render(); toast('No se pudieron asignar: ' + (e.code || e.message)); }
+}
+
+// Asignación automática: al entrar Gerencia o Sistemas, toda persona activa sin código recibe uno.
+// Primero el de la lista de la hoja (si su nombre coincide); si no, el siguiente libre de su tienda.
+let autoCodHecho = false;
+async function autoCodigos() {
+  if (autoCodHecho || !canUsers()) return; autoCodHecho = true;
+  try {
+    const { ok } = plCodMatch(), asig = ok.map(x => ({ id: x.p.id, cod: x.cod })), tomados = new Set(asig.map(x => x.id));
+    for (const x of asig) S.staff[x.id].cod = x.cod;
+    for (const p of Object.values(S.staff).filter(p => p.active !== false && !p.cod && !tomados.has(p.id)).sort((a, b) => tsMs(a.createdAt) - tsMs(b.createdAt))) {
+      const cod = codSugerido(p.store, p.role); p.cod = cod; asig.push({ id: p.id, cod });
+    }
+    if (!asig.length) return;
+    const b = writeBatch(db); asig.forEach(x => b.update(D('staff', x.id), { cod: x.cod })); await b.commit();
+    rerender(); toast(`Se ${asig.length === 1 ? 'asignó 1 código' : `asignaron ${asig.length} códigos`} de colaborador`);
+  } catch (e) { console.error('autoCodigos', e); autoCodHecho = false; }
 }
 
 // Descarga para Excel (CSV con acentos)
@@ -1575,7 +1592,7 @@ function userSheet(sh) {
   <label class="lbl">Nombre completo</label><input id="u_n" class="fin" value="${esc(u.n || '')}" placeholder="Ej.: Elizabeth Pérez">
   <label class="lbl">Nombre completo <span style="font-weight:400;color:#737373">(para la planilla)</span></label><input id="u_nc" class="fin" value="${esc(u.nc || '')}" placeholder="Lo llena la persona al entrar">
   <label class="lbl">Código de colaborador</label><input id="u_cod" class="fin" value="${esc(u.cod || (isNew ? codSugerido(u.store || 'of', u.role) : ''))}" placeholder="${esc(codSugerido(u.store || 'of', u.role))}" style="text-transform:uppercase">
-  <div class="rsmall" style="margin:-4px 0 8px">Es de la persona: no cambia aunque la muevan de tienda.</div>
+  <div class="rsmall" style="margin:-4px 0 8px">Se asigna solo (DLR + tienda donde empieza + número). Es de la persona: no cambia aunque la muevan de tienda.</div>
   <label class="lbl">Puesto</label><input id="u_p" class="fin" value="${esc(u.puesto || '')}" placeholder="Ej.: Asesora de ventas">
   <label class="lbl">Rol en la app</label><select id="u_r" class="fin">${roles.map(r => opt(r, ROLES[r].l, u.role || 'asesora')).join('')}</select>
   <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[u.role || 'asesora'].d)}</div>
@@ -1799,7 +1816,8 @@ async function saveUser() {
   if (!sh.id && !/^\d{4}$/.test(f.pin)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod || null, nc: f.nc || null };
+    if (!f.cod) f.cod = (sh.id && S.staff[sh.id] && S.staff[sh.id].cod) || codSugerido(f.store, f.role);
+    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod, nc: f.nc || null };
     const dupe = f.cod && Object.values(S.staff).find(x => x.cod === f.cod && x.id !== sh.id);
     if (dupe) { S.busy = false; sh.err = `El código ${f.cod} ya es de ${dupe.n}`; return render(); }
     const hh = S.horarios[f.horario];
