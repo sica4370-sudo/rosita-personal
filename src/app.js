@@ -673,6 +673,7 @@ function profSheet(sh) {
     <div class="pcover"></div><div class="pfav">${av(p, 'xl')}${note ? `<div class="nbub pfnote"><p>${esc(note)}</p></div>` : ''}</div>
     <h3>${esc(p.n || '')}</h3><p class="pfsub">${esc(p.puesto || '')}${isSup(st) ? '' : ` · ${esc(storeN(st.store))}`}</p>
     ${bioOf(sid) ? `<div class="biov">“${esc(bioOf(sid))}”</div>` : ''}
+    ${fichaHtml(sid)}
     ${!isSup(st) && st.horario ? `<div class="pchip ${arr ? 'on' : ''}">${arr ? `☀️ Hoy llegó a las ${esc(arr.t)}` : '🌙 Hoy todavía no llega'}</div>` : ''}
     <div class="pstats">${m ? `<div><b>🔥 ${m.cur}</b><span>racha · mejor ${m.best}</span></div>` : ''}<div><b>${recos.length}</b><span>reconoci&shy;mientos</span></div><div><b>${mine.length}</b><span>publica&shy;ciones</span></div></div>
     ${canReco ? `<button class="wide" data-preco="${sid}">👏 Reconocer a ${esc(first(p.n))}</button>` : ''}
@@ -684,7 +685,7 @@ function profSheet(sh) {
 function openProf(sid) {
   if (!sid || sid === 'rosita' || !P(sid)) return;
   const back = S.sheet && S.sheet.kind === 'coms' ? { kind: 'coms', id: S.sheet.id } : S.sheet && ['seen', 'avisos'].includes(S.sheet.kind) ? { ...S.sheet } : null;
-  S.sheet = { kind: 'perfil', id: sid, back }; render();
+  S.sheet = { kind: 'perfil', id: sid, back }; render(); loadFicha(sid);
 }
 
 // ---- Publicación de texto (con fondo de color opcional, como Facebook) ----
@@ -885,6 +886,7 @@ function viewPerfil() {
     ${bioOf(u.id) ? `<button class="bio" data-bio>“${esc(bioOf(u.id))}”</button>` : `<button class="bio add" data-bio>＋ Agrega una frase</button>`}<label class="chgph">${u.photo ? 'Cambiar foto' : 'Agregar foto de perfil'}<input type="file" accept="image/*" data-photo hidden></label></div>
     ${recos.length ? `<div class="h3">Reconocimientos</div><div class="hl">${Object.entries(cnt).map(([k, n]) => { const c = RCATS.find(x => x[0] === k) || RCATS[0]; return `<div><div class="hlc">${c[1]}${n > 1 ? `<i>${n}</i>` : ''}</div><span>${c[2]}</span></div>`; }).join('')}</div>` : ''}
     ${isSup() || !inRacha(u) ? '' : badgeGrid(u.id)}
+    <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button>
     <div class="h3">Avisos al celular</div>${pushState() === 'granted' ? '<div class="note" style="margin-top:0">🔔 Activados en este celular. Te avisamos de comentarios, menciones, reconocimientos, anuncios y Rosita Noticias.</div>' : pushCard(true) || '<div class="note" style="margin-top:0">Este navegador no permite avisos.</div>'}
     <button class="wide ghost" data-prof="${u.id}" style="margin-top:8px">Ver mi perfil como lo ven los demás</button>
     <div class="h3">Cuenta</div>
@@ -1116,6 +1118,145 @@ async function teamHorGuardar() {
   catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 
+/* ===== PRIMER INGRESO: completa tu perfil (PIN propio, foto, datos clave y tu frase) =====
+   Datos privados: fichas/{persona} (celular: la ven Gerencia, su jefe y Planilla) y
+   emergencia/{persona} (contacto de emergencia: solo Gerencia). */
+const ONB_PASOS = () => [...(S.me.pinTemp ? ['pin'] : []), 'foto', 'datos', 'yo'];
+const needsOnb = () => !!S.me && !S.me.perfilOk && S.me.role !== 'admin';
+const onbWrap = inner => `<div class="sheet-bg"><div class="sheet tall onb" style="max-height:94%;overflow:auto">${inner}</div></div>`;
+const telOk = t => /^\+?[\d\s-]{8,15}$/.test(t || '');
+function onbSheet(sh) {
+  const pasos = ONB_PASOS(), i = Math.min(sh.i || 0, pasos.length - 1), paso = pasos[i], f = sh.f || {};
+  const dots = `<div class="onbdots">${pasos.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+  const err = sh.err ? `<div class="err">${esc(sh.err)}</div>` : '';
+  let body = '';
+  if (paso === 'pin') body = `<div class="onbic">🔐</div><h4>¡Te damos la bienvenida a Rosita Talento, ${esc(first(S.me.n))}!</h4><div class="sub">Primero crea tu PIN. Es solo tuyo: no se lo compartas a nadie.</div>
+    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">
+    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">${err}
+    <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>`;
+  if (paso === 'foto') body = `<div class="onbic">📸</div><h4>Tu foto de perfil</h4><div class="sub">Así te reconoce tu equipo en el muro, en los reconocimientos y en las rachas.</div>
+    <label class="onbph">${av(S.me, 'xl')}<span class="cam">${ico('camera')}</span><input type="file" accept="image/*" data-photo hidden></label>
+    <label class="wide ghost onbbtn">${S.me.photo ? 'Cambiar foto' : 'Tomar o elegir foto'}<input type="file" accept="image/*" data-photo hidden></label>${err}
+    <button class="wide" data-onbnext ${S.me.photo ? '' : 'disabled'}>Siguiente</button>`;
+  if (paso === 'datos') body = `<div class="onbic">📇</div><h4>Tus datos</h4><div class="sub">Tu celular lo ven Gerencia y tu jefe. Tu contacto de emergencia, solo Gerencia.</div>
+    <label class="lbl">Tu celular / WhatsApp</label><input id="o_cel" class="fin" type="tel" inputmode="tel" value="${esc(f.cel || '')}" placeholder="Ej.: 5555 1234">
+    <label class="lbl">Tu cumpleaños</label><input id="o_cum" class="fin" type="date" value="${esc(f.cum || (S.me.cumple ? '2000-' + S.me.cumple : ''))}">
+    <div class="rsmall" style="margin:-4px 0 8px">Solo usamos el día y el mes, para felicitarte en la app 🎂</div>
+    <label class="lbl">Contacto de emergencia</label><input id="o_en" class="fin" value="${esc(f.en || '')}" placeholder="Nombre (ej.: María Pérez, mamá)">
+    <input id="o_et" class="fin" type="tel" inputmode="tel" value="${esc(f.et || '')}" placeholder="Su teléfono">${err}
+    <button class="wide" data-onbdatos>Siguiente</button>`;
+  if (paso === 'yo') body = `<div class="onbic">✨</div><h4>Cuéntale al equipo de ti</h4><div class="sub">Esto sí lo ve todo D'La Rossa en tu perfil.</div>
+    <label class="lbl">Tu frase <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="o_bio" class="fin" maxlength="80" value="${esc(f.bio ?? bioOf(S.me.id))}" placeholder="Ej.: Con trabajo y fe todo se logra">
+    <label class="lbl">Me gusta… <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="o_gus" class="fin" maxlength="120" value="${esc(f.gus ?? gustosOf(S.me.id))}" placeholder="Ej.: el café, la música marimba, mis hijos">${err}
+    <button class="wide" data-onbfin ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : '¡Listo, entrar a Rosita!'}</button>`;
+  return onbWrap(`${sh.edit ? '' : dots}${body}${i > 0 && !(sh.edit && paso === 'datos') ? `<button class="wide ghost" data-onbback>Atrás</button>` : ''}${sh.edit ? `<button class="wide ghost" data-close>Cancelar</button>` : ''}`);
+}
+const gustosOf = sid => (S.notes[sid] || {}).gustos || '';
+async function onbPin() {
+  const sh = S.sheet, a = $('#o_p1').value, b = $('#o_p2').value;
+  if (!/^\d{4}$/.test(a)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
+  if (a !== b) { sh.err = 'Los dos PIN no coinciden'; return render(); }
+  if (S._pin && a === S._pin) { sh.err = 'Escoge un PIN distinto al que te dieron'; return render(); }
+  S.busy = true; sh.err = null; render();
+  try {
+    const u = auth.currentUser;
+    try { await updatePassword(u, pw(a)); }
+    catch (er) { if (er.code !== 'auth/requires-recent-login' || !S._pin) throw er; await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, pw(S._pin))); await updatePassword(u, pw(a)); }
+    await updateDoc(D('staff', S.me.id), { pinTemp: false }); S.me.pinTemp = false; S._pin = null;
+    S.busy = false; sh.i = 0; render(); toast('PIN guardado 🔐');
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar el PIN. Revisa tu internet e intenta otra vez.'; render(); }
+}
+function onbDatos() {
+  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value, en: $('#o_en').value.trim(), et: $('#o_et').value.trim() };
+  if (!telOk(f.cel)) { sh.err = 'Escribe tu número de celular (8 números)'; return render(); }
+  if (!f.cum) { sh.err = 'Escoge tu fecha de cumpleaños'; return render(); }
+  if (f.en.length < 3 || !telOk(f.et)) { sh.err = 'Escribe el nombre y el teléfono de tu contacto de emergencia'; return render(); }
+  sh.err = null; sh.i = (sh.i || 0) + 1; render();
+}
+async function onbFin() {
+  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), bio: $('#o_bio').value.trim().slice(0, 80), gus: $('#o_gus').value.trim().slice(0, 120) };
+  S.busy = true; sh.err = null; render();
+  try {
+    const sid = S.me.id, cumple = f.cum.slice(5), b = writeBatch(db);
+    b.set(D('fichas', sid), { cel: f.cel, en: serverTimestamp() });
+    b.set(D('emergencia', sid), { n: f.en, tel: f.et, en: serverTimestamp() });
+    b.update(D('staff', sid), { cumple, perfilOk: true, pinTemp: false });
+    b.set(D('notes', sid), { bio: f.bio || deleteField(), gustos: f.gus || deleteField() }, { merge: true });
+    await b.commit();
+    Object.assign(S.me, { cumple, perfilOk: true, pinTemp: false }); S.notes[sid] = { ...(S.notes[sid] || {}), bio: f.bio, gustos: f.gus };
+    S.busy = false; S.sheet = null; render(); toast(`¡Listo, ${first(S.me.n)}! Ya estás en Rosita 🌷`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar. Revisa tu internet e intenta otra vez.'; render(); }
+}
+// Datos privados en el perfil (celular para Gerencia, jefe y Planilla; emergencia solo Gerencia)
+async function loadFicha(sid) {
+  const ok = isAdmin() || canGrant(sid) || canPlanilla(); if (!ok) return;
+  S.fichas = S.fichas || {};
+  try {
+    const [f, e] = await Promise.all([getDoc(D('fichas', sid)), isAdmin() ? getDoc(D('emergencia', sid)) : Promise.resolve(null)]);
+    S.fichas[sid] = { cel: f.exists() ? f.data().cel : '', em: e && e.exists() ? e.data() : null };
+  } catch (er) { console.error('ficha', er); S.fichas[sid] = { err: true }; }
+  if (S.sheet && S.sheet.kind === 'perfil' && S.sheet.id === sid) render();
+}
+const waLink = t => { const d = String(t || '').replace(/\D/g, ''); return `https://wa.me/${d.length === 8 ? '502' + d : d}`; };
+function fichaHtml(sid) {
+  const st = S.staff[sid] || {}, g = gustosOf(sid), fc = (S.fichas || {})[sid];
+  const cum = st.cumple ? (() => { const [m, d] = st.cumple.split('-').map(Number); return `${d} de ${MESES_L[m - 1]}`; })() : '';
+  let h = '';
+  if (g || cum) h += `<div class="pinfo">${g ? `<div>💗 <span>Le gusta ${esc(g)}</span></div>` : ''}${cum ? `<div>🎂 <span>Cumple el ${cum}</span></div>` : ''}</div>`;
+  if (fc && !fc.err && (fc.cel || fc.em)) h += `<div class="pinfo priv"><small>🔒 Solo lo ves tú por tu cargo</small>${fc.cel ? `<div>📱 <a href="${waLink(fc.cel)}" target="_blank" rel="noopener">${esc(fc.cel)}</a></div>` : ''}${fc.em ? `<div>🆘 <span>Emergencia: ${esc(fc.em.n)} · <a href="tel:${esc(fc.em.tel.replace(/\s/g, ''))}">${esc(fc.em.tel)}</a></span></div>` : ''}</div>`;
+  return h;
+}
+
+/* ===== CREAR USUARIOS DE LA HOJA DE PLANILLA de una sola vez =====
+   Cada persona recibe un PIN temporal; al entrar la primera vez crea el suyo y completa su perfil. */
+function faltanDeHoja() {
+  const gente = Object.values(S.staff), tienda = cod => Object.keys(COD_PREFIJO).find(k => COD_PREFIJO[k] === cod.split('-')[1]);
+  return CODIGOS_INI.filter(([cod, n]) => {
+    if (gente.some(p => p.cod === cod)) return false;
+    const st = tienda(cod);
+    return !gente.some(p => norm(p.n).trim() === norm(n).trim() || sameN(p.n, n) || (norm(first(p.n)) === norm(first(n)) && (cod.includes('-FUN-') ? p.role === 'fundador' : p.store === st)));
+  }).map(([cod, n]) => { const fun = cod.includes('-FUN-'), ofi = cod.includes('-OFI-'); return { cod, n, store: fun || ofi ? 'of' : tienda(cod) || 'of', role: fun ? 'fundador' : ofi ? 'apoyo' : 'asesora', dept: fun ? 'gerencia' : ofi ? 'gerencia' : 'ventas', marcar: !fun && !ofi }; });
+}
+function bulkSheet(sh) {
+  if (sh.hechos) return sheetWrap(`<h4>Usuarios creados: ${sh.hechos.length}</h4><div class="sub">Entrégale a cada quien su PIN temporal. Al entrar la primera vez crea su propio PIN y completa su perfil.</div>
+    <div class="lcard" style="margin:8px 0">${sh.hechos.map(x => `<div class="lrow"><div style="flex:1;min-width:0"><b>${esc(x.n)}</b><small>${esc(x.cod)} · ${esc(storeN(x.store))}</small></div>${x.pin ? `<span class="st g" style="font-size:15px;letter-spacing:2px">${x.pin}</span>` : `<span class="st" style="background:var(--warn-bg);color:var(--warn)">${esc(x.err || 'error')}</span>`}</div>`).join('')}</div>
+    <div class="note" style="margin:0 0 8px">⚠️ Esta lista no se vuelve a mostrar. Descárgala o tómale captura. Si alguien pierde su PIN, se restablece en Personas.</div>
+    <button class="wide" data-bulkcsv>⬇ Descargar lista</button><button class="wide ghost" data-close>Cerrar</button>`);
+  const xs = sh.lista;
+  return sheetWrap(`<h4>Crear usuarios de la hoja</h4><div class="sub">${xs.length} personas de la hoja de planilla todavía no están en la app</div>
+  <div class="placc">${xs.map((x, k) => `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(x.n)}</b><small>${esc(x.cod)} · ${esc(storeN(x.store))} · ${esc(ROLES[x.role].l)}${x.marcar ? '' : ' · revisa su rol después'}</small></div><input type="checkbox" data-bulkpick="${k}" ${x.marcar ? 'checked' : ''}></label>`).join('')}</div>
+  <div class="rsmall" style="margin:0 2px 8px">Las de tienda quedan como <b>Asesora de ventas</b> con el horario de su tienda. Oficina y fundadores van desmarcados: créalos solo si van a usar la app y después ajusta su rol en Personas.</div>
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-bulkok ${S.busy ? 'disabled' : ''}>${S.busy ? `Creando… ${sh.prog || ''}` : 'Crear usuarios marcados'}</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function bulkCrear() {
+  const sh = S.sheet, sel = [...document.querySelectorAll('[data-bulkpick]:checked')].map(x => sh.lista[+x.dataset.bulkpick]);
+  if (!sel.length) { sh.err = 'Marca al menos una persona'; return render(); }
+  S.busy = true; sh.err = null; const hechos = [];
+  for (let k = 0; k < sel.length; k++) {
+    const x = sel[k]; sh.prog = `${k + 1}/${sel.length}`; render();
+    try {
+      let sid = slug(x.n) || 'persona'; if (S.staff[sid]) sid += '-' + Math.random().toString(36).slice(2, 5);
+      const pin = String(Math.floor(1000 + Math.random() * 9000)), email = `${sid}-1@${LOGIN_DOMAIN}`, uid = await createAuthUser(email, pin);
+      const horario = suggestHor(x.store), data = { n: x.n, puesto: ROLES[x.role].l, role: x.role, dept: x.dept, store: x.store, horario, descanso: -1, cumple: null, medios: [], medioT: 'am', medioH: null, cod: x.cod, pinTemp: true, perfilOk: false };
+      const b = writeBatch(db);
+      b.set(D('staff', sid), { ...data, active: true, authUid: uid, loginEmail: email, loginN: 1, createdAt: serverTimestamp(), createdBy: S.me.id });
+      b.set(D('uids', uid), { sid, role: x.role, dept: x.dept, store: x.store });
+      b.set(D('directory', sid), { n: x.n, puesto: data.puesto, role: x.role, store: x.store, active: true, loginEmail: email });
+      await b.commit();
+      S.staff[sid] = { id: sid, ...data, active: true, authUid: uid, loginEmail: email, loginN: 1 };
+      S.dir.push({ id: sid, n: x.n, puesto: data.puesto, role: x.role, store: x.store, active: true, loginEmail: email });
+      hechos.push({ ...x, pin });
+    } catch (e) { console.error(e); hechos.push({ ...x, err: e.code === 'auth/email-already-in-use' ? 'ya existía' : 'no se creó' }); }
+  }
+  S.busy = false; sh.hechos = hechos; render();
+}
+function bulkCsv() {
+  const xs = (S.sheet || {}).hechos || [], c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Código', 'Nombre', 'Tienda', 'PIN temporal'], ...xs.map(x => [x.cod, x.n, storeN(x.store), x.pin || x.err])];
+  const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'PINs-temporales.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
 /* ===== GESTIÓN ===== */
 function gestionTabs() {
   const t = [];
@@ -1276,7 +1417,8 @@ function viewLive() {
 }
 function viewPeople() {
   const all = Object.values(S.staff).sort((a, b) => (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
-  let h = `<button class="wide" data-unew style="margin-bottom:12px">＋ Crear usuario</button>`;
+  const fh = isAdmin() ? faltanDeHoja().length : 0;
+  let h = `<button class="wide" data-unew style="margin-bottom:${fh ? 8 : 12}px">＋ Crear usuario</button>${fh ? `<button class="wide ghost" data-bulk style="margin-bottom:12px">👥 Crear usuarios de la hoja de planilla (${fh})</button>` : ''}`;
   if (all.length <= 1) h += `<div class="note" style="margin:0 0 12px">Aquí creas a cada persona: su tienda, su rol, su horario y su día de descanso. Al crearla le das un PIN de 4 dígitos para entrar.</div>`;
   let cur = null;
   for (const p of all) {
@@ -1344,6 +1486,8 @@ function sheetHtml() {
     <div class="rows"><div class="row"><span>Versión</span><span>${VERSION}</span></div><div class="row"><span>Para</span><span>Textiles D'La Rossa</span></div><div class="row"><span>Hecho por</span><span>Rosita Labs</span></div></div>${window.RositaLabs && window.RositaLabs.navidad ? '<div class="fies">¡Felices fiestas de parte de Rosita Labs!</div>' : ''}<div class="made">Hecho en Quetzaltenango, Guatemala</div><button class="aclose" data-close>Cerrar</button>`, 'about');
   if (sh.kind === 'user') return userSheet(sh);
   if (sh.kind === 'plpago') return plPagoSheet(sh);
+  if (sh.kind === 'onb') return onbSheet(sh);
+  if (sh.kind === 'bulk') return bulkSheet(sh);
   if (sh.kind === 'team') return teamSheet(sh);
   if (sh.kind === 'teamhor') return teamHorSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
@@ -1551,6 +1695,8 @@ function render() {
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
   if (S.phase === 'error') { root.innerHTML = `<div class="body" style="padding:40px 20px;text-align:center"><img src="rosita.svg" style="width:80px"><p>${esc(S.err)}</p><button class="wide" onclick="location.reload()">Reintentar</button></div>`; return; }
   if (S.phase === 'setup') { root.innerHTML = viewSetup() + sheetHtml(); return; }
+  // Primer ingreso: completar el perfil antes de todo lo demás
+  if (S.phase === 'app' && S.me && needsOnb() && !(S.sheet && S.sheet.kind === 'onb')) S.sheet = { kind: 'onb', i: 0 };
   // El aviso de salida marcada por otra persona aparece en cuanto no haya otra ventana abierta
   if (S.phase === 'app' && !S.sheet && S.me && salPend().length) S.sheet = { kind: 'salger' };
   if (S.phase === 'app' && !S.sheet && S.me && novPend()) S.sheet = { kind: 'novedad', id: novPend().id };
@@ -1598,7 +1744,7 @@ async function doSetup() {
 }
 async function tryPin() {
   const sel = S.dir.find(x => x.id === S.pick);
-  try { await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); S.pinbuf = ''; S.pick = null; S.err = null; }
+  try { S._pin = S.pinbuf; await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); S.pinbuf = ''; S.pick = null; S.err = null; }
   catch (e) { S.err = e.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : 'PIN incorrecto'; S.pinbuf = ''; render(); const d = $('#dots'); d && d.classList.add('shake'); }
 }
 async function doMark(type, ok) {
@@ -1774,6 +1920,20 @@ document.addEventListener('click', async e => {
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
   if (d.uedit) { S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
+  // primer ingreso
+  if (d.onbpin !== undefined) return onbPin();
+  if (d.onbnext !== undefined) { S.sheet.i = (S.sheet.i || 0) + 1; S.sheet.err = null; render(); return; }
+  if (d.onbdatos !== undefined) return onbDatos();
+  if (d.onbfin !== undefined) return onbFin();
+  if (d.onbback !== undefined) { const sh = S.sheet; if ($('#o_cel')) sh.f = { ...(sh.f || {}), cel: $('#o_cel').value, cum: $('#o_cum').value, en: $('#o_en').value, et: $('#o_et').value }; if ($('#o_bio')) sh.f = { ...(sh.f || {}), bio: $('#o_bio').value, gus: $('#o_gus').value }; sh.i = Math.max(0, (sh.i || 0) - 1); sh.err = null; render(); return; }
+  if (d.onbedit !== undefined) {
+    const sid = S.me.id, f = { bio: bioOf(sid), gus: gustosOf(sid) };
+    try { const [a, b] = await Promise.all([getDoc(D('fichas', sid)), getDoc(D('emergencia', sid))]); if (a.exists()) f.cel = a.data().cel; if (b.exists()) { f.en = b.data().n; f.et = b.data().tel; } } catch (er) { }
+    S.sheet = { kind: 'onb', i: ONB_PASOS().indexOf('datos'), edit: true, f }; render(); return;
+  }
+  if (d.bulk !== undefined) { S.sheet = { kind: 'bulk', lista: faltanDeHoja() }; render(); return; }
+  if (d.bulkok !== undefined) return bulkCrear();
+  if (d.bulkcsv !== undefined) return bulkCsv();
   // equipos
   if (d.tmp) { S.sheet = { kind: 'team', sid: d.tmp }; render(); return; }
   if (d.tmsave !== undefined) return teamGuardar();

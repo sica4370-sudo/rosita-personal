@@ -49,6 +49,9 @@ service cloud.firestore {
       allow write: if canUsers() || firstRun();
       // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda y asignan horario y descanso a su gente
       allow update: if canGrant(sid) && onlyKeys(['store', 'horario', 'descanso']);
+      // Cada quien completa su perfil: cumpleaños y que ya creó su PIN
+      allow update: if hasMe() && me().sid == sid && onlyKeys(['cumple', 'perfilOk', 'pinTemp'])
+        && request.resource.data.get('pinTemp', false) == false;
     }
 
     match /uids/{uid} {
@@ -148,6 +151,21 @@ service cloud.firestore {
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;
+    }
+
+    // Celular de cada persona: lo ven ella, Gerencia, su jefe de área y quienes manejan la planilla
+    match /fichas/{sid} {
+      allow read: if hasMe() && (me().sid == sid || isAdmin() || canGrant(sid) || canPlanilla());
+      allow write: if hasMe() && (me().sid == sid || isAdmin())
+        && request.resource.data.keys().hasOnly(['cel', 'en']) && request.resource.data.cel is string && request.resource.data.cel.size() <= 20;
+    }
+    // Contacto de emergencia: solo la persona y Gerencia
+    match /emergencia/{sid} {
+      allow read: if hasMe() && (me().sid == sid || isAdmin());
+      allow write: if hasMe() && (me().sid == sid || isAdmin())
+        && request.resource.data.keys().hasOnly(['n', 'tel', 'en'])
+        && request.resource.data.n is string && request.resource.data.n.size() <= 80
+        && request.resource.data.tel is string && request.resource.data.tel.size() <= 20;
     }
 
     // Datos privados de cada persona (celulares registrados para recibir avisos)

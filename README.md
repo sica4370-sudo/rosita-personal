@@ -51,6 +51,13 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 
 **Gestión → Equipos**: la jefa de Ventas (o cualquier jefe de área) cambia de **tienda**, **horario** y **día de descanso** a la gente de su área, una por una o con *Horario para todo el equipo* por tienda. No puede cambiar roles, códigos ni a otros jefes; Gerencia puede con todos. El código de la persona no cambia cuando la mueven.
 
+## Primer ingreso y perfil
+
+- **Crear usuarios de la hoja** (Personas, solo Gerencia): crea de una vez al personal de la lista de planilla que aún no está en la app, cada quien con un **PIN temporal** que se muestra una sola vez (se puede descargar).
+- La primera vez que alguien entra, la app le pide: **crear su propio PIN** (si tenía uno temporal), **foto de perfil**, **celular/WhatsApp**, **cumpleaños**, **contacto de emergencia**, y opcionalmente **su frase** y **lo que le gusta**.
+- Quién ve qué: la frase, los gustos y el cumpleaños los ve todo el equipo en el perfil. El celular (`fichas/{persona}`) lo ven la persona, Gerencia, su jefe de área y quienes manejan la planilla. El contacto de emergencia (`emergencia/{persona}`) solo la persona y Gerencia.
+- Cada quien puede actualizar sus datos en Perfil → *Actualizar mis datos*.
+
 ## Roles
 
 | Rol | Puede |

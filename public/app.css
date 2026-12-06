@@ -288,3 +288,12 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .pltot{text-align:right;font-weight:700;font-size:14px;white-space:nowrap;padding-top:2px}.pltot small{display:block;font-weight:400;font-size:11px;color:#9a9a9a}
 .plqs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.plq small{display:block;font-size:11.5px;color:#65676b;margin:-4px 0 8px;line-height:1.35}
 .placc{max-height:50vh;overflow:auto;margin:6px 0 10px}.placc .urow{cursor:pointer}.placc input{width:20px;height:20px;accent-color:#f400a1}
+/* Primer ingreso y perfil */
+.onb{text-align:center}.onb .lbl,.onb .fin,.onb .rsmall,.onb .err{text-align:left}
+.onbdots{display:flex;gap:6px;justify-content:center;margin:2px 0 10px}.onbdots i{width:28px;height:4px;border-radius:4px;background:#e4e6eb}.onbdots i.on{background:#f400a1}
+.onbic{font-size:44px;line-height:1;margin:6px 0}
+.onbph{display:inline-block;position:relative;margin:14px auto 10px;cursor:pointer}.onbph .av{width:112px;height:112px;font-size:34px}
+.onbph .cam{position:absolute;right:0;bottom:4px;background:#f400a1;color:#fff;border-radius:99px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:3px solid #fff}.onbph .cam svg{width:16px;height:16px}
+.onbbtn{display:block;cursor:pointer;text-align:center}
+.pinfo{margin:10px 16px 0;text-align:left;background:#f7f7f8;border-radius:12px;padding:10px 12px;font-size:13.5px;display:flex;flex-direction:column;gap:6px}
+.pinfo.priv{background:#fff6fb;border:1px solid #fde0f1}.pinfo small{font-size:11px;color:#9a9a9a}.pinfo a{color:#c0007e;font-weight:600;text-decoration:none}
