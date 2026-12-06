@@ -1061,12 +1061,68 @@ function plCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+/* ===== EQUIPOS: la jefa de Ventas (o cualquier jefe de área) asigna horarios y mueve personas de tienda =====
+   Solo cambia tienda, horario y día de descanso, y solo de la gente de su área (no jefes ni Gerencia). */
+const canTeams = () => isAdmin() || role() === 'jefe';
+const teamGente = () => Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && canGrant(p.id));
+function viewEquipos() {
+  const gente = teamGente();
+  if (!gente.length) return `<div style="padding:16px"><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
+  const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  let h = `<div class="note" style="margin:0 0 10px">Toca a una persona para cambiarla de tienda, de horario o de día de descanso. Con <b>Horario para todo el equipo</b> le pones el mismo horario a toda la tienda.</div>`;
+  for (const st of stores) {
+    const team = gente.filter(p => p.store === st.id).sort((a, b) => a.n.localeCompare(b.n)); if (!team.length) continue;
+    const hs = [...new Set(team.map(p => p.horario))];
+    h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(st.n)} · ${team.length}</span><button class="st b" style="border:0;cursor:pointer" data-tmhor="${st.id}">🕐 Horario para todo el equipo</button></div>`;
+    if (hs.length > 1) h += `<div class="rsmall" style="margin:0 2px 4px">Este equipo tiene ${hs.length} horarios distintos.</div>`;
+    h += team.map(p => `<button class="urow" data-tmp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${esc((S.horarios[p.horario] || {}).n || 'sin horario')} · ${horLbl(S.horarios[p.horario])} · descansa ${p.descanso >= 0 ? DIAS_C[p.descanso] : '—'}</small></div>${ico('edit')}</button>`).join('');
+  }
+  return `<div style="padding:12px 16px">${h}</div>`;
+}
+const storeOpts = sel => Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + (s.city ? ' · ' + s.city : ''), sel)).join('');
+const horOpts = sel => Object.values(S.horarios).sort((a, b) => a.n.localeCompare(b.n)).map(x => opt(x.id, `${x.n} · ${horLbl(x)}`, sel)).join('');
+function teamSheet(sh) {
+  const p = S.staff[sh.sid] || {};
+  return sheetWrap(`<h4>${esc(p.n)}</h4><div class="sub">${esc(p.puesto || (ROLES[p.role] || {}).l)}${p.cod ? ' · ' + esc(p.cod) : ''}</div>
+  <label class="lbl">Tienda</label><select id="tm_s" class="fin">${storeOpts(p.store)}</select>
+  <label class="lbl">Horario</label><select id="tm_h" class="fin">${horOpts(p.horario)}</select>
+  <label class="lbl">Día de descanso</label><select id="tm_d" class="fin">${opt(-1, 'Según su horario (sin día fijo)', p.descanso ?? -1)}${DIAS.map((d, i) => opt(i, d, p.descanso ?? -1)).join('')}</select>
+  <div class="rsmall" style="margin:2px 0 8px">Su código no cambia aunque la muevas de tienda. El cambio cuenta desde ya para su marcaje y sus rachas.</div>
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tmsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function teamGuardar() {
+  const sh = S.sheet, p = S.staff[sh.sid], store = $('#tm_s').value, horario = $('#tm_h').value, descanso = Number($('#tm_d').value);
+  const upd = {}; if (store !== p.store) upd.store = store; if (horario !== p.horario) upd.horario = horario; if (descanso !== (p.descanso ?? -1)) upd.descanso = descanso;
+  if (!Object.keys(upd).length) { S.sheet = null; return render(); }
+  S.busy = true; sh.err = null; render();
+  try {
+    const b = writeBatch(db); b.update(D('staff', p.id), upd); if (upd.store) b.update(D('directory', p.id), { store });
+    await b.commit(); Object.assign(p, upd); const d = S.dir.find(x => x.id === p.id); if (d && upd.store) d.store = store;
+    S.busy = false; S.sheet = null; render(); toast(upd.store ? `${first(p.n)} ahora está en ${storeN(store)}` : 'Cambios guardados');
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+function teamHorSheet(sh) {
+  const team = teamGente().filter(p => p.store === sh.store);
+  return sheetWrap(`<h4>Horario para ${esc(storeN(sh.store))}</h4><div class="sub">Se le pone a las ${team.length} personas de este equipo</div>
+  <label class="lbl">Horario</label><select id="tm_hh" class="fin">${horOpts(team[0] && team[0].horario)}</select>
+  <div class="rsmall" style="margin:2px 0 8px">${team.map(p => esc(first(p.n))).join(', ')}. Los días de descanso de cada quien no cambian.</div>
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tmhsave ${S.busy ? 'disabled' : ''}>Aplicar a todo el equipo</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function teamHorGuardar() {
+  const sh = S.sheet, horario = $('#tm_hh').value, team = teamGente().filter(p => p.store === sh.store && p.horario !== horario);
+  if (!team.length) { S.sheet = null; render(); return toast('Todo el equipo ya tiene ese horario'); }
+  S.busy = true; render();
+  try { const b = writeBatch(db); team.forEach(p => b.update(D('staff', p.id), { horario })); await b.commit(); team.forEach(p => { p.horario = horario; }); S.busy = false; S.sheet = null; render(); toast(`Horario aplicado a ${team.length} ${team.length === 1 ? 'persona' : 'personas'}`); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+
 /* ===== GESTIÓN ===== */
 function gestionTabs() {
   const t = [];
   if (canSeeLive()) t.push(['live', 'En vivo']);
   if (canUsers()) t.push(['people', 'Personas']);
   if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
+  if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isMgr()) t.push(['camb', 'Descansos']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canPlanilla()) t.push(['planilla', 'Planilla 💰']);
@@ -1078,7 +1134,7 @@ function viewGestion() {
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
   let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla })[S.sub]();
+  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos })[S.sub]();
   return h + `</div>`;
 }
 function viewMiTienda() {
@@ -1285,6 +1341,8 @@ function sheetHtml() {
     <div class="rows"><div class="row"><span>Versión</span><span>${VERSION}</span></div><div class="row"><span>Para</span><span>Textiles D'La Rossa</span></div><div class="row"><span>Hecho por</span><span>Rosita Labs</span></div></div>${window.RositaLabs && window.RositaLabs.navidad ? '<div class="fies">¡Felices fiestas de parte de Rosita Labs!</div>' : ''}<div class="made">Hecho en Quetzaltenango, Guatemala</div><button class="aclose" data-close>Cerrar</button>`, 'about');
   if (sh.kind === 'user') return userSheet(sh);
   if (sh.kind === 'plpago') return plPagoSheet(sh);
+  if (sh.kind === 'team') return teamSheet(sh);
+  if (sh.kind === 'teamhor') return teamHorSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
   if (sh.kind === 'plcod') return plCodSheet(sh);
   if (sh.kind === 'hor') return horSheet(sh);
@@ -1713,6 +1771,11 @@ document.addEventListener('click', async e => {
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
   if (d.uedit) { S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
+  // equipos
+  if (d.tmp) { S.sheet = { kind: 'team', sid: d.tmp }; render(); return; }
+  if (d.tmsave !== undefined) return teamGuardar();
+  if (d.tmhor) { S.sheet = { kind: 'teamhor', store: d.tmhor }; render(); return; }
+  if (d.tmhsave !== undefined) return teamHorGuardar();
   // planilla
   if (d.plmes) { S.plMes = mesMove(S.plMes || nowParts().day.slice(0, 7), +d.plmes); render(); return; }
   if (d.plp) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plpago', sid: d.plp, mes: S.plMes }; render(); return; }

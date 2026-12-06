@@ -41,11 +41,14 @@ service cloud.firestore {
       allow read: if true;
       allow write: if canUsers() || firstRun()
         || (hasMe() && me().sid == sid && onlyKeys(['photo']));
+      allow update: if canGrant(sid) && onlyKeys(['store']);
     }
 
     match /staff/{sid} {
       allow read: if hasMe();
       allow write: if canUsers() || firstRun();
+      // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda y asignan horario y descanso a su gente
+      allow update: if canGrant(sid) && onlyKeys(['store', 'horario', 'descanso']);
     }
 
     match /uids/{uid} {

@@ -47,6 +47,10 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Excel**: descarga el mes en CSV (montos + asistencia).
 - **Acceso**: solo Gerencia y las personas que Gerencia anota en *Quién maneja la planilla* (`meta/planillaAcceso`). Nadie más ve montos, ni la propia persona. Los montos viven en `planilla/{AAAA-MM}`.
 
+## Equipos (jefes de área)
+
+**Gestión → Equipos**: la jefa de Ventas (o cualquier jefe de área) cambia de **tienda**, **horario** y **día de descanso** a la gente de su área, una por una o con *Horario para todo el equipo* por tienda. No puede cambiar roles, códigos ni a otros jefes; Gerencia puede con todos. El código de la persona no cambia cuando la mueven.
+
 ## Roles
 
 | Rol | Puede |
