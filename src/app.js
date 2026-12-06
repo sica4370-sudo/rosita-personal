@@ -2279,6 +2279,20 @@ document.addEventListener('change', async e => {
     try { S.sheet.cap = $('#f_cap').value; S.sheet.img = await compress(t.files[0], 900, .72); S.sheet.err = null; render(); } catch (er) { toast('No se pudo leer la foto'); }
   }
 });
+// Si hay una versión nueva publicada, se carga sola (al volver a la app o cada 5 minutos)
+const MI_VERSION = (document.querySelector('meta[name="rp-version"]') || {}).content || '';
+async function revisarVersion() {
+  if (!MI_VERSION || EMU) return;
+  try {
+    const r = await fetch('version.json?n=' + Date.now(), { cache: 'no-store' }); const { v } = await r.json();
+    if (v && v !== MI_VERSION && !(document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) && !S.busy && !S.sheet) {
+      try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch (e) { }
+      location.reload();
+    }
+  } catch (e) { }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
+setInterval(revisarVersion, 5 * 60e3); setTimeout(revisarVersion, 4000);
 // Al volver a la app (otra hora del día), refresca la vista
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rerender(); markVisto(); } });
 setInterval(() => { rerender(); checkBadges(); }, 60000);
