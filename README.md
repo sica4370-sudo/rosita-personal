@@ -55,7 +55,7 @@ Las horas extra solo se pagan al personal de oficina. Esa persona toca **🙋 So
 
 ## Comisiones
 
-En la planilla, **Venta propia del mes** y **Comisión 1%** (se calcula sola y suma al total). Cualquiera que venda comisiona.
+En la planilla, columna **Comisión (Q)**: se escribe a mano y suma al total. Más adelante se llenará desde Hiboutik.
 
 ## Equipos (jefes de área)
 

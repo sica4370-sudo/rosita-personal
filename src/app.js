@@ -923,9 +923,8 @@ const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
 const nomC = p => p.nc || p.n;
 const salOf = sid => ((S.sal || {})[sid] || {}).m ?? null;
-// Comisión: 1% de la venta propia del mes (cualquiera que venda comisiona)
-const COMISION = 0.01;
-const comOf = r => r.vt ? Math.round(r.vt * COMISION * 100) / 100 : 0;
+// Comisión del mes: se escribe a mano (más adelante vendrá de Hiboutik)
+const comOf = r => r.com || 0;
 const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0) + comOf(r);
 
 function plAbrir(mes) {
@@ -989,19 +988,19 @@ function viewPlanilla() {
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
   const celda = (p, r, k, ph) => (k === 'hx' || k === 'nx') && !needsExtraAut(p) && !r[k] ? '<span class="nil">no aplica</span>' : edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
-  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n cmx">Venta propia del mes</th><th class="n cmx">Comisión 1%</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Comisión (Q)</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
   let cur = null;
   for (const { p, r } of filas) {
     const g = plGrupo(p), a = (att.per || {})[p.id];
-    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="9"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="8"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
     h += `<tr><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
-      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="n cmx">${celda(p, r, 'vt', '0.00')}</td><td class="n cmx" data-plcom="${p.id}">${comOf(r) ? QZ(comOf(r)) : '<span class="nil">—</span>'}</td>
+      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="n">${celda(p, r, 'com', '0.00')}</td>
       <td class="n tot" data-pltot="${p.id}">${plTot(r) ? QZ(plTot(r)) : '—'}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
       <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
-  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n cmx">${QZ(sum('vt'))}</td><td class="n cmx">${QZ(sumC)}</td><td class="n">${QZ(totM)}</td><td colspan="4"></td></tr></tfoot></table></div>`;
+  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sumC)}</td><td class="n">${QZ(totM)}</td><td colspan="4"></td></tr></tfoot></table></div>`;
   h += `<div class="note">Las <b>horas extra</b> solo se pagan al personal de oficina. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
 }
@@ -1033,7 +1032,7 @@ async function plCelda(inp) {
   try {
     await setDoc(D('planilla', mes), { p: { [sid]: { [k]: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
     inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900);
-    const rr = { ...plFila(mes, sid), [k]: v }, t = document.querySelector(`[data-pltot="${sid}"]`), cm = document.querySelector(`[data-plcom="${sid}"]`); if (t) t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—'; if (cm) cm.textContent = comOf(rr) ? QZ(comOf(rr)) : '—';
+    const rr = { ...plFila(mes, sid), [k]: v }, t = document.querySelector(`[data-pltot="${sid}"]`); if (t) t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—';
   } catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
@@ -1045,7 +1044,7 @@ function plPagoSheet(sh) {
   <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
   <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
   ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
-  <label class="lbl">Venta propia del mes (Q) <span style="font-weight:400;color:#737373">· comisión 1%${r.vt ? ': ' + QZ(comOf(r)) : ''}</span></label><input id="pl_vt" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('vt'))}">
+  <label class="lbl">Comisión del mes (Q)</label><input id="pl_com" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('com'))}">
   <label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">
   ${r.por ? `<div class="rsmall" style="margin:2px 0 8px">Última vez lo escribió <b>${esc(dirP(r.por).n)}</b> ${r.en ? ago(tsMs(r.en)) : ''}</div>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
@@ -1053,12 +1052,12 @@ function plPagoSheet(sh) {
 }
 async function plGuardar() {
   const sh = S.sheet, g = id => ($('#' + id) || {}).value ?? '';
-  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')), vt: numQ(g('pl_vt')) }, nx = g('pl_nx').trim().slice(0, 120);
-  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), vt: g('pl_vt'), nx };
-  if ([f.q1, f.q2, f.hx, f.vt].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
+  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')), com: numQ(g('pl_com')) }, nx = g('pl_nx').trim().slice(0, 120);
+  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), com: g('pl_com'), nx };
+  if ([f.q1, f.q2, f.hx, f.com].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, vt: f.vt, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, com: f.com, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
     S.busy = false; S.sheet = null; render(); toast(`Guardado · ${first((S.staff[sh.sid] || {}).n)}`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
@@ -1126,8 +1125,8 @@ async function autoCodigos() {
 // Descarga para Excel (CSV con acentos)
 function plCsv() {
   const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Venta propia', 'Comisión 1%', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
-  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', r.vt ?? '', comOf(r) || '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Comisión', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', r.com ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
   const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
