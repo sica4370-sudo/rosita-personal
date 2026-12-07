@@ -1200,7 +1200,8 @@ const needsOnb = () => !!S.me && (!!S.me.pinTemp || (!S.me.perfilOk && S.me.role
 const onbWrap = inner => `<div class="sheet-bg"><div class="sheet tall onb" style="max-height:94%;overflow:auto">${inner}</div></div>`;
 const telOk = t => /^\+?[\d\s-]{8,15}$/.test(t || '');
 function onbSheet(sh) {
-  const pasos = ONB_PASOS(), i = Math.min(sh.i || 0, pasos.length - 1), paso = pasos[i], f = sh.f || {};
+  // Al editar mis datos desde el perfil se muestran solo esos pasos (aunque el perfil ya esté completo)
+  const pasos = sh.edit ? ['datos', 'yo'] : ONB_PASOS(), i = Math.min(sh.i || 0, pasos.length - 1), paso = pasos[i], f = sh.f || {};
   const dots = `<div class="onbdots">${pasos.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
   const err = sh.err ? `<div class="err">${esc(sh.err)}</div>` : '';
   let body = '';
@@ -1283,7 +1284,7 @@ async function onbFin() {
     b.set(D('notes', sid), { bio: f.bio || deleteField(), gustos: f.gus || deleteField() }, { merge: true });
     await b.commit();
     Object.assign(S.me, { cumple, nc: f.nc, perfilOk: true, pinTemp: false }); if (S.staff[sid]) S.staff[sid].nc = f.nc; S.notes[sid] = { ...(S.notes[sid] || {}), bio: f.bio, gustos: f.gus };
-    S.busy = false; S.sheet = null; render(); toast(`¡Listo, ${first(S.me.n)}! Ya estás en Rosita 🌷`);
+    S.busy = false; S.sheet = null; render(); toast(sh.edit ? 'Tus datos se actualizaron ✓' : `¡Listo, ${first(S.me.n)}! Ya estás en Rosita 🌷`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar. Revisa tu internet e intenta otra vez.'; render(); }
 }
 // Datos privados en el perfil (celular para Gerencia, jefe y Planilla; emergencia solo Gerencia)
@@ -2199,7 +2200,7 @@ document.addEventListener('click', async e => {
   if (d.onbedit !== undefined) {
     const sid = S.me.id, f = { bio: bioOf(sid), gus: gustosOf(sid), nc: S.me.nc || '' };
     try { const [a, b] = await Promise.all([getDoc(D('fichas', sid)), getDoc(D('emergencia', sid))]); if (a.exists()) f.cel = a.data().cel; if (b.exists()) { f.en = b.data().n; f.et = b.data().tel; } } catch (er) { }
-    S.sheet = { kind: 'onb', i: ONB_PASOS().indexOf('datos'), edit: true, f }; render(); return;
+    S.sheet = { kind: 'onb', i: 0, edit: true, f }; render(); return;
   }
   if (d.bulk !== undefined) { S.sheet = { kind: 'bulk', lista: faltanDeHoja() }; render(); return; }
   if (d.bulkok !== undefined) return bulkCrear();
