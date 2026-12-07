@@ -99,6 +99,7 @@ const expected = (p, day, arr) => worksOn(p, S.horarios[p.horario], day, S.cambi
 const fixedIn = h => !!h && (!h.flex || !!h.flexIni);
 // Semana de práctica: antes del arranque oficial los marcajes son de prueba
 const practica = (day = nowParts().day) => day < INICIO_OFICIAL;
+const inicioTx = () => { const d = new Date(INICIO_OFICIAL + 'T12:00:00'); return `${DIAS[d.getDay()].toLowerCase()} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
 const esOficina = p => !!p && ['of', 'ol'].includes(p.store);
 const horLbl = h => !h ? 'sin horario' : h.temporal ? 'solo entrada y salida' : h.flex ? (h.flexIni ? `entra ${h.ini} · salida libre` : 'horario flexible') : `${h.ini}–${h.fin}`;
 const corte = (p, h) => p.medioH || fmtMin(Math.round((toMin(h.ini) + toMin(h.fin)) / 2 / 30) * 30);
@@ -204,7 +205,8 @@ function startListeners() {
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
   // Novedades que ya vio esta persona
   S.novVistas = null;
-  getDoc(D('privado', S.me.id)).then(d => { S.novVistas = (d.exists() && d.data().nov) || {}; render(); }).catch(() => { S.novVistas = {}; render(); });
+  S.bienvSeen = null;
+  getDoc(D('privado', S.me.id)).then(d => { S.novVistas = (d.exists() && d.data().nov) || {}; S.bienvSeen = !!(d.exists() && d.data().bienv); render(); }).catch(() => { S.novVistas = {}; render(); });
   // Salidas que marcó Gerencia o un jefe por alguien que olvidó marcarla
   if (!isSup()) S.unsub.push(onSnapshot(query(C('salidasGer'), where('sid', '==', S.me.id)), s => { S.salGer = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.day + a.hm).localeCompare(b.day + b.hm)); checkSalGer(); rerender(); }, e => console.error('salidasGer', e)));
   if (isMgr()) {
@@ -854,8 +856,8 @@ function birthdayCards() {
 function practicaCard() {
   if (!S.me || !practica()) return '';
   const tx = isSup() || canSeeLive()
-    ? `Hasta el domingo, los marcajes del equipo son <b>de práctica</b>: no cuentan en rachas, planilla ni reportes. El <b>lunes ${niceDate(INICIO_OFICIAL)}</b> empieza en serio.`
-    : `Esta semana tus marcajes son <b>de práctica</b> para que te acostumbres: no cuentan para tu racha ni para la planilla. Practica marcar tu <b>entrada al llegar</b> y tu <b>salida al irte</b>. El <b>lunes ${niceDate(INICIO_OFICIAL)}</b> empieza en serio.`;
+    ? `Hasta el domingo, los marcajes del equipo son <b>de práctica</b>: no cuentan en rachas, planilla ni reportes. El <b>${inicioTx()}</b> empieza en serio.`
+    : `Esta semana tus marcajes son <b>de práctica</b> para que te acostumbres: no cuentan para tu racha ni para la planilla. Practica marcar tu <b>entrada al llegar</b> y tu <b>salida al irte</b>. El <b>${inicioTx()}</b> empieza en serio.`;
   return `<div class="note" style="margin:0 0 12px;border-left:4px solid #f400a1">🧪 ${tx}</div>`;
 }
 function viewInicio() {
@@ -910,7 +912,7 @@ function viewPerfil() {
     ${bioOf(u.id) ? `<button class="bio" data-bio>“${esc(bioOf(u.id))}”</button>` : `<button class="bio add" data-bio>＋ Agrega una frase</button>`}<label class="chgph">${u.photo ? 'Cambiar foto' : 'Agregar foto de perfil'}<input type="file" accept="image/*" data-photo hidden></label></div>
     ${recos.length ? `<div class="h3">Reconocimientos</div><div class="hl">${Object.entries(cnt).map(([k, n]) => { const c = RCATS.find(x => x[0] === k) || RCATS[0]; return `<div><div class="hlc">${c[1]}${n > 1 ? `<i>${n}</i>` : ''}</div><span>${c[2]}</span></div>`; }).join('')}</div>` : ''}
     ${isSup() || !inRacha(u) ? '' : badgeGrid(u.id)}
-    <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button>
+    <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button><button class="wide ghost" data-bvver style="margin-top:8px">🌷 Ver la bienvenida de Rosita</button>
     <div class="h3">Avisos al celular</div>${pushState() === 'granted' ? '<div class="note" style="margin-top:0">🔔 Activados en este celular. Te avisamos de comentarios, menciones, reconocimientos, anuncios y Rosita Noticias.</div>' : pushCard(true) || '<div class="note" style="margin-top:0">Este navegador no permite avisos.</div>'}
     <button class="wide ghost" data-prof="${u.id}" style="margin-top:8px">Ver mi perfil como lo ven los demás</button>
     <div class="h3">Cuenta</div>
@@ -1694,6 +1696,7 @@ function sheetHtml() {
   if (sh.kind === 'placc') return plAccSheet(sh);
   if (sh.kind === 'plcod') return plCodSheet(sh);
   if (sh.kind === 'hor') return horSheet(sh);
+  if (sh.kind === 'bienv') return bienvSheet(sh);
   if (sh.kind === 'libre') return libreSheet(sh);
   if (sh.kind === 'store') return storeSheet(sh);
   if (sh.kind === 'mapa') return `<div class="sheet-bg"><div class="sheet mapsheet"><h4>📍 ${esc(sh.back.s.n || 'Tienda')}</h4><div class="sub">Toca el mapa o arrastra el pin hasta la tienda</div>
@@ -1901,6 +1904,8 @@ function render() {
   // Primer ingreso: completar el perfil antes de todo lo demás
   if (S.phase === 'app' && S.me && needsOnb() && !(S.sheet && S.sheet.kind === 'onb')) S.sheet = { kind: 'onb', i: 0 };
   // El aviso de salida marcada por otra persona aparece en cuanto no haya otra ventana abierta
+  // Bienvenida (una sola vez, después de completar el perfil)
+  if (S.phase === 'app' && !S.sheet && S.me && !needsOnb() && needsBienv()) S.sheet = { kind: 'bienv', i: 0 };
   if (S.phase === 'app' && !S.sheet && S.me && salPend().length) S.sheet = { kind: 'salger' };
   if (S.phase === 'app' && !S.sheet && S.me && novPend()) S.sheet = { kind: 'novedad', id: novPend().id };
   if (S.phase === 'login') { root.innerHTML = viewLogin() + sheetHtml(); if (S.q) filterWho(); return; }
@@ -2191,6 +2196,106 @@ async function saveCambio() {
   } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 
+
+/* ===== BIENVENIDA: recorrido divertido la primera vez que alguien entra (después de completar su perfil) =====
+   Se guarda que ya la vio en privado/{persona}.bienv (y en el celular). Se puede volver a ver desde Perfil. */
+const BV_KEY = sid => 'rp_bienv_' + sid;
+const bienvVista = () => !!S.me && (S.bienvSeen === true || (() => { try { return localStorage.getItem(BV_KEY(S.me.id)) === '1'; } catch (e) { return false; } })());
+const needsBienv = () => !!S.me && S.bienvSeen === false && !bienvVista();
+function bienvMarcar() {
+  if (!S.me) return; S.bienvSeen = true;
+  try { localStorage.setItem(BV_KEY(S.me.id), '1'); } catch (e) { }
+  setDoc(D('privado', S.me.id), { bienv: nowParts().day }, { merge: true }).catch(() => { });
+}
+const BV_SALUDOS = [
+  ['¡Hola equipo! Ya estoy en Rosita Talento 🌷', 1],
+  ['Con todo para encender mi racha 🔥🔥🔥', 2],
+  ['Reto a mi tienda a llegar puntual toda la semana 💪', 3],
+  ['¿Quién llega primero mañana? ☀️⏰', 5]
+];
+// Ilustraciones (SVG hechas a mano con los colores de la marca)
+const BV_ART = {
+  marcar: () => `<svg viewBox="0 0 300 170" class="bvsvg"><defs><linearGradient id="bvg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2bb0"/><stop offset="1" stop-color="#c8007f"/></linearGradient></defs>
+    <circle cx="60" cy="40" r="26" fill="#ffe3f3"/><circle cx="250" cy="130" r="30" fill="#ffe3f3"/>
+    <rect x="105" y="8" width="90" height="156" rx="16" fill="#241326"/><rect x="111" y="18" width="78" height="138" rx="10" fill="#fff"/>
+    <rect x="118" y="28" width="64" height="44" rx="8" fill="url(#bvg1)"/><text x="150" y="47" text-anchor="middle" font-size="9" fill="#fff" font-weight="700">Buen día ☀️</text><text x="150" y="62" text-anchor="middle" font-size="7" fill="#ffd6ee">Marca tu entrada</text>
+    <rect x="122" y="80" width="56" height="18" rx="9" fill="#f400a1"/><text x="150" y="92" text-anchor="middle" font-size="7" fill="#fff" font-weight="700">Marcar entrada</text>
+    <rect x="122" y="104" width="56" height="18" rx="9" fill="#efe6ee"/><text x="150" y="116" text-anchor="middle" font-size="7" fill="#6b5a6c" font-weight="700">Marcar salida</text>
+    <path d="M232 40c0 14-18 30-18 30s-18-16-18-30a18 18 0 0 1 36 0z" fill="#f400a1"/><circle cx="214" cy="40" r="7" fill="#fff"/>
+    <text x="52" y="128" font-size="30">🏪</text><text x="60" y="48" text-anchor="middle" font-size="24">⏰</text></svg>`,
+  muro: () => `<svg viewBox="0 0 300 170" class="bvsvg"><rect x="40" y="10" width="220" height="150" rx="14" fill="#fff" stroke="#f1dbe9"/>
+    <circle cx="62" cy="32" r="11" fill="#7b3fe4"/><rect x="80" y="24" width="70" height="7" rx="3" fill="#3a2a3b"/><rect x="80" y="35" width="44" height="5" rx="2" fill="#c9b7c8"/>
+    <rect x="52" y="50" width="196" height="64" rx="10" fill="#f400a1"/><text x="150" y="80" text-anchor="middle" font-size="12" fill="#fff" font-weight="800">¡Llegó producto nuevo! 🆕</text><text x="150" y="98" text-anchor="middle" font-size="9" fill="#ffd6ee">@Equipo Utz Ulew</text>
+    <text x="54" y="132" font-size="13">❤️👏🔥</text><text x="104" y="131" font-size="9" fill="#6b5a6c">23</text><text x="246" y="131" text-anchor="end" font-size="9" fill="#6b5a6c">5 comentarios</text>
+    <rect x="52" y="140" width="196" height="12" rx="6" fill="#f3edf2"/><text x="60" y="149" font-size="7.5" fill="#8a7a8b">Escribe un comentario…</text></svg>`
+};
+function bienvSheet(sh) {
+  const u = S.me, n = first(u.n), sup = isSup(), hor = S.horarios[u.horario] || null, temp = !!(hor && hor.temporal), racha = inRacha(u) || temp;
+  const pasos = ['hola', ...(sup ? [] : ['marcar']), ...(sup ? [] : ['racha', 'insignias', 'tienda']), 'muro', 'saludo'];
+  const i = Math.max(0, Math.min(sh.i || 0, pasos.length - 1)), paso = pasos[i], last = i === pasos.length - 1;
+  const masc = (window.RositaLabs && window.RositaLabs.mascota) || 'rosita.svg';
+  let b = '';
+  if (paso === 'hola') b = `<div class="bvhero"><img class="bvros" src="${masc}" alt=""><div class="bvbubble">¡Hola, ${esc(n)}! 👋</div></div>
+    <h4>Te damos la bienvenida a Rosita Talento</h4><div class="sub">Soy <b>Rosita</b> 🌷 y te voy a enseñar en un minuto cómo funciona tu nueva app: marcar, encender tu racha 🔥, ganar insignias y divertirte en el muro con todo D'La Rossa.</div>
+    ${practica() ? `<div class="bvtip">🧪 <b>Esta semana es de práctica.</b> Nada de lo que marques cuenta todavía. El <b>${inicioTx()}</b> arrancamos en serio.</div>` : ''}`;
+  if (paso === 'marcar') b = `<div class="bvart">${BV_ART.marcar()}</div><h4>1. Marca al llegar y al irte</h4>
+    <ol class="bvol"><li>Al llegar a tu tienda, abre Rosita y toca <b>Marcar entrada</b>.</li><li>La app revisa con tu ubicación 📍 que estés en tu tienda.</li><li>Al terminar tu día, toca <b>Marcar salida</b>. ¡No se te olvide! Si no la marcas, tu jefe te la tiene que dar.</li></ol>
+    ${temp ? '<div class="bvtip">🕐 Por ahora <b>no tienes horario fijo</b>: solo marca tu entrada y tu salida. Pronto te asignarán tu horario.</div>' : hor ? `<div class="bvtip">🕐 Tu horario: <b>${esc(horLbl(hor))}</b></div>` : ''}
+    <div class="bvplay"><div class="sub" style="margin:0 0 6px">Pruébalo aquí, de mentiritas 👇</div><button class="bvbtn" data-bvmark>👆 Marcar entrada</button><div class="bvres" id="bvmarkres"></div></div>`;
+  if (paso === 'racha') b = `<div class="bvfire"><button class="bvflame" data-bvfire><span>🔥</span><b id="bvcnt">0</b></button><div class="bvweek" id="bvweek">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<i><em></em><small>${x}</small></i>`).join('')}</div><div class="sub" style="margin:6px 0 0;text-align:center" id="bvfhint">👆 Toca la llama para ver cómo crece</div></div>
+    <h4>2. Enciende tu racha 🔥</h4>
+    <ol class="bvol"><li>Cada día que <b>llegas a tiempo</b>, tu racha suma 1.</li><li>Tienes <b>${COMODINES_MES} comodines 🛡️ al mes</b>: si te atrasas hasta ${COMODIN_MAX} min, el comodín te salva la racha.</li><li>Tus <b>descansos y permisos no la rompen</b>.</li><li>Si un día llegas tarde (sin comodín) o no marcas, la racha vuelve a 0… ¡pero la puedes volver a encender mañana! 💪</li></ol>
+    ${temp ? '<div class="bvtip">⏳ Tu racha empieza a contar cuando tengas horario asignado.</div>' : racha ? `<div class="bvtip">⏳ Las rachas empiezan a contar el <b>${inicioTx()}</b>.</div>` : ''}`;
+  if (paso === 'insignias') b = `<h4>3. Gana insignias</h4><div class="sub">Toca cada una para descubrir cómo se gana 👇</div>
+    <div class="bvbadges">${BADGES.map(([k, e, nm, ds]) => `<button class="bvbadge" data-bvbadge="${k}"><span>${e}</span><b>${esc(nm)}</b><small>${esc(ds)}</small></button>`).join('')}</div>
+    <div class="bvtip">🎉 Cuando ganas una insignia, la app te la celebra y aparece en tu perfil para que todo el equipo la vea.</div>`;
+  if (paso === 'tienda') b = `<div class="bvpodio"><div class="p2"><span>🥈</span><b>Fe</b><i>5 🔥</i></div><div class="p1"><span>🥇</span><b>Tu tienda</b><i>9 🔥</i></div><div class="p3"><span>🥉</span><b>Metroplaza</b><i>3 🔥</i></div></div>
+    <h4>4. Tu tienda también tiene racha</h4>
+    <ol class="bvol"><li>Cuando <b>todo tu equipo</b> llega a tiempo, la racha de tu tienda sube 🏪🔥.</li><li>Las tiendas con la racha más larga salen en el <b>ranking</b> de Inicio.</li><li>Cada mañana <b>Rosita Noticias</b> 📺 cuenta cómo amanecieron las rachas y celebra a quien llega a 3, 7, 15 y 30 días.</li><li>¿Se te apagó? Toca <b>«Me comprometo»</b> y, si cumples, Rosita lo celebra en el muro.</li></ol>
+    <div class="bvtip">🤝 Aquí se gana en equipo: ¡anima a tus compañeras y compañeros a marcar a tiempo!</div>`;
+  if (paso === 'muro') b = `<div class="bvart">${BV_ART.muro()}</div><h4>${sup ? '' : '5. '}El muro es de todos</h4>
+    <ol class="bvol"><li>Toca <b>Crear</b> para publicar un texto ✍️ o una foto 📸 (vitrina, producto nuevo, clienta feliz…).</li><li>Reacciona con ❤️ 👏 😂 🔥 y comenta lo que publican los demás.</li><li>Escribe <b>@</b> y el nombre para mencionar a alguien: le llega un aviso 🔔.</li><li>Rosita publica sus noticias en la mañana y a las 5 p. m., y los cumpleaños 🎂.</li></ol>
+    <div class="bvplay"><div class="sub" style="margin:0 0 6px">Practica: reacciona a esta publicación 👇</div><div class="bvrx">${RX.slice(0, 5).map(([e]) => `<button data-bvrx="${e}">${e}</button>`).join('')}</div><div class="bvres" id="bvrxres"></div></div>`;
+  if (paso === 'saludo') {
+    const sel = sh.sal ?? 0;
+    b = `<div class="bvhero"><img class="bvros" src="${masc}" alt=""><div class="bvbubble">¡Saluda al equipo! 🎉</div></div><h4>Tu primera publicación</h4>
+    <div class="sub">Escoge un saludo y publícalo en el muro. ¡A ver quién te reacciona primero!</div>
+    <div class="bvsal">${BV_SALUDOS.map(([tx, bg], k) => `<button class="tb${bg} ${k === sel ? 'on' : ''}" data-bvsal="${k}">${esc(tx)}</button>`).join('')}</div>
+    ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-bvpub ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publicando…' : '📣 Publicar mi saludo'}</button>`;
+  }
+  const dots = `<div class="onbdots">${pasos.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+  const nav = last ? `<button class="wide ghost" data-bvfin>Ahora no, ir a la app</button>`
+    : `<div style="display:flex;gap:8px">${i > 0 ? `<button class="wide ghost" data-bvi="${i - 1}" style="margin:0;flex:1">Atrás</button>` : `<button class="wide ghost" data-bvfin style="margin:0;flex:1">Saltar</button>`}<button class="wide" data-bvi="${i + 1}" style="margin:0;flex:2">${i === 0 ? '¡Vamos! 🚀' : 'Siguiente'}</button></div>`;
+  return `<div class="sheet-bg"><div class="sheet tall onb bv" style="max-height:94%;overflow:auto">${dots}${b}${nav}</div></div>`;
+}
+async function bienvPublicar() {
+  const sh = S.sheet, [tx, bg] = BV_SALUDOS[sh.sal ?? 0];
+  S.busy = true; sh.err = null; render();
+  try {
+    await addDoc(C('posts'), { kind: 'texto', by: S.me.id, tx, men: [], bg, at: serverTimestamp(), likedBy: {} });
+    bienvMarcar(); S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast('¡Saludo publicado! 🎉 Mira quién te reacciona');
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo publicar. Intenta otra vez.'; render(); }
+}
+// Mini juegos de la bienvenida (no guardan nada)
+function bienvJuego(d, t) {
+  if (d.bvmark !== undefined) { t.disabled = true; t.textContent = '📍 Verificando ubicación…'; setTimeout(() => { t.textContent = '✅ ¡Entrada marcada!'; t.classList.add('ok'); const r = $('#bvmarkres'); if (r) r.innerHTML = `Así de fácil. Llegaste a las <b>${nowParts().hm}</b> 🎉 <small>(esto fue de práctica, no se guardó)</small>`; }, 900); return true; }
+  if (d.bvfire !== undefined) {
+    const c = $('#bvcnt'), v = Math.min(7, (+c.textContent || 0) + 1); c.textContent = v; t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop'); t.style.setProperty('--s', 1 + v * 0.07);
+    const ws = document.querySelectorAll('#bvweek i'); if (ws[v - 1]) ws[v - 1].classList.add('on');
+    const h = $('#bvfhint'); if (h) h.innerHTML = v === 3 ? '🔥 ¡3 días! Ganaste <b>En racha</b>' : v === 7 ? '⚡ ¡7 días! Ganaste <b>Semana de fuego</b>. ¡Así se hace!' : v < 7 ? `${v} ${v === 1 ? 'día' : 'días'} a tiempo… ¡sigue tocando!` : h.innerHTML;
+    if (v === 3 || v === 7) bvConfeti();
+    return true;
+  }
+  if (d.bvbadge) { t.classList.toggle('open'); return true; }
+  if (d.bvrx) { document.querySelectorAll('[data-bvrx]').forEach(x => x.classList.toggle('on', x === t)); const r = $('#bvrxres'); if (r) r.innerHTML = `${d.bvrx} <b>Tú y 23 personas más</b> reaccionaron. ¡Eso es todo!`; t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop'); return true; }
+  if (d.bvsal !== undefined) { S.sheet.sal = +d.bvsal; render(); return true; }
+  return false;
+}
+function bvConfeti() {
+  const box = document.querySelector('.sheet.bv'); if (!box) return;
+  for (let k = 0; k < 18; k++) { const s = document.createElement('i'); s.className = 'bvconf'; s.textContent = ['🔥', '🎉', '✨', '🌷'][k % 4]; s.style.left = Math.random() * 90 + '%'; s.style.animationDelay = Math.random() * .3 + 's'; box.appendChild(s); setTimeout(() => s.remove(), 1600); }
+}
+
 /* ================== EVENTOS ================== */
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-bgclose],.rcard'); if (!t) return;
@@ -2198,6 +2303,11 @@ document.addEventListener('click', async e => {
   const d = t.dataset;
   if (d.bgclose !== undefined || d.close !== undefined) { S.sheet = null; S._keepScroll = true; render(); return; }
   if (d.about !== undefined) { S.sheet = { kind: 'about' }; render(); return; }
+  if (S.sheet && S.sheet.kind === 'bienv' && bienvJuego(d, t)) return;
+  if (d.bvi !== undefined) { S.sheet.i = +d.bvi; render(); const el = document.querySelector('.sheet.bv'); if (el) el.scrollTop = 0; return; }
+  if (d.bvfin !== undefined) { bienvMarcar(); S.sheet = null; render(); return; }
+  if (d.bvpub !== undefined) return bienvPublicar();
+  if (d.bvver !== undefined) { S.sheet = { kind: 'bienv', i: 0 }; render(); return; }
   if (d.setup !== undefined) return doSetup();
   if (d.zone) { S.zone = d.zone; S.q = ''; render(); return; }
   if (d.pick) { S.pick = d.pick; S.pinbuf = ''; S.err = null; S.preq = null; render(); preqCheck(d.pick); return; }

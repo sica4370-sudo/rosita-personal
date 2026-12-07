@@ -369,3 +369,38 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .cprev .cbub .cline{font-size:14px;line-height:1.35}
 .post>.pact.fbact:last-child{margin-bottom:4px}
 .post>.cprev:last-child{padding-bottom:12px}
+
+/* Bienvenida */
+.sheet.bv{text-align:left}.sheet.bv h4{margin-top:6px}
+.bvhero{display:flex;align-items:center;justify-content:center;gap:10px;margin:6px 0 10px}
+.bvros{width:96px;height:96px;animation:bvbob 2.4s ease-in-out infinite}
+.bvbubble{background:#f400a1;color:#fff;font-weight:800;padding:10px 14px;border-radius:18px 18px 18px 4px;font-size:15px;box-shadow:0 6px 18px rgba(244,0,161,.25)}
+@keyframes bvbob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-8px) rotate(3deg)}}
+.bvart{background:linear-gradient(180deg,#fff4fa,#fff);border-radius:18px;padding:8px;margin:2px 0 8px}.bvsvg{width:100%;height:auto;display:block}
+.bvol{margin:6px 0 10px;padding-left:20px;font-size:14px;line-height:1.5;color:#3a2a3b}.bvol li{margin:4px 0}
+.bvtip{background:#fff1f9;border:1px solid #ffd0ea;border-radius:14px;padding:10px 12px;font-size:13px;margin:8px 0 12px;line-height:1.45}
+.bvplay{background:#f7f3f7;border-radius:16px;padding:12px;margin:0 0 12px;text-align:center}
+.bvbtn{border:0;background:#f400a1;color:#fff;font-weight:800;font-size:15px;padding:12px 22px;border-radius:99px;cursor:pointer}.bvbtn.ok{background:#11a36b}
+.bvres{font-size:13px;margin-top:8px;color:#3a2a3b}.bvres small{display:block;color:#8a7a8b}
+.bvfire{background:linear-gradient(180deg,#fff4ea,#fff);border-radius:18px;padding:14px 10px 10px;margin:4px 0 8px;display:flex;flex-direction:column;align-items:center}
+.bvflame{border:0;background:none;cursor:pointer;position:relative;transform:scale(var(--s,1));transition:transform .25s}
+.bvflame span{font-size:64px;filter:grayscale(.2)}.bvflame b{position:absolute;left:0;right:0;bottom:8px;font-size:22px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.4)}
+.bvflame.pop span,[data-bvrx].pop{animation:bvpop .35s}
+@keyframes bvpop{0%{transform:scale(1)}50%{transform:scale(1.35)}100%{transform:scale(1)}}
+.bvweek{display:flex;gap:6px;margin-top:6px}.bvweek i{display:flex;flex-direction:column;align-items:center;font-style:normal}
+.bvweek em{width:28px;height:28px;border-radius:50%;background:#efe6ee;display:flex;align-items:center;justify-content:center;font-style:normal;transition:.25s}
+.bvweek i.on em{background:#ffe1c2}.bvweek i.on em::after{content:"🔥";font-size:16px}.bvweek small{font-size:10px;color:#8a7a8b;margin-top:2px}
+.bvbadges{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:8px 0}
+.bvbadge{border:1px solid #f1dbe9;background:#fff;border-radius:14px;padding:10px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:.2s}
+.bvbadge span{font-size:28px}.bvbadge b{font-size:11.5px;line-height:1.2}.bvbadge small{display:none;font-size:11px;color:#6b5a6c;line-height:1.25}
+.bvbadge.open{background:#fff1f9;border-color:#f400a1}.bvbadge.open small{display:block}
+.bvpodio{display:flex;align-items:flex-end;justify-content:center;gap:8px;margin:8px 0 10px}
+.bvpodio div{display:flex;flex-direction:column;align-items:center;width:84px;border-radius:14px 14px 4px 4px;padding:8px 4px;color:#fff}
+.bvpodio span{font-size:24px}.bvpodio b{font-size:12px}.bvpodio i{font-style:normal;font-size:12px;opacity:.9}
+.bvpodio .p1{height:120px;background:linear-gradient(180deg,#ff2bb0,#c8007f)}.bvpodio .p2{height:96px;background:#7b3fe4}.bvpodio .p3{height:80px;background:#e2711d}
+.bvrx{display:flex;justify-content:center;gap:8px}.bvrx button{border:1px solid #eadbe7;background:#fff;border-radius:99px;font-size:22px;width:46px;height:46px;cursor:pointer}.bvrx button.on{background:#fff1f9;border-color:#f400a1}
+.bvsal{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px}
+.bvsal button{border:3px solid transparent;color:#fff;font-weight:800;font-size:15px;padding:16px 12px;border-radius:16px;cursor:pointer;text-align:center;opacity:.75}
+.bvsal button.on{border-color:#241326;opacity:1;transform:scale(1.02)}
+.sheet.bv{position:relative}.bvconf{position:absolute;top:30%;font-size:22px;font-style:normal;pointer-events:none;animation:bvfall 1.5s ease-in forwards}
+@keyframes bvfall{0%{transform:translateY(-40px) rotate(0);opacity:1}100%{transform:translateY(260px) rotate(300deg);opacity:0}}
