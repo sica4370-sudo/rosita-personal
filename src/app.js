@@ -206,7 +206,7 @@ function startListeners() {
   // Novedades que ya vio esta persona
   S.novVistas = null;
   S.bienvSeen = null;
-  getDoc(D('privado', S.me.id)).then(d => { S.novVistas = (d.exists() && d.data().nov) || {}; S.bienvSeen = !!(d.exists() && d.data().bienv); render(); }).catch(() => { S.novVistas = {}; render(); });
+  getDoc(D('privado', S.me.id)).then(d => { S.novVistas = (d.exists() && d.data().nov) || {}; S.bienvSeen = (d.exists() && d.data().bienv) || ''; render(); }).catch(() => { S.novVistas = {}; render(); });
   // Salidas que marcó Gerencia o un jefe por alguien que olvidó marcarla
   if (!isSup()) S.unsub.push(onSnapshot(query(C('salidasGer'), where('sid', '==', S.me.id)), s => { S.salGer = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.day + a.hm).localeCompare(b.day + b.hm)); checkSalGer(); rerender(); }, e => console.error('salidasGer', e)));
   if (isMgr()) {
@@ -2200,11 +2200,14 @@ async function saveCambio() {
 /* ===== BIENVENIDA: recorrido divertido la primera vez que alguien entra (después de completar su perfil) =====
    Se guarda que ya la vio en privado/{persona}.bienv (y en el celular). Se puede volver a ver desde Perfil. */
 const BV_KEY = sid => 'rp_bienv_' + sid;
-const bienvVista = () => !!S.me && (S.bienvSeen === true || (() => { try { return localStorage.getItem(BV_KEY(S.me.id)) === '1'; } catch (e) { return false; } })());
-const needsBienv = () => !!S.me && S.bienvSeen === false && !bienvVista();
+// Se muestra desde el jueves 10 de diciembre, al iniciar la jornada (después de marcar la entrada; Gerencia y fundadores al abrir)
+const BIENV_DESDE = '2026-12-10';
+const bienvVista = () => !!S.me && ((S.bienvSeen || '') >= BIENV_DESDE || (() => { try { return (localStorage.getItem(BV_KEY(S.me.id)) || '') >= BIENV_DESDE; } catch (e) { return false; } })());
+const needsBienv = () => !!S.me && S.bienvSeen !== null && S.bienvSeen !== undefined && nowParts().day >= BIENV_DESDE && !bienvVista()
+  && (isSup() || !!((S.today || {}).arr || {})[S.me.id]);
 function bienvMarcar() {
-  if (!S.me) return; S.bienvSeen = true;
-  try { localStorage.setItem(BV_KEY(S.me.id), '1'); } catch (e) { }
+  if (!S.me) return; S.bienvSeen = nowParts().day;
+  try { localStorage.setItem(BV_KEY(S.me.id), nowParts().day); } catch (e) { }
   setDoc(D('privado', S.me.id), { bienv: nowParts().day }, { merge: true }).catch(() => { });
 }
 const BV_SALUDOS = [
