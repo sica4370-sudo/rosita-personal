@@ -1205,11 +1205,11 @@ function onbSheet(sh) {
   const err = sh.err ? `<div class="err">${esc(sh.err)}</div>` : '';
   let body = '';
   if (paso === 'pin') body = S.me.perfilOk || S._reset ? `<div class="onbic">🔑</div><h4>Crea tu PIN nuevo, ${esc(first(S.me.n))}</h4><div class="sub">Gerencia autorizó tu cambio de PIN. Escoge 4 números que recuerdes y no se los compartas a nadie.</div>
-    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">
-    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">${err}
+    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p1 || '' : '')}">
+    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p2 || '' : '')}">${sh.needOld ? `<label class="lbl">El PIN con el que entraste</label><input id="o_p0" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password">` : ''}${err}
     <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>` : `<div class="onbic">🔐</div><h4>¡Te damos la bienvenida a Rosita Talento, ${esc(first(S.me.n))}!</h4><div class="sub">Primero crea tu PIN. Es solo tuyo: no se lo compartas a nadie.</div>
-    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">
-    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">${err}
+    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p1 || '' : '')}">
+    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p2 || '' : '')}">${sh.needOld ? `<label class="lbl">El PIN con el que entraste</label><input id="o_p0" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password">` : ''}${err}
     <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>`;
   if (paso === 'foto') body = `<div class="onbic">📸</div><h4>Tu foto de perfil</h4><div class="sub">Así te reconoce tu equipo en el muro, en los reconocimientos y en las rachas.</div>
     <label class="onbph">${av(S.me, 'xl')}<span class="cam">${ico('camera')}</span><input type="file" accept="image/*" data-photo hidden></label>
@@ -1232,18 +1232,37 @@ function onbSheet(sh) {
 }
 const gustosOf = sid => (S.notes[sid] || {}).gustos || '';
 async function onbPin() {
-  const sh = S.sheet, a = $('#o_p1').value, b = $('#o_p2').value;
+  const sh = S.sheet, a = $('#o_p1').value, b = $('#o_p2').value, o0 = $('#o_p0') ? $('#o_p0').value : '';
   if (!/^\d{4}$/.test(a)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
   if (a !== b) { sh.err = 'Los dos PIN no coinciden'; return render(); }
-  if (S._pin && a === S._pin) { sh.err = 'Escoge un PIN distinto al que te dieron'; return render(); }
+  if (sh.needOld && !/^\d{4}$/.test(o0)) { sh.err = 'Escribe el PIN con el que entraste (4 números)'; return render(); }
+  const old = S._pin || (sh.needOld ? o0 : null);
+  if (old && a === old) { sh.err = 'Escoge un PIN distinto al que te dieron'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    const u = auth.currentUser;
+    const u = auth.currentUser, loc = preqGet(S.me.id);
+    // Contraseña con la que entró: el PIN que le dieron, o la llave del cambio de PIN autorizado
+    const cred = old ? pw(old) : loc && loc.used === u.email ? pw(loc.k) : null;
     try { await updatePassword(u, pw(a)); }
-    catch (er) { if (er.code !== 'auth/requires-recent-login' || !S._pin) throw er; await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, pw(S._pin))); await updatePassword(u, pw(a)); }
-    await updateDoc(D('staff', S.me.id), { pinTemp: false }); S.me.pinTemp = false; S._pin = null; S._reset = false;
+    catch (er) {
+      if (er.code !== 'auth/requires-recent-login') throw er;
+      // Firebase pide volver a confirmar si la persona entró hace rato (o cerró y abrió la app)
+      if (!cred) { sh.needOld = true; sh.p1 = a; sh.p2 = b; S.busy = false; sh.err = 'Por seguridad, escribe también el PIN con el que entraste.'; return render(); }
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, cred)); await updatePassword(u, pw(a));
+    }
+    await updateDoc(D('staff', S.me.id), { pinTemp: false }); S.me.pinTemp = false; S._pin = null; S._reset = false; sh.needOld = false;
+    if (loc) preqSet(S.me.id, null);
     S.busy = false; sh.i = 0; if (!ONB_PASOS().length) S.sheet = null; render(); toast('PIN guardado 🔐');
-  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar el PIN. Revisa tu internet e intenta otra vez.'; render(); }
+  } catch (e) {
+    console.error(e); S.busy = false;
+    const c = e.code || '';
+    sh.err = c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials' ? 'El PIN con el que entraste no es correcto.'
+      : c === 'auth/network-request-failed' ? 'No hay internet. Revisa tu conexión e intenta otra vez.'
+      : c === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.'
+      : `No se pudo guardar el PIN (${c || e.message || 'error'}). Intenta otra vez.`;
+    if (c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials') { sh.needOld = true; sh.p1 = a; sh.p2 = b; }
+    render();
+  }
 }
 function onbDatos() {
   const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value, en: $('#o_en').value.trim(), et: $('#o_et').value.trim() };
@@ -1920,7 +1939,8 @@ async function preqCheck(sid) {
     if (S.pick !== sid) return;
     const est = r.exists() ? r.data().estado : null, email = dd.exists() ? dd.data().loginEmail : null;
     if (est === 'aprobada' && email && email !== loc.old) {
-      try { S._pin = null; S._reset = true; await signInWithEmailAndPassword(auth, email, pw(loc.k)); preqSet(sid, null); S.preq = null; S.pick = null; S.pinbuf = ''; return; }
+      // La llave se guarda en este celular hasta que la persona cree su PIN nuevo (por si cierra la app antes)
+      try { S._pin = null; S._reset = true; await signInWithEmailAndPassword(auth, email, pw(loc.k)); preqSet(sid, { ...loc, used: email }); S.preq = null; S.pick = null; S.pinbuf = ''; return; }
       catch (e) { S._reset = false; preqSet(sid, null); S.preq = { sid, view: 'rechazada' }; S.err = null; render(); return; }
     }
     if (est === 'pendiente') { S.preq = { sid, view: 'pendiente' }; render(); return; }
@@ -1945,8 +1965,8 @@ async function preqSend() {
 }
 // Si la persona se acordó de su PIN y entró, se cancela la solicitud para que no le cambien el acceso
 async function preqCancelSiHay(sid) {
-  if (!preqGet(sid)) return;
-  preqSet(sid, null);
+  const loc = preqGet(sid); if (!loc) return;
+  preqSet(sid, null); if (loc.used) return;
   try { const b = writeBatch(db); b.update(D('pinReq', sid), { estado: 'cancelada' }); b.delete(D('pinReqK', sid)); await b.commit(); } catch (e) { console.error('cancelar pinReq', e); }
 }
 // Gerencia / Sistemas: solicitudes pendientes (Gestión → Personas)
