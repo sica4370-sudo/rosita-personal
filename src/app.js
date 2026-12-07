@@ -1216,14 +1216,13 @@ function onbSheet(sh) {
     <label class="onbph">${av(S.me, 'xl')}<span class="cam">${ico('camera')}</span><input type="file" accept="image/*" data-photo hidden></label>
     <label class="wide ghost onbbtn">${S.me.photo ? 'Cambiar foto' : 'Tomar o elegir foto'}<input type="file" accept="image/*" data-photo hidden></label>${err}
     <button class="wide" data-onbnext ${S.me.photo ? '' : 'disabled'}>Siguiente</button>`;
-  if (paso === 'datos') body = `<div class="onbic">📇</div><h4>Tus datos</h4><div class="sub">Tu celular lo ven Gerencia y tu jefe. Tu contacto de emergencia, solo Gerencia.</div>
+  if (paso === 'datos') body = `<div class="onbic">📇</div><h4>Tus datos</h4><div class="sub">Tu celular lo ven Gerencia y tu jefe.</div>
     <label class="lbl">Tu nombre completo</label><input id="o_nc" class="fin" autocomplete="name" value="${esc(f.nc ?? (S.me.nc || ''))}" placeholder="Nombres y apellidos, como en tu DPI">
     <div class="rsmall" style="margin:-4px 0 8px">Se usa en la planilla. En la app te seguimos viendo como <b>${esc(S.me.n)}</b>.</div>
     <label class="lbl">Tu celular / WhatsApp</label><input id="o_cel" class="fin" type="tel" inputmode="tel" value="${esc(f.cel || '')}" placeholder="Ej.: 5555 1234">
     <label class="lbl">Tu cumpleaños</label><input id="o_cum" class="fin" type="date" value="${esc(f.cum || (S.me.cumple ? '2000-' + S.me.cumple : ''))}">
     <div class="rsmall" style="margin:-4px 0 8px">Solo usamos el día y el mes, para felicitarte en la app 🎂</div>
-    <label class="lbl">Contacto de emergencia</label><input id="o_en" class="fin" value="${esc(f.en || '')}" placeholder="Nombre (ej.: María Pérez, mamá)">
-    <input id="o_et" class="fin" type="tel" inputmode="tel" value="${esc(f.et || '')}" placeholder="Su teléfono">${err}
+    ${err}
     <button class="wide" data-onbdatos>Siguiente</button>`;
   if (paso === 'yo') body = `<div class="onbic">✨</div><h4>Cuéntale al equipo de ti</h4><div class="sub">Esto sí lo ve todo D'La Rossa en tu perfil.</div>
     <label class="lbl">Tu frase <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="o_bio" class="fin" maxlength="80" value="${esc(f.bio ?? bioOf(S.me.id))}" placeholder="Ej.: Con trabajo y fe todo se logra">
@@ -1266,11 +1265,10 @@ async function onbPin() {
   }
 }
 function onbDatos() {
-  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value, en: $('#o_en').value.trim(), et: $('#o_et').value.trim() };
+  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value };
   if (f.nc.split(' ').filter(Boolean).length < 2 || f.nc.length > 80) { sh.err = 'Escribe tu nombre completo: nombres y apellidos'; return render(); }
   if (!telOk(f.cel)) { sh.err = 'Escribe tu número de celular (8 números)'; return render(); }
   if (!f.cum) { sh.err = 'Escoge tu fecha de cumpleaños'; return render(); }
-  if (f.en.length < 3 || !telOk(f.et)) { sh.err = 'Escribe el nombre y el teléfono de tu contacto de emergencia'; return render(); }
   sh.err = null; sh.i = (sh.i || 0) + 1; render();
 }
 async function onbFin() {
@@ -1279,7 +1277,6 @@ async function onbFin() {
   try {
     const sid = S.me.id, cumple = f.cum.slice(5), b = writeBatch(db);
     b.set(D('fichas', sid), { cel: f.cel, en: serverTimestamp() });
-    b.set(D('emergencia', sid), { n: f.en, tel: f.et, en: serverTimestamp() });
     b.update(D('staff', sid), { cumple, nc: f.nc, perfilOk: true, pinTemp: false });
     b.set(D('notes', sid), { bio: f.bio || deleteField(), gustos: f.gus || deleteField() }, { merge: true });
     await b.commit();
@@ -1292,7 +1289,7 @@ async function loadFicha(sid) {
   const ok = isAdmin() || canGrant(sid) || canPlanilla(); if (!ok) return;
   S.fichas = S.fichas || {};
   try {
-    const [f, e] = await Promise.all([getDoc(D('fichas', sid)), isAdmin() ? getDoc(D('emergencia', sid)) : Promise.resolve(null)]);
+    const [f, e] = await Promise.all([getDoc(D('fichas', sid)), Promise.resolve(null)]);
     S.fichas[sid] = { cel: f.exists() ? f.data().cel : '', em: e && e.exists() ? e.data() : null };
   } catch (er) { console.error('ficha', er); S.fichas[sid] = { err: true }; }
   if (S.sheet && S.sheet.kind === 'perfil' && S.sheet.id === sid) render();
@@ -2196,10 +2193,10 @@ document.addEventListener('click', async e => {
   if (d.onbnext !== undefined) { S.sheet.i = (S.sheet.i || 0) + 1; S.sheet.err = null; render(); return; }
   if (d.onbdatos !== undefined) return onbDatos();
   if (d.onbfin !== undefined) return onbFin();
-  if (d.onbback !== undefined) { const sh = S.sheet; if ($('#o_cel')) sh.f = { ...(sh.f || {}), nc: $('#o_nc').value, cel: $('#o_cel').value, cum: $('#o_cum').value, en: $('#o_en').value, et: $('#o_et').value }; if ($('#o_bio')) sh.f = { ...(sh.f || {}), bio: $('#o_bio').value, gus: $('#o_gus').value }; sh.i = Math.max(0, (sh.i || 0) - 1); sh.err = null; render(); return; }
+  if (d.onbback !== undefined) { const sh = S.sheet; if ($('#o_cel')) sh.f = { ...(sh.f || {}), nc: $('#o_nc').value, cel: $('#o_cel').value, cum: $('#o_cum').value }; if ($('#o_bio')) sh.f = { ...(sh.f || {}), bio: $('#o_bio').value, gus: $('#o_gus').value }; sh.i = Math.max(0, (sh.i || 0) - 1); sh.err = null; render(); return; }
   if (d.onbedit !== undefined) {
     const sid = S.me.id, f = { bio: bioOf(sid), gus: gustosOf(sid), nc: S.me.nc || '' };
-    try { const [a, b] = await Promise.all([getDoc(D('fichas', sid)), getDoc(D('emergencia', sid))]); if (a.exists()) f.cel = a.data().cel; if (b.exists()) { f.en = b.data().n; f.et = b.data().tel; } } catch (er) { }
+    try { const a = await getDoc(D('fichas', sid)); if (a.exists()) f.cel = a.data().cel; } catch (er) { }
     S.sheet = { kind: 'onb', i: 0, edit: true, f }; render(); return;
   }
   if (d.bulk !== undefined) { S.sheet = { kind: 'bulk', lista: faltanDeHoja() }; render(); return; }
