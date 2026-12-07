@@ -153,8 +153,10 @@ service cloud.firestore {
     // Muro: publicaciones de texto, anuncios, reconocimientos y fotos
     match /posts/{id} {
       allow read: if hasMe();
-      allow create: if canPost() && request.resource.data.by == me().sid
-        && request.resource.data.kind in ['anuncio', 'reco', 'foto', 'texto'];
+      // Todo el personal publica textos y fotos; anuncios y reconocimientos, quienes dirigen
+      allow create: if hasMe() && request.resource.data.by == me().sid
+        && (request.resource.data.kind in ['foto', 'texto']
+          || (canPost() && request.resource.data.kind in ['anuncio', 'reco']));
       // "Me comprometo a llegar puntual": cualquiera del equipo, solo a su nombre y con el texto corto
       allow create: if hasMe() && request.resource.data.by == me().sid
         && request.resource.data.kind == 'compromiso'

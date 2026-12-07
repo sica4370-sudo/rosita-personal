@@ -127,7 +127,9 @@ const medioTxt = p => { const h = S.horarios[p.horario]; if (!h || !(p.medios ||
 const role = () => S.me ? S.me.role : null;
 const isAdmin = () => role() === 'admin';
 const isMgr = () => ['admin', 'jefe'].includes(role());
-const canPost = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].includes(role());
+// Todo el personal publica textos y fotos; anuncios y reconocimientos solo quienes dirigen
+const canPost = () => !!S.me;
+const canLead = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].includes(role());
 const canUsers = () => ['admin', 'sistemas'].includes(role());
 // Gerencia y fundadores supervisan: no marcan horario ni cuentan en el equipo de ninguna tienda
 const SUP = ['admin', 'fundador'];
@@ -720,7 +722,7 @@ async function pubTexto() {
     avisar(men.map(to => ({ to, type: 'mention', post: ref.id, tx })));
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo publicar'; render(); }
 }
-const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?</button>${['encargada', 'jefe', 'admin', 'sistemas'].includes(role()) ? `<button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button>` : ''}</div>` : '';
+const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
 
 // ---- Avisos al celular (Firebase Cloud Messaging) ----
 const PUSH_OK = () => !EMU && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -1664,7 +1666,7 @@ function sheetHtml() {
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-pinsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'crear') {
     const op = (k, ic, t, s) => `<button class="crow" data-crear2="${k}"><span>${ic}</span><div><b>${t}</b><small>${s}</small></div></button>`;
-    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${['encargada', 'jefe', 'admin', 'sistemas'].includes(role()) ? op('foto', '📷', 'Foto de la tienda', 'Vitrina, producto nuevo, tienda lista') : ''}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda')}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
+    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
   }
   if (sh.kind === 'anuncio') {
     const enc = role() === 'encargada';
