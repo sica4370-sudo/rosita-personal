@@ -206,6 +206,19 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     return out;
   }
 
+  // 0) Olvidé mi PIN: avisa a Gerencia de cada solicitud nueva (se envía abajo, con los avisos personales)
+  try {
+    const preq = await db.collection("pinReq").where("estado", "==", "pendiente").get();
+    const ger = activos.filter(p => p.role === "admin").map(p => p.id);
+    for (const d of preq.docs) {
+      if (d.data().avisado) continue;
+      const b = db.batch();
+      ger.filter(g => g !== d.id).forEach(g => b.set(db.collection("avisos").doc(), { to: g, from: d.id, type: "pinpide", post: null, c: false, tx: "Autorízalo en Gestión → Personas", at: FieldValue.serverTimestamp(), read: false, sent: false }));
+      b.update(d.ref, { avisado: true });
+      await b.commit();
+    }
+  } catch (e) { console.error("pinReq", e.message); }
+
   // 1) Avisos personales
   const pend = await db.collection("avisos").where("sent", "==", false).limit(300).get();
   const lote = db.batch(); let nLote = 0;
@@ -213,8 +226,8 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     const a = d.data(), viejo = now - ms(a.at) > 6 * 3600e3;
     if (!viejo && a.to && tokens[a.to]) {
       const quien = nombre(a.from);
-      const title = { comment: `💬 ${quien} comentó tu publicación`, reply: `💬 ${quien} también comentó`, mention: `@ ${quien} te mencionó`, reco: `👏 ${quien} te dio un reconocimiento`, salida: `⏰ ${quien} registró tu salida`, xpide: `🌙 ${quien} pide horas extra`, xaut: a.c ? `✅ ${quien} autorizó tus horas extra` : `🌙 ${quien} respondió tu solicitud de horas extra` }[a.type] || `🔔 ${quien}`;
-      await enviar([a.to], { title, body: a.tx || "", link: ["salida", "xpide", "xaut"].includes(a.type) ? APP : `${APP}?p=${a.post || ""}${["comment", "reply"].includes(a.type) || a.c ? "&c=1" : ""}`, tag: a.post ? "p-" + a.post : a.type === "salida" ? "salida" : "" });
+      const title = { comment: `💬 ${quien} comentó tu publicación`, reply: `💬 ${quien} también comentó`, mention: `@ ${quien} te mencionó`, reco: `👏 ${quien} te dio un reconocimiento`, salida: `⏰ ${quien} registró tu salida`, xpide: `🌙 ${quien} pide horas extra`, pinpide: `🔑 ${quien} olvidó su PIN`, xaut: a.c ? `✅ ${quien} autorizó tus horas extra` : `🌙 ${quien} respondió tu solicitud de horas extra` }[a.type] || `🔔 ${quien}`;
+      await enviar([a.to], { title, body: a.tx || "", link: ["salida", "xpide", "xaut", "pinpide"].includes(a.type) ? APP : `${APP}?p=${a.post || ""}${["comment", "reply"].includes(a.type) || a.c ? "&c=1" : ""}`, tag: a.post ? "p-" + a.post : a.type === "salida" ? "salida" : "" });
     }
     lote.update(d.ref, { sent: true }); nLote++;
   }

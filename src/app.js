@@ -210,6 +210,9 @@ function startListeners() {
   // Solicitudes de horas extra: Gerencia ve todas las recientes; cada quien las suyas
   S.extras = [];
   S.unsub.push(onSnapshot(isAdmin() ? query(C('extras'), where('dia', '>=', addDays(day, -14))) : query(C('extras'), where('sid', '==', S.me.id)), s => { S.extras = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('extras', e)));
+  // Solicitudes de PIN nuevo (Gerencia y Sistemas las autorizan)
+  S.pinReqs = [];
+  if (canUsers()) S.unsub.push(onSnapshot(query(C('pinReq'), where('estado', '==', 'pendiente')), s => { S.pinReqs = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }, e => console.error('pinReq', e)));
   // Quién maneja la planilla (para mostrar la pestaña solo a esas personas)
   S.unsub.push(onSnapshot(D('meta', 'planillaAcceso'), s => { S.plAcc = s.exists() ? s.data() : { sids: [] }; rerender(); }, () => { S.plAcc = { sids: [] }; }));
   if (isAdmin()) S.unsub.push(onSnapshot(D('meta', 'calendario'), s => { S.gcal = s.exists() ? s.data() : {}; rerender(); }, () => { S.gcal = null; }));
@@ -370,12 +373,14 @@ const zoneOf = k => { const s = S.stores[k]; if (!s) return 'Oficina'; if (k ===
 function viewLogin() {
   const sel = S.pick ? S.dir.find(x => x.id === S.pick) : null;
   let h = `<div class="apphead"><div class="logo"><span class="rlmark"></span></div><div><div class="t">Rosita</div><div class="s">${sel ? 'Ingresa tu PIN' : 'Toca tu foto para entrar'}</div></div></div><div class="body${sel ? '' : ' pickbody'}">`;
-  if (sel) {
+  if (sel && S.preq && S.preq.sid === sel.id && S.preq.view) h += pinReqView(sel);
+  else if (sel) {
     h += `<div class="pinbox">${av(sel, 'big')}<div style="font-weight:700;font-size:17px;margin-top:8px">${esc(sel.n)}</div><div style="font-size:12.5px;color:#65676b">${esc(sel.puesto || '')} · ${esc(storeN(sel.store))}</div>
       <div class="dots" id="dots">${[0, 1, 2, 3].map(i => `<i class="${i < S.pinbuf.length ? 'f' : ''}"></i>`).join('')}</div>
       ${S.err ? `<div class="err" style="text-align:center">${esc(S.err)}</div>` : ''}
       <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '←', 0, '✕'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
-      <button class="peek" data-notme style="margin-top:14px">No soy ${esc(first(sel.n))}</button></div>`;
+      <button class="peek" data-forgot style="margin-top:12px">¿Olvidaste tu PIN?</button>
+      <button class="peek" data-notme style="margin-top:6px">No soy ${esc(first(sel.n))}</button></div>`;
   } else {
     const rec = recent().map(id => S.dir.find(x => x.id === id && x.active !== false)).filter(Boolean);
     if (rec.length) h += `<div class="h3" style="margin-top:0">En este celular</div><div class="recent">${rec.map(p => `<button data-pick="${p.id}">${av(p)}<span>${esc(first(p.n))}</span></button>`).join('')}</div>`;
@@ -554,7 +559,7 @@ function bellItems() {
 }
 const bellCount = () => { if (!S.me) return 0; const b = bellAt(); return bellItems().filter(x => x.at > b && (x.k === 'p' || x.unread)).length; };
 function appBadge() { try { const n = bellCount(); if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
-const BIC = { comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
+const BIC = { pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
 function bellLine(x) {
   const nm = `<b>${x.from === 'rosita' ? 'Rosita' : esc(dirP(x.from).n || 'Alguien')}</b>`;
   if (x.k === 'p') {
@@ -564,7 +569,7 @@ function bellLine(x) {
     return `${nm} ${w}${t ? `: “${esc(snip(t))}”` : ''}`;
   }
   if (x.type === 'rx') return `${nm} reaccionó ${esc(x.tx || '❤️')} a tu publicación`;
-  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra' }[x.type] || '';
+  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra' }[x.type] || '';
   return `${nm} ${w}${x.tx ? `: “${esc(snip(x.tx))}”` : ''}`;
 }
 function bellSheet(sh) {
@@ -583,6 +588,7 @@ async function bellOpen(id) {
   if (x.k === 'a' && x.unread) { const a = (S.avisos || []).find(y => y.id === x.id); if (a) a.read = true; updateDoc(D('avisos', x.id), { read: true }).catch(() => { }); }
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
   if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
+  if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'people'; render(); return; }
   if (x.type === 'xaut') { S.sheet = null; S.tab = 'inicio'; render(); return; }
   if (!x.post || !S.posts.find(p => p.id === x.post)) { S.sheet = null; render(); return toast('Esa publicación ya no está'); }
   if (['comment', 'reply'].includes(x.type) || (x.type === 'mention' && x.c)) return openComs(x.post);
@@ -1189,8 +1195,8 @@ async function teamHorGuardar() {
 /* ===== PRIMER INGRESO: completa tu perfil (PIN propio, foto, datos clave y tu frase) =====
    Datos privados: fichas/{persona} (celular: la ven Gerencia, su jefe y Planilla) y
    emergencia/{persona} (contacto de emergencia: solo Gerencia). */
-const ONB_PASOS = () => [...(S.me.pinTemp ? ['pin'] : []), 'foto', 'datos', 'yo'];
-const needsOnb = () => !!S.me && !S.me.perfilOk && S.me.role !== 'admin';
+const ONB_PASOS = () => [...(S.me.pinTemp ? ['pin'] : []), ...(S.me.perfilOk || S.me.role === 'admin' ? [] : ['foto', 'datos', 'yo'])];
+const needsOnb = () => !!S.me && (!!S.me.pinTemp || (!S.me.perfilOk && S.me.role !== 'admin'));
 const onbWrap = inner => `<div class="sheet-bg"><div class="sheet tall onb" style="max-height:94%;overflow:auto">${inner}</div></div>`;
 const telOk = t => /^\+?[\d\s-]{8,15}$/.test(t || '');
 function onbSheet(sh) {
@@ -1198,7 +1204,10 @@ function onbSheet(sh) {
   const dots = `<div class="onbdots">${pasos.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
   const err = sh.err ? `<div class="err">${esc(sh.err)}</div>` : '';
   let body = '';
-  if (paso === 'pin') body = `<div class="onbic">🔐</div><h4>¡Te damos la bienvenida a Rosita Talento, ${esc(first(S.me.n))}!</h4><div class="sub">Primero crea tu PIN. Es solo tuyo: no se lo compartas a nadie.</div>
+  if (paso === 'pin') body = S.me.perfilOk || S._reset ? `<div class="onbic">🔑</div><h4>Crea tu PIN nuevo, ${esc(first(S.me.n))}</h4><div class="sub">Gerencia autorizó tu cambio de PIN. Escoge 4 números que recuerdes y no se los compartas a nadie.</div>
+    <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">
+    <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">${err}
+    <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>` : `<div class="onbic">🔐</div><h4>¡Te damos la bienvenida a Rosita Talento, ${esc(first(S.me.n))}!</h4><div class="sub">Primero crea tu PIN. Es solo tuyo: no se lo compartas a nadie.</div>
     <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">
     <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password">${err}
     <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>`;
@@ -1232,8 +1241,8 @@ async function onbPin() {
     const u = auth.currentUser;
     try { await updatePassword(u, pw(a)); }
     catch (er) { if (er.code !== 'auth/requires-recent-login' || !S._pin) throw er; await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, pw(S._pin))); await updatePassword(u, pw(a)); }
-    await updateDoc(D('staff', S.me.id), { pinTemp: false }); S.me.pinTemp = false; S._pin = null;
-    S.busy = false; sh.i = 0; render(); toast('PIN guardado 🔐');
+    await updateDoc(D('staff', S.me.id), { pinTemp: false }); S.me.pinTemp = false; S._pin = null; S._reset = false;
+    S.busy = false; sh.i = 0; if (!ONB_PASOS().length) S.sheet = null; render(); toast('PIN guardado 🔐');
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar el PIN. Revisa tu internet e intenta otra vez.'; render(); }
 }
 function onbDatos() {
@@ -1403,7 +1412,7 @@ function viewGestion() {
   if (!tabs.length) return viewMiTienda();
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
-  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
+  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}${k === 'people' && preqPend().length ? ` <i>${preqPend().length}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
   h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras })[S.sub]();
   return h + `</div>`;
 }
@@ -1547,7 +1556,7 @@ function viewLive() {
 function viewPeople() {
   const all = Object.values(S.staff).sort((a, b) => (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
   const fh = isAdmin() ? faltanDeHoja().length : 0;
-  let h = `<button class="wide" data-unew style="margin-bottom:${fh ? 8 : 12}px">＋ Crear usuario</button>${fh ? `<button class="wide ghost" data-bulk style="margin-bottom:12px">👥 Crear usuarios de la hoja de planilla (${fh})</button>` : ''}`;
+  let h = `${pinReqsCard()}<button class="wide" data-unew style="margin-bottom:${fh ? 8 : 12}px">＋ Crear usuario</button>${fh ? `<button class="wide ghost" data-bulk style="margin-bottom:12px">👥 Crear usuarios de la hoja de planilla (${fh})</button>` : ''}`;
   if (all.length <= 1) h += `<div class="note" style="margin:0 0 12px">Aquí creas a cada persona: su tienda, su rol, su horario y su día de descanso. Al crearla le das un PIN de 4 dígitos para entrar.</div>`;
   let cur = null;
   for (const p of all) {
@@ -1874,9 +1883,104 @@ async function doSetup() {
     toast('¡Listo! Ahora crea al personal en Gestión → Personas');
   } catch (e) { console.error(e); S.busy = false; S.err = 'No se pudo crear: ' + (e.code || e.message); render(); }
 }
+/* ===== OLVIDÉ MI PIN =====
+   1) En la pantalla del PIN la persona toca "¿Olvidaste tu PIN?" → "Solicitar nuevo PIN".
+      Este celular guarda una llave secreta (solo él la conoce) y la manda junto con la solicitud:
+      pinReq/{sid} = { estado, at, dev } (público, sin secretos) y pinReqK/{sid} = { k } (solo Gerencia/Sistemas).
+   2) Gerencia la autoriza en Gestión → Personas: se crea su nuevo acceso con esa llave (pinTemp: true).
+   3) Al volver a tocar su foto en ESE celular, entra sola con la llave y la app le pide crear su PIN nuevo.
+   Si alguien más pide un PIN a nombre de otra persona, no le sirve: la llave queda solo en el celular que la pidió. */
+const PREQ_KEY = 'rp_pinreq';
+const preqAll = () => { try { return JSON.parse(localStorage.getItem(PREQ_KEY) || '{}'); } catch (e) { return {}; } };
+const preqGet = sid => preqAll()[sid] || null;
+const preqSet = (sid, v) => { try { const a = preqAll(); if (v) a[sid] = v; else delete a[sid]; localStorage.setItem(PREQ_KEY, JSON.stringify(a)); } catch (e) { } };
+const devName = () => { const u = navigator.userAgent || ''; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Celular Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'PC Windows' : 'Otro equipo'; };
+function pinReqView(sel) {
+  const r = S.preq, top = `<div class="pinbox">${av(sel, 'big')}<div style="font-weight:700;font-size:17px;margin-top:8px">${esc(sel.n)}</div><div style="font-size:12.5px;color:#65676b;margin-bottom:14px">${esc(sel.puesto || '')} · ${esc(storeN(sel.store))}</div>`;
+  const err = S.err ? `<div class="err" style="text-align:center">${esc(S.err)}</div>` : '';
+  const volver = `<button class="peek" data-preqback style="margin-top:10px">${r.view === 'pedir' ? 'Volver' : 'Ya me acordé de mi PIN'}</button>`;
+  if (r.view === 'pedir') return top + `<div style="font-size:38px">🔑</div><h4 style="margin:6px 0">¿Olvidaste tu PIN?</h4>
+    <div class="note" style="text-align:left;margin:8px 0 12px">Pide uno nuevo. Gerencia recibe tu solicitud y, cuando la autorice, <b>entra otra vez desde este mismo celular</b> y crea tu PIN nuevo.</div>
+    ${err}<button class="wide" data-preqsend ${S.busy ? 'disabled' : ''}>${S.busy ? 'Enviando…' : 'Solicitar nuevo PIN'}</button>${volver}</div>`;
+  if (r.view === 'cargando') return top + `<div class="spin" style="margin:20px auto"></div></div>`;
+  if (r.view === 'pendiente') return top + `<div style="font-size:38px">⏳</div><h4 style="margin:6px 0">Tu solicitud está enviada</h4>
+    <div class="note" style="text-align:left;margin:8px 0 12px">Gerencia la tiene que autorizar. Cuando lo haga, toca tu foto otra vez en este celular y vas a poder crear tu PIN nuevo.</div>
+    ${err}<button class="wide ghost" data-preqcheck>Revisar otra vez</button>${volver}</div>`;
+  if (r.view === 'rechazada') return top + `<div style="font-size:38px">✕</div><h4 style="margin:6px 0">No se autorizó tu PIN nuevo</h4>
+    <div class="note" style="text-align:left;margin:8px 0 12px">Habla con Gerencia. Si hace falta, puedes volver a pedirlo.</div>
+    <button class="wide" data-forgot>Pedirlo otra vez</button>${volver}</div>`;
+  return top + `${err}${volver}</div>`;
+}
+// Al tocar la foto: si este celular pidió un PIN nuevo para esa persona, revisa cómo va
+async function preqCheck(sid) {
+  const loc = preqGet(sid); if (!loc) { S.preq = null; return; }
+  S.preq = { sid, view: 'cargando' }; S.err = null; render();
+  try {
+    const [r, dd] = await Promise.all([getDoc(D('pinReq', sid)), getDoc(D('directory', sid))]);
+    if (S.pick !== sid) return;
+    const est = r.exists() ? r.data().estado : null, email = dd.exists() ? dd.data().loginEmail : null;
+    if (est === 'aprobada' && email && email !== loc.old) {
+      try { S._pin = null; S._reset = true; await signInWithEmailAndPassword(auth, email, pw(loc.k)); preqSet(sid, null); S.preq = null; S.pick = null; S.pinbuf = ''; return; }
+      catch (e) { S._reset = false; preqSet(sid, null); S.preq = { sid, view: 'rechazada' }; S.err = null; render(); return; }
+    }
+    if (est === 'pendiente') { S.preq = { sid, view: 'pendiente' }; render(); return; }
+    if (est === 'rechazada') { preqSet(sid, null); S.preq = { sid, view: 'rechazada' }; render(); return; }
+    // Aprobada pero todavía sin cambio de acceso, o ya no existe: deja entrar con el PIN de siempre
+    if (est !== 'aprobada') preqSet(sid, null);
+    S.preq = null; render();
+  } catch (e) { console.error(e); S.preq = { sid, view: 'pendiente' }; S.err = 'No se pudo revisar. Revisa tu internet.'; render(); }
+}
+async function preqSend() {
+  const sid = S.pick, sel = S.dir.find(x => x.id === sid); if (!sel) return;
+  S.busy = true; S.err = null; render();
+  try {
+    const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const b = writeBatch(db);
+    b.set(D('pinReq', sid), { estado: 'pendiente', at: serverTimestamp(), dev: devName() });
+    b.set(D('pinReqK', sid), { k });
+    await b.commit();
+    preqSet(sid, { k, old: sel.loginEmail, at: Date.now() });
+    S.busy = false; S.preq = { sid, view: 'pendiente' }; render(); toast('Solicitud enviada a Gerencia');
+  } catch (e) { console.error(e); S.busy = false; S.err = 'No se pudo enviar. Revisa tu internet e intenta otra vez.'; render(); }
+}
+// Si la persona se acordó de su PIN y entró, se cancela la solicitud para que no le cambien el acceso
+async function preqCancelSiHay(sid) {
+  if (!preqGet(sid)) return;
+  preqSet(sid, null);
+  try { const b = writeBatch(db); b.update(D('pinReq', sid), { estado: 'cancelada' }); b.delete(D('pinReqK', sid)); await b.commit(); } catch (e) { console.error('cancelar pinReq', e); }
+}
+// Gerencia / Sistemas: solicitudes pendientes (Gestión → Personas)
+const preqPend = () => canUsers() ? (S.pinReqs || []) : [];
+function pinReqsCard() {
+  const xs = preqPend(); if (!xs.length) return '';
+  return `<div class="h3" style="margin-top:0">🔑 Piden un PIN nuevo <span>${xs.length}</span></div><div class="lcard" style="margin-bottom:12px">${xs.map(x => { const p = dirP(x.id); return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || x.id)}</b><small>${esc(storeN(p.store))} · desde ${esc(x.dev || 'un celular')} · ${ago(tsMs(x.at))}</small></div><button class="st g" style="border:0;cursor:pointer" data-preqok="${x.id}" ${S.busy ? 'disabled' : ''}>Autorizar</button><button class="st" style="border:0;cursor:pointer;background:var(--warn-bg);color:var(--warn);margin-left:4px" data-preqno="${x.id}" ${S.busy ? 'disabled' : ''}>No</button></div>`; }).join('')}</div>
+  <div class="rsmall" style="margin:-6px 2px 12px">Autoriza solo si sabes que la persona lo pidió. Al autorizar, su PIN anterior deja de servir y crea uno nuevo al entrar desde el celular donde lo pidió.</div>`;
+}
+async function preqDecidir(sid, ok) {
+  const cur = S.staff[sid]; if (!cur) return;
+  S.busy = true; render();
+  try {
+    if (!ok) {
+      const b = writeBatch(db);
+      b.update(D('pinReq', sid), { estado: 'rechazada', decidedBy: S.me.id, decidedAt: serverTimestamp() }); b.delete(D('pinReqK', sid));
+      await b.commit(); S.busy = false; render(); toast('Solicitud rechazada'); return;
+    }
+    const kd = await getDoc(D('pinReqK', sid)), k = kd.exists() ? kd.data().k : null;
+    if (!k) { S.busy = false; render(); return toast('A esta solicitud le falta su clave. Pídele que la envíe otra vez.'); }
+    const n = (cur.loginN || 1) + 1, email = `${sid}-${n}@${LOGIN_DOMAIN}`, uid = await createAuthUser(email, k), b = writeBatch(db);
+    b.update(D('staff', sid), { authUid: uid, loginEmail: email, loginN: n, pinTemp: true });
+    b.set(D('directory', sid), { loginEmail: email }, { merge: true });
+    b.set(D('uids', uid), { sid, role: cur.role, dept: cur.dept, store: cur.store });
+    if (cur.authUid) b.delete(D('uids', cur.authUid));
+    b.update(D('pinReq', sid), { estado: 'aprobada', decidedBy: S.me.id, decidedAt: serverTimestamp() }); b.delete(D('pinReqK', sid));
+    await b.commit();
+    Object.assign(cur, { authUid: uid, loginEmail: email, loginN: n, pinTemp: true }); const d = S.dir.find(x => x.id === sid); if (d) d.loginEmail = email;
+    S.busy = false; render(); toast(`Autorizado · ${first(cur.n)} ya puede crear su PIN nuevo desde su celular`);
+  } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo autorizar: ' + (e.code || e.message)); }
+}
 async function tryPin() {
   const sel = S.dir.find(x => x.id === S.pick);
-  try { S._pin = S.pinbuf; await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); S.pinbuf = ''; S.pick = null; S.err = null; }
+  try { S._pin = S.pinbuf; S._reset = false; await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); preqCancelSiHay(sel.id); S.pinbuf = ''; S.pick = null; S.err = null; S.preq = null; }
   catch (e) { S.err = e.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : 'PIN incorrecto'; S.pinbuf = ''; render(); const d = $('#dots'); d && d.classList.add('shake'); }
 }
 async function doMark(type, ok) {
@@ -2020,10 +2124,16 @@ document.addEventListener('click', async e => {
   if (d.about !== undefined) { S.sheet = { kind: 'about' }; render(); return; }
   if (d.setup !== undefined) return doSetup();
   if (d.zone) { S.zone = d.zone; S.q = ''; render(); return; }
-  if (d.pick) { S.pick = d.pick; S.pinbuf = ''; S.err = null; render(); return; }
-  if (d.notme !== undefined) { S.pick = null; S.pinbuf = ''; S.err = null; render(); return; }
+  if (d.pick) { S.pick = d.pick; S.pinbuf = ''; S.err = null; S.preq = null; render(); preqCheck(d.pick); return; }
+  if (d.notme !== undefined) { S.pick = null; S.pinbuf = ''; S.err = null; S.preq = null; render(); return; }
+  if (d.forgot !== undefined) { S.preq = { sid: S.pick, view: 'pedir' }; S.err = null; render(); return; }
+  if (d.preqback !== undefined) { S.preq = null; S.err = null; S.pinbuf = ''; render(); return; }
+  if (d.preqsend !== undefined) return preqSend();
+  if (d.preqcheck !== undefined) return preqCheck(S.pick);
+  if (d.preqok) return preqDecidir(d.preqok, true);
+  if (d.preqno) return preqDecidir(d.preqno, false);
   if (d.k !== undefined) {
-    if (d.k === '✕') { S.pick = null; S.pinbuf = ''; S.err = null; render(); return; }
+    if (d.k === '✕') { S.pick = null; S.pinbuf = ''; S.err = null; S.preq = null; render(); return; }
     if (d.k === '←') { S.pinbuf = S.pinbuf.slice(0, -1); render(); return; }
     if (S.pinbuf.length < 4) S.pinbuf += d.k; S.err = null; render();
     if (S.pinbuf.length === 4) tryPin();

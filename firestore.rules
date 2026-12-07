@@ -49,6 +49,35 @@ service cloud.firestore {
       allow update: if canGrant(sid) && onlyKeys(['store']);
     }
 
+    // Olvidé mi PIN: la persona (sin sesión) pide uno nuevo desde su celular.
+    // pinReq/{sid} no lleva secretos (lo lee la pantalla de ingreso para mostrar cómo va la solicitud);
+    // la llave del celular va aparte en pinReqK/{sid} y solo la leen Gerencia y Sistemas al autorizar.
+    function dirActive(sid) {
+      return exists(/databases/$(db)/documents/directory/$(sid))
+        && get(/databases/$(db)/documents/directory/$(sid)).data.get('active', true) != false;
+    }
+    match /pinReq/{sid} {
+      allow read: if true;
+      allow create, update: if dirActive(sid)
+        && request.resource.data.keys().hasOnly(['estado', 'at', 'dev'])
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.at == request.time
+        && request.resource.data.dev is string && request.resource.data.dev.size() <= 40
+        && getAfter(/databases/$(db)/documents/pinReqK/$(sid)).data.k is string;
+      // Gerencia o Sistemas la autorizan o la rechazan
+      allow update, delete: if canUsers();
+      // Si la persona se acordó de su PIN y entró, la cancela
+      allow update: if hasMe() && me().sid == sid && onlyKeys(['estado']) && request.resource.data.estado == 'cancelada';
+    }
+    match /pinReqK/{sid} {
+      allow read: if canUsers();
+      allow create, update: if dirActive(sid)
+        && request.resource.data.keys().hasOnly(['k'])
+        && request.resource.data.k is string && request.resource.data.k.matches('^[0-9a-f]{64}$')
+        && getAfter(/databases/$(db)/documents/pinReq/$(sid)).data.estado == 'pendiente';
+      allow delete: if canUsers() || (hasMe() && me().sid == sid);
+    }
+
     match /staff/{sid} {
       allow read: if hasMe();
       allow write: if canUsers() || firstRun();

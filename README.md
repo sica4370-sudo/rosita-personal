@@ -37,6 +37,14 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Tiendas** (Gestión → Tiendas): en cada tienda, toca *Usar mi ubicación actual* estando ahí, para que el marcaje verifique que la persona está en su tienda.
 - **Descansos** (Gestión → Descansos): cuando alguien necesita faltar, en vez de descontarle se **mueve su descanso** a otra fecha. Lo aprueba Gerencia o el jefe de su departamento.
 
+## Olvidé mi PIN
+
+En la pantalla del PIN está **¿Olvidaste tu PIN?** → **Solicitar nuevo PIN**. Gerencia recibe un aviso al celular y la solicitud aparece arriba en **Gestión → Personas** (con un contador en la pestaña), con **Autorizar** o **No**. Sistemas también puede autorizarla.
+
+Al autorizar, el PIN anterior deja de servir. Cuando la persona vuelve a tocar su foto **en el mismo celular desde donde lo pidió**, entra sola y la app le pide crear su PIN nuevo. Si lo pidió alguien más a su nombre, no le sirve: la llave secreta queda solo en el celular que hizo la solicitud. Si la persona se acuerda de su PIN y entra normal, la solicitud se cancela sola.
+
+Datos: `pinReq/{persona}` (estado de la solicitud, sin secretos) y `pinReqK/{persona}` (la llave del celular; solo la leen Gerencia y Sistemas y se borra al decidir).
+
 ## Planilla y control de personal
 
 **Gestión → Planilla 💰** junta en un solo lugar lo que se paga y lo que cada persona marcó:
