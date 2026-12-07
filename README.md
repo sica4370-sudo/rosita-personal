@@ -37,6 +37,11 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Tiendas** (Gestión → Tiendas): en cada tienda, toca *Usar mi ubicación actual* estando ahí, para que el marcaje verifique que la persona está en su tienda.
 - **Descansos** (Gestión → Descansos): cuando alguien necesita faltar, en vez de descontarle se **mueve su descanso** a otra fecha. Lo aprueba Gerencia o el jefe de su departamento.
 
+## Semana de práctica y "solo entrada y salida"
+
+- **Práctica**: antes de `INICIO_OFICIAL` (`src/data.js`, hoy `2026-12-14`) los marcajes son de prueba: se guardan, pero no cuentan en rachas, insignias, asistencia de planilla ni en el reporte de rachas de Rosita Noticias. En Inicio aparece un aviso 🧪.
+- **Solo entrada y salida** (Gestión → Horarios → *Elegir quién marca solo entrada y salida*): a quien se marque se le pone el horario temporal `h-libre` (flexible, sin hora fija ni tardanzas) y se guarda el que tenía en `horarioAntes`. Oficina y On line van desmarcadas. Al desmarcar a alguien regresa a su horario anterior; si la jefa de Ventas le asigna horario en Equipos, sale sola de este modo.
+
 ## Olvidé mi PIN
 
 En la pantalla del PIN está **¿Olvidaste tu PIN?** → **Solicitar nuevo PIN**. Gerencia recibe un aviso al celular y la solicitud aparece arriba en **Gestión → Personas** (con un contador en la pestaña), con **Autorizar** o **No**. Sistemas también puede autorizarla.

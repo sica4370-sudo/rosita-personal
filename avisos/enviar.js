@@ -132,6 +132,8 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     return hecho;
   }
 
+  // Arranque oficial del marcaje (antes es semana de práctica): se lee de src/data.js
+  const INICIO_OFICIAL = (require("fs").readFileSync(require("path").join(__dirname, "..", "src", "data.js"), "utf8").match(/INICIO_OFICIAL = '([\d-]+)'/) || [])[1] || "";
   async function rachas() {
     const RS = require("./rachas-srv");
     const R = await RS.crear(), out = {};
@@ -169,7 +171,7 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     // b) Reporte de rachas de ayer en Rosita Noticias (una vez al día, desde las 7:20 a. m.)
     if (G.min >= 7 * 60 + 20 && meta.rachasRep !== G.day) {
       const { per } = await completo(), yday = RS.addD(G.day, -1), r = R.reporte({ staff, per, stores, yday });
-      if (r.tocaba > 0) {
+      if (r.tocaba > 0 && yday >= INICIO_OFICIAL) {
         const BN = { 3: "En racha 🔥", 7: "Semana de fuego ⚡", 15: "Imparable 🚀", 30: "Leyenda del mes 👑", 60: "Diamante 💎", 90: "Diamante 💎" };
         const pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, llegaron = r.aTiempo + r.comodin;
         const notas = [{ e: "🔥", h: `${pl(r.encendidas, "racha sigue encendida", "rachas siguen encendidas")}`, s: `Ayer ${llegaron} de ${r.tocaba} llegaron a tiempo${r.comodin ? ` (${r.comodin} con comodín 🛡️)` : ""}.` }];

@@ -42,6 +42,12 @@ export const HORARIOS_SEED = [
   { id: 'h-marsab', n: 'Martes y sábado', ini: '08:00', fin: '17:00', lunch: 0, dias: [2, 6], tol: 5 }
 ];
 
+// Arranque oficial del marcaje: antes de esta fecha todo es de práctica (no cuenta en rachas, planilla ni reportes)
+export const INICIO_OFICIAL = '2026-12-14';
+// Horario temporal "Solo entrada y salida": sin hora fija ni tardanzas, mientras se asignan los horarios reales
+export const H_LIBRE = 'h-libre';
+export const H_LIBRE_DOC = { n: 'Solo entrada y salida (temporal)', flex: true, flexIni: false, temporal: true, ini: '08:00', fin: '17:00', lunch: 0, dias: [0, 1, 2, 3, 4, 5, 6], tol: 5 };
+
 export const RCATS = [['atencion', '💖', 'Atención al cliente'], ['equipo', '🤝', 'Trabajo en equipo'], ['venta', '💰', 'Venta destacada'], ['orden', '✨', 'Tienda impecable'], ['inicia', '🚀', 'Iniciativa'], ['puntual', '⏰', 'Puntualidad']];
 export const FTAGS = ['🪟 Vitrina', '🆕 Llegó producto', '✨ Tienda lista', '🛍️ Clienta feliz'];
 export const NEMO = ['☕', '💪', '🎉', '🙏', '🔥', '🌷', '📦', '😂'];

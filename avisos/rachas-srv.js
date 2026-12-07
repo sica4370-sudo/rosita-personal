@@ -28,7 +28,7 @@ async function crear() {
     const arrOf = d => hist[d] || {}, per = {};
     Object.values(staff).filter(p => enRacha(p, H)).forEach(p => {
       const h = H[p.horario], cd = diaCreado(p);
-      per[p.id] = R.streak({ sid: p.id, today, start: cd > histStart ? cd : histStart, arrOf,
+      per[p.id] = R.streak({ sid: p.id, today, start: [cd, histStart, D.INICIO_OFICIAL || ""].sort().pop(), arrOf,
         expected: d => D.worksOn(p, h, d, cambios), iniOf: () => null, flexOnlyIfCame: !!h.flex });
     });
     return per;
