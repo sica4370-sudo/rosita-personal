@@ -2031,11 +2031,11 @@ async function preqDecidir(sid, ok) {
     }
     const kd = await getDoc(D('pinReqK', sid)), k = kd.exists() ? kd.data().k : null;
     if (!k) { S.busy = false; render(); return toast('A esta solicitud le falta su clave. Pídele que la envíe otra vez.'); }
-    const n = (cur.loginN || 1) + 1, email = `${sid}-${n}@${LOGIN_DOMAIN}`, uid = await createAuthUser(email, k), b = writeBatch(db);
+    const { n, email, uid, antes } = await nuevaCuenta(sid, k), b = writeBatch(db);
     b.update(D('staff', sid), { authUid: uid, loginEmail: email, loginN: n, pinTemp: true });
     b.set(D('directory', sid), { loginEmail: email }, { merge: true });
     b.set(D('uids', uid), { sid, role: cur.role, dept: cur.dept, store: cur.store });
-    if (cur.authUid) b.delete(D('uids', cur.authUid));
+    if (antes && antes !== uid) b.delete(D('uids', antes));
     b.update(D('pinReq', sid), { estado: 'aprobada', decidedBy: S.me.id, decidedAt: serverTimestamp() }); b.delete(D('pinReqK', sid));
     await b.commit();
     Object.assign(cur, { authUid: uid, loginEmail: email, loginN: n, pinTemp: true }); const d = S.dir.find(x => x.id === sid); if (d) d.loginEmail = email;
@@ -2083,6 +2083,18 @@ function readUserForm() {
   const medios = [...document.querySelectorAll('#u_md input:checked')].map(x => +x.value).sort();
   return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
 }
+/* Cuenta nueva de acceso para alguien que cambia de PIN: lee su ficha al momento (no la copia que se cargó al abrir la app)
+   y, si ese número de cuenta ya existe (otro intento a medias, u otra persona la autorizó antes), prueba el siguiente. */
+async function nuevaCuenta(sid, pin) {
+  const fr = await getDoc(D('staff', sid)), f = fr.exists() ? fr.data() : (S.staff[sid] || {});
+  let n = (f.loginN || 1) + 1;
+  for (let k = 0; k < 15; k++, n++) {
+    const email = `${sid}-${n}@${LOGIN_DOMAIN}`;
+    try { return { n, email, uid: await createAuthUser(email, pin), antes: f.authUid || null }; }
+    catch (e) { if (e.code !== 'auth/email-already-in-use') throw e; }
+  }
+  throw new Error('no se encontró un número de cuenta libre');
+}
 async function createAuthUser(email, pin) {
   const sec = initializeApp(firebaseConfig, 'creator-' + Date.now()), a2 = getAuth(sec);
   if (EMU) connectAuthEmulator(a2, 'http://127.0.0.1:9099', { disableWarnings: true });
@@ -2128,11 +2140,11 @@ async function resetPin() {
   const sh = S.sheet, cur = S.staff[sh.id], pin = String(Math.floor(1000 + Math.random() * 9000));
   S.busy = true; render();
   try {
-    const n = (cur.loginN || 1) + 1, email = `${sh.id}-${n}@${LOGIN_DOMAIN}`, uid = await createAuthUser(email, pin), b = writeBatch(db);
+    const { n, email, uid, antes } = await nuevaCuenta(sh.id, pin), b = writeBatch(db);
     b.update(D('staff', sh.id), { authUid: uid, loginEmail: email, loginN: n });
     b.set(D('directory', sh.id), { loginEmail: email }, { merge: true });
     b.set(D('uids', uid), { sid: sh.id, role: cur.role, dept: cur.dept, store: cur.store });
-    if (cur.authUid) b.delete(D('uids', cur.authUid));
+    if (antes && antes !== uid) b.delete(D('uids', antes));
     await b.commit();
     Object.assign(cur, { authUid: uid, loginEmail: email, loginN: n }); const d = S.dir.find(x => x.id === sh.id); if (d) d.loginEmail = email;
     S.busy = false; sh.newpin = pin; render();
