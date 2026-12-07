@@ -206,10 +206,10 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     return out;
   }
 
-  // 0) Olvidé mi PIN: avisa a Gerencia de cada solicitud nueva (se envía abajo, con los avisos personales)
+  // 0) Olvidé mi PIN: avisa a Gerencia y Sistemas de cada solicitud nueva (se envía abajo, con los avisos personales)
   try {
     const preq = await db.collection("pinReq").where("estado", "==", "pendiente").get();
-    const ger = activos.filter(p => p.role === "admin").map(p => p.id);
+    const ger = activos.filter(p => ["admin", "sistemas"].includes(p.role)).map(p => p.id);
     for (const d of preq.docs) {
       if (d.data().avisado) continue;
       const b = db.batch();

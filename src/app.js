@@ -1204,7 +1204,7 @@ function onbSheet(sh) {
   const dots = `<div class="onbdots">${pasos.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
   const err = sh.err ? `<div class="err">${esc(sh.err)}</div>` : '';
   let body = '';
-  if (paso === 'pin') body = S.me.perfilOk || S._reset ? `<div class="onbic">🔑</div><h4>Crea tu PIN nuevo, ${esc(first(S.me.n))}</h4><div class="sub">Gerencia autorizó tu cambio de PIN. Escoge 4 números que recuerdes y no se los compartas a nadie.</div>
+  if (paso === 'pin') body = S.me.perfilOk || S._reset ? `<div class="onbic">🔑</div><h4>Crea tu PIN nuevo, ${esc(first(S.me.n))}</h4><div class="sub">Se autorizó tu cambio de PIN. Escoge 4 números que recuerdes y no se los compartas a nadie.</div>
     <label class="lbl">Tu PIN nuevo (4 números)</label><input id="o_p1" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p1 || '' : '')}">
     <label class="lbl">Repítelo</label><input id="o_p2" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" value="${esc(sh.needOld ? sh.p2 || '' : '')}">${sh.needOld ? `<label class="lbl">El PIN con el que entraste</label><input id="o_p0" class="fin pinin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password">` : ''}${err}
     <button class="wide" data-onbpin ${S.busy ? 'disabled' : ''}>Guardar mi PIN</button>` : `<div class="onbic">🔐</div><h4>¡Te damos la bienvenida a Rosita Talento, ${esc(first(S.me.n))}!</h4><div class="sub">Primero crea tu PIN. Es solo tuyo: no se lo compartas a nadie.</div>
@@ -1923,7 +1923,7 @@ function pinReqView(sel) {
     ${err}<button class="wide" data-preqsend ${S.busy ? 'disabled' : ''}>${S.busy ? 'Enviando…' : 'Solicitar nuevo PIN'}</button>${volver}</div>`;
   if (r.view === 'cargando') return top + `<div class="spin" style="margin:20px auto"></div></div>`;
   if (r.view === 'pendiente') return top + `<div style="font-size:38px">⏳</div><h4 style="margin:6px 0">Tu solicitud está enviada</h4>
-    <div class="note" style="text-align:left;margin:8px 0 12px">Gerencia la tiene que autorizar. Cuando lo haga, toca tu foto otra vez en este celular y vas a poder crear tu PIN nuevo.</div>
+    <div class="note" style="text-align:left;margin:8px 0 12px">Gerencia o Sistemas la tienen que autorizar. Cuando lo hagan, toca tu foto otra vez en este celular y vas a poder crear tu PIN nuevo.</div>
     ${err}<button class="wide ghost" data-preqcheck>Revisar otra vez</button>${volver}</div>`;
   if (r.view === 'rechazada') return top + `<div style="font-size:38px">✕</div><h4 style="margin:6px 0">No se autorizó tu PIN nuevo</h4>
     <div class="note" style="text-align:left;margin:8px 0 12px">Habla con Gerencia. Si hace falta, puedes volver a pedirlo.</div>
