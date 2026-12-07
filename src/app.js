@@ -1575,7 +1575,7 @@ function viewLive() {
       else if (lunch[p.id] && !lunch[p.id].r) chip = `<span class="st y">almuerzo ${lunch[p.id].o}</span>`;
       else if (permFuera(pm, day)) chip = `<span class="st y">📝 permiso desde ${permFuera(pm, day).hm}</span>`;
       else if (a) chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${a.t}${!fixedIn(hor) ? '' : a.late > 0 ? ` · +${a.late} min` : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`;
-      else if (hor && hor.flex) chip = '<span class="st p">flexible · no ha marcado</span>';
+      else if (hor && hor.flex) chip = `<span class="st p">${hor.temporal ? 'aún no marca' : 'flexible · no ha marcado'}</span>`;
       else chip = miss.includes(p) ? '<span class="st" style="background:var(--warn-bg);color:var(--warn)">sin marcar</span>' : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
       if (xo) chip = `<span class="st b">🌙 extra desde ${xo.hm}</span>`;
       const avz = pm.filter(m => m.day === day && m.avance && m.avance.trim()).pop();
@@ -2057,7 +2057,7 @@ async function doMark(type, ok) {
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
   if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
   if (type === 'extra' && needsExtraAut(u) && !xAut()) { toast(xDeHoy('pendiente') ? 'Tu solicitud de horas extra aún no está autorizada' : 'Primero solicita tus horas extra y espera la autorización'); if (!xDeHoy('pendiente')) { S.sheet = { kind: 'xpedir' }; render(); } return; }
-  if (type === 'salida' && hor && hor.flex && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
+  if (type === 'salida' && hor && hor.flex && !hor.temporal && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
   if (type === 'entrada' && !ok && needsExtraAut(u) && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
   S.busy = true; render();
   const g = await geo();
