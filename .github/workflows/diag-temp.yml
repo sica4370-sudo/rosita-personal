@@ -11,7 +11,7 @@ jobs:
         env: { SA: "${{ secrets.ROSITA_SERVICE_ACCOUNT }}" }
         run: |
           npm ci --omit=dev --no-audit --no-fund >/dev/null
-          cat > /tmp/r.js <<'JS'
+          cat > ./r.js <<'JS'
           const admin=require("firebase-admin");admin.initializeApp({credential:admin.credential.cert(JSON.parse(process.env.SA))});
           const db=admin.firestore(), TZ="America/Guatemala";
           const day=new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
@@ -32,4 +32,4 @@ jobs:
             for(const [k,ps] of Object.entries(g)) console.log("G|"+k+"|"+ps.length+"|pin:"+ps.filter(p=>!p.pinTemp).length+"|perfil:"+ps.filter(p=>p.perfilOk).length+"|hoy:"+ps.filter(p=>arr[p.id]).length+"|nunca:"+ps.filter(p=>!visto[p.id]).map(p=>p.n.split(" ")[0]).join(","));
             process.exit(0)})().catch(e=>{console.error(e);process.exit(1)});
           JS
-          node /tmp/r.js
+          node ./r.js
