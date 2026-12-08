@@ -44,6 +44,7 @@ async function crear() {
   // Hora de entrada base (horario + medio día de la tarde), sin leer permisos: sirve para el filtro rápido
   function entradaBase(p, h, day) {
     const wd = new Date(day + "T12:00:00Z").getUTCDay();
+    if (h && h.porDia) { const t = h.porDia(wd); if (t) h = { ...h, ini: t.ini, fin: t.fin }; }
     if ((p.medios || []).includes(wd) && (p.medioT || "am") === "pm") return p.medioH || fmtMin(Math.round((toMin(h.ini) + toMin(h.fin)) / 2 / 30) * 30);
     return h.ini;
   }
@@ -95,7 +96,7 @@ async function crear() {
     return d < today ? { res: "no", dia: d } : null; // null: todavía no llega, se revisa en la próxima vuelta
   }
 
-  return { calcular, peligro, reporte, revisarCompromiso, enRacha, entradaBase };
+  return { calcular, peligro, reporte, revisarCompromiso, enRacha, entradaBase, horAsig: D.horAsig };
 }
 
 module.exports = { crear, addD, toMin, MILESTONES };

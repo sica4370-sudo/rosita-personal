@@ -42,6 +42,16 @@ La primera vez que se abre la app pide crear la cuenta de **Gerencia** (nombre, 
 - **Práctica**: antes de `INICIO_OFICIAL` (`src/data.js`, hoy `2026-12-14`) los marcajes son de prueba: se guardan, pero no cuentan en rachas, insignias, asistencia de planilla ni en el reporte de rachas de Rosita Noticias. En Inicio aparece un aviso 🧪.
 - **Solo entrada y salida** (Gestión → Horarios → *Elegir quién marca solo entrada y salida*): a quien se marque se le pone el horario temporal `h-libre` (flexible, sin hora fija ni tardanzas) y se guarda el que tenía en `horarioAntes`. Oficina y On line van desmarcadas. Al desmarcar a alguien regresa a su horario anterior; si la jefa de Ventas le asigna horario en Equipos, sale sola de este modo.
 
+## Asignar horarios (jefa de Ventas) y aprobación de Gerencia
+
+**Gestión → Asignar horarios** reemplaza las plantillas por tienda:
+
+- **Horario de la tienda** (`stores/{id}.hor`): jornada completa, días de mercado con otra hora (por ejemplo martes y sábado 7:30–17:45), turnos opcionales **Mañana / Tarde / Mixto** (centros comerciales) y tolerancia.
+- **Días de cada persona** (`staff.asig`): una tabla persona × día (Lun…Dom) donde se toca cada casilla: **C** completo, **M** mañana, **T** tarde, **X** mixto, **·** descansa. Esa semana se repite mes a mes hasta que se cambie. Quien la tiene queda con `horario: 'h-tienda'` y la app arma su horario del día con `horAsig()` (`src/data.js`).
+- **Aprobación**: lo que envía la jefa queda en `hcambios` como *pendiente* y a Gerencia le llega un aviso. Gerencia ve el antes y el después y aprueba o no; mientras tanto la persona sigue con lo anterior. Lo que guarda Gerencia se aplica directo y queda en el registro.
+- **Desde cuándo**: hoy, el 1 del mes siguiente u otra fecha. Si es futura se guarda en `asigN`/`asigNDesde` y se activa sola ese día (la activa `avisos/enviar.js` o la app de Gerencia al abrirse).
+- En **Equipos** la jefa solo mueve personas de tienda; los días y turnos van por aquí. El pago semanal sigue detectando a quien trabaja solo martes y/o sábado, ahora por sus días asignados.
+
 ## Olvidé mi PIN
 
 En la pantalla del PIN está **¿Olvidaste tu PIN?** → **Solicitar nuevo PIN**. Gerencia recibe un aviso al celular y la solicitud aparece arriba en **Gestión → Personas** (con un contador en la pestaña), con **Autorizar** o **No**. Sistemas también puede autorizarla.

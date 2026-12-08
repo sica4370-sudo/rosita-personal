@@ -32,6 +32,20 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
   const now = Date.now(), G = gtNow();
   const [staffS, privS, metaS] = await Promise.all([db.collection("staff").get(), db.collection("privado").get(), db.doc("meta/push").get()]);
   const staff = Object.fromEntries(staffS.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+  // Horarios asignados por la jefa de Ventas con fecha futura: se activan solos al llegar su fecha
+  try {
+    const listos = Object.values(staff).filter(p => Array.isArray(p.asigN) && p.asigNDesde && p.asigNDesde <= G.day);
+    if (listos.length) {
+      const b = db.batch();
+      listos.forEach(p => {
+        const u = { asig: p.asigN, asigDesde: p.asigNDesde, horario: "h-tienda", descanso: -1, asigN: FieldValue.delete(), asigNDesde: FieldValue.delete() };
+        if (p.horario !== "h-tienda" && p.horario !== "h-libre") u.horarioAntes = p.horario || null;
+        b.update(db.doc("staff/" + p.id), u);
+        Object.assign(p, { asig: p.asigN, asigDesde: p.asigNDesde, horario: "h-tienda", descanso: -1 }); delete p.asigN; delete p.asigNDesde;
+      });
+      await b.commit(); console.log(`Horarios activados: ${listos.length}`);
+    }
+  } catch (e) { console.error("asignaciones", e.message); }
   const activos = Object.values(staff).filter(p => p.active !== false);
   const tokens = {}; privS.docs.forEach(d => { const tk = Object.keys((d.data() || {}).tk || {}); if (tk.length && staff[d.id] && staff[d.id].active !== false) tokens[d.id] = tk; });
   const nombre = sid => sid === "rosita" ? "Rosita" : ((staff[sid] || {}).n || "Alguien").split(" ").slice(0, 2).join(" ");
@@ -139,6 +153,12 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     const R = await RS.crear(), out = {};
     const [horS, storeS] = await Promise.all([db.collection("horarios").get(), db.collection("stores").get()]);
     const H = Object.fromEntries(horS.docs.map(d => [d.id, d.data()])), stores = Object.fromEntries(storeS.docs.map(d => [d.id, d.data()]));
+    // Quien tiene días asignados (horario de su tienda): se arma su horario como una plantilla más, con las horas de cada día
+    for (const p of Object.values(staff)) {
+      if (p.horario !== "h-tienda") continue;
+      const h = R.horAsig(p, { ...(stores[p.store] || {}), n: (stores[p.store] || {}).n });
+      if (h) { H["@" + p.id] = h; p.horario = "@" + p.id; }
+    }
     const hist = {}, getDia = async d => { if (!(d in hist)) { const x = await db.doc("days/" + d).get(); hist[d] = x.exists ? (x.data().arr || {}) : {}; } return hist[d]; };
     await getDia(G.day);
     let full = null;
@@ -228,8 +248,8 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     const a = d.data(), viejo = now - ms(a.at) > 6 * 3600e3;
     if (!viejo && a.to && tokens[a.to]) {
       const quien = nombre(a.from);
-      const title = { comment: `💬 ${quien} comentó tu publicación`, reply: `💬 ${quien} también comentó`, mention: `@ ${quien} te mencionó`, reco: `👏 ${quien} te dio un reconocimiento`, salida: `⏰ ${quien} registró tu salida`, xpide: `🌙 ${quien} pide horas extra`, pinpide: `🔑 ${quien} olvidó su PIN`, xaut: a.c ? `✅ ${quien} autorizó tus horas extra` : `🌙 ${quien} respondió tu solicitud de horas extra` }[a.type] || `🔔 ${quien}`;
-      await enviar([a.to], { title, body: a.tx || "", link: ["salida", "xpide", "xaut", "pinpide"].includes(a.type) ? APP : `${APP}?p=${a.post || ""}${["comment", "reply"].includes(a.type) || a.c ? "&c=1" : ""}`, tag: a.post ? "p-" + a.post : a.type === "salida" ? "salida" : "" });
+      const title = { comment: `💬 ${quien} comentó tu publicación`, reply: `💬 ${quien} también comentó`, mention: `@ ${quien} te mencionó`, reco: `👏 ${quien} te dio un reconocimiento`, salida: `⏰ ${quien} registró tu salida`, xpide: `🌙 ${quien} pide horas extra`, pinpide: `🔑 ${quien} olvidó su PIN`, hpide: `🕐 ${quien} envió cambios de horario`, haut: a.c ? `✅ ${quien} aprobó tus cambios de horario` : `🕐 ${quien} no aprobó tus cambios de horario`, xaut: a.c ? `✅ ${quien} autorizó tus horas extra` : `🌙 ${quien} respondió tu solicitud de horas extra` }[a.type] || `🔔 ${quien}`;
+      await enviar([a.to], { title, body: a.tx || "", link: ["salida", "xpide", "xaut", "pinpide", "hpide", "haut"].includes(a.type) ? APP : `${APP}?p=${a.post || ""}${["comment", "reply"].includes(a.type) || a.c ? "&c=1" : ""}`, tag: a.post ? "p-" + a.post : a.type === "salida" ? "salida" : "" });
     }
     lote.update(d.ref, { sent: true }); nLote++;
   }
