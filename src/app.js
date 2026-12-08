@@ -188,7 +188,7 @@ function startListeners() {
   S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(40)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
   S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); }, e => console.error('avisos', e)));
   S.unsub.push(onSnapshot(C('notes'), s => { S.notes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }));
-  S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; rerender(); }));
+  S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; if (!s.metadata.fromCache) healDay(); rerender(); }));
   S.unsub.push(onSnapshot(C('directory'), s => {
     S.dir = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.active !== false);
     const me = S.dir.find(x => x.id === S.me.id); if (me && me.photo) S.me.photo = me.photo; rerender();
@@ -197,7 +197,7 @@ function startListeners() {
   const yday = addDays(day, -1);
   S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), s => {
     const all = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at));
-    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); rerender();
+    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); if (!s.metadata.fromCache) { S.myMarksOk = true; healDay(); } rerender();
   }));
   if (canSeeLive()) S.unsub.push(onSnapshot(query(C('marks'), where('day', 'in', [yday, day])), s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
   const from = addDays(day, -(VENTANA + 5));
@@ -2052,7 +2052,34 @@ async function tryPin() {
   try { S._pin = S.pinbuf; S._reset = false; await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); preqCancelSiHay(sel.id); S.pinbuf = ''; S.pick = null; S.err = null; S.preq = null; }
   catch (e) { S.err = e.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : 'PIN incorrecto'; S.pinbuf = ''; render(); const d = $('#dots'); d && d.classList.add('shake'); }
 }
+/* ---- Marcaje a prueba de hora pico y de mala señal ---- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// true si el servidor confirmó; false si sigue en cola (sin señal): la escritura ya quedó guardada en el celular y se envía sola
+function commitOrQueue(p, ms = 10000) {
+  p.catch(e => console.error('marca', e)); // si falla después de los 10 s, que no quede un error suelto
+  return Promise.race([p.then(() => true), sleep(ms).then(() => false)]);
+}
+// Escribe en el resumen del día con reintentos (cuando todo el personal marca a la vez ese documento recibe muchas escrituras)
+async function syncDay(day, upd, tries = 5) {
+  for (let i = 0; ; i++) {
+    try { await setDoc(D('days', day), upd, { merge: true }); return true; }
+    catch (e) { if (i >= tries) { console.error('days', e); return false; } await sleep(700 * 2 ** i + Math.random() * 900); }
+  }
+}
+// Si la marca de hoy quedó guardada pero el resumen del día no (p. ej. falló la red justo después), lo completa
+let healed = '';
+function healDay() {
+  if (!S.me || !S.today || !S.myMarksOk) return;
+  const day = nowParts().day, arr = S.today.arr || {}, out = S.today.out || {}, upd = {};
+  const mine = S.myMarks.filter(x => x.sid === S.me.id && x.day === day), ent = mine.find(x => x.type === 'entrada'), sal = mine.filter(x => x.type === 'salida' && !x.por).pop();
+  if (ent && !arr[S.me.id]) upd.arr = { [S.me.id]: { t: ent.hm, st: ent.store || S.me.store, late: ent.late || 0, far: !!(ent.gps && ent.gps.inside === false) } };
+  if (sal && !out[S.me.id]) upd.out = { [S.me.id]: sal.hm };
+  const k = day + JSON.stringify(upd);
+  if (!Object.keys(upd).length || healed === k) return;
+  healed = k; syncDay(day, upd);
+}
 async function doMark(type, ok) {
+  if (S.busy) return; // evita doble marcaje si tocan dos veces el botón
   const u = S.me, np = nowParts(), hor = horDe(u, np.day), st = S.stores[u.store] || {};
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
   if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
@@ -2071,14 +2098,19 @@ async function doMark(type, ok) {
     const xo = type === 'extrafin' ? openExtra([...(S.myMarksY || []), ...S.myMarks]) : null, xmin = xo ? (xo.day === np.day ? 0 : 1440) + np.min - xo.min : 0;
     b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
-    if (type === 'entrada') upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
+    // La hora de llegada del día es la PRIMERA entrada: una segunda entrada no la reemplaza (no vuelve tarde a nadie)
+    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
     if (type === 'salida') upd.out = { [u.id]: np.hm };
     if (type === 'almuerzo') upd.lunch = { [u.id]: { o: np.hm } };
     if (type === 'regreso') upd.lunch = { [u.id]: { o: (S.myMarks.filter(x => x.type === 'almuerzo').pop() || {}).hm || '', r: np.hm } };
-    if (Object.keys(upd).length) b.set(D('days', np.day), upd, { merge: true });
-    await b.commit();
+    // 1) La marca va sola: es un documento nuevo por persona, así que no choca con las de los demás aunque marquen al mismo tiempo.
+    //    Sin señal no se queda colgada: queda guardada en el celular y se envía sola al volver el internet.
+    const enviada = await commitOrQueue(b.commit());
+    // 2) El resumen del día (days/{fecha}) lo tocan todas a la vez: va aparte y con reintentos. Si aun así falla, se repara al abrir la app.
+    if (Object.keys(upd).length) syncDay(np.day, upd);
     S.busy = false; if (type === 'entrada' || type === 'salida') S.tab = 'inicio'; render();
     if (type === 'entrada') setTimeout(() => { RK = null; const m = myRacha(); if (m && m.cur > 0 && !lateReal) toast(`🔥 ¡${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha!`); checkBadges(); }, 2600);
+    if (!enviada) { toast(`Marcaje guardado en tu celular (${np.hm}) · se enviará solo cuando tengas internet 📶`); return; }
     toast({ extra: `Horas extra desde las ${np.hm} 🌙`, extrafin: `Horas extra terminadas · ${hmin(xmin)}`, entrada: `Entrada registrada ${np.hm}${!g.ok ? ' · sin ubicación' : ''}`, almuerzo: 'Buen provecho 🍽️', regreso: 'Regreso registrado', permsal: `Salida con permiso ${np.hm} · ¡te esperamos!`, permreg: `Regreso registrado ${np.hm}`, salida: `Salida registrada ${np.hm} · ¡gracias!` }[type]);
   } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo registrar. Revisa tu internet.'); }
 }
