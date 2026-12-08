@@ -944,9 +944,41 @@ const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
 const nomC = p => p.nc || p.n;
 const salOf = sid => ((S.sal || {})[sid] || {}).m ?? null;
-// Comisión del mes: se escribe a mano (más adelante vendrá de Hiboutik)
-const comOf = r => r.com || 0;
-const plTot = r => (r.q1 || 0) + (r.q2 || 0) + (r.hx || 0) + comOf(r);
+// Cada quincena tiene su salario, horas extra y comisión (se escriben a mano; la comisión más adelante vendrá de Hiboutik).
+// Antes había una sola comisión (com) y unas horas extra (hx) por mes: si existen, cuentan en la 2ª quincena.
+const QF = { q1: ['q1', 'hx1', 'com1'], q2: ['q2', 'hx2', 'com2'] };
+const LEGADO = { hx2: 'hx', com2: 'com' };
+const gv = (r, k) => LEGADO[k] ? (r[k] ?? r[LEGADO[k]] ?? null) : (r[k] ?? null);
+const totQ = (r, q) => QF[q].reduce((t, k) => t + (gv(r, k) || 0), 0);
+const comOf = r => (gv(r, 'com1') || 0) + (gv(r, 'com2') || 0);
+const hxOf = r => (gv(r, 'hx1') || 0) + (gv(r, 'hx2') || 0);
+
+/* Pago semanal: personal cuyo horario es solo martes y/o sábado. Se les paga por día trabajado, semana por semana.
+   planilla/{AAAA-MM} → s.{persona}.{w1..w6} = { d: días pagados, t: pago por día, com, pag: true, pagDia, por, en }
+   El pago por día de cada persona está en salarios/base → s.{persona}.d (lo asigna Gerencia). */
+const horSem = p => S.horarios[p.horario === H_LIBRE && p.horarioAntes ? p.horarioAntes : p.horario];
+const esSemanal = p => { const h = horSem(p); return !!(p && !isSup(p) && h && !h.flex && (h.dias || []).length && h.dias.every(d => d === 2 || d === 6)); };
+const diaOf = sid => ((S.sal || {})[sid] || {}).d ?? null;
+// Semanas del mes (lunes a domingo); solo cuentan los martes y sábados que caen dentro del mes
+function semanasMes(mes) {
+  const out = [], z = finMes(mes);
+  for (let d = mes + '-01'; d <= z; d = addDays(d, 1)) {
+    const wd = new Date(d + 'T12:00:00').getDay();
+    if (!out.length || wd === 1) out.push({ k: 'w' + (out.length + 1), n: out.length + 1, ini: d, fin: d, dias: [] });
+    const w = out[out.length - 1]; w.fin = d; if (wd === 2 || wd === 6) w.dias.push(d);
+  }
+  return out.filter(w => w.dias.length).map((w, i) => ({ ...w, k: 'w' + (i + 1), n: i + 1 }));
+}
+const semFila = (mes, sid) => ((((S.plData || {})[mes] || {}).s || {})[sid]) || {};
+// Días que marcó entrada esa semana (según la app); null si la semana aún no pasa
+const semAsist = (mes, sid, w) => { const a = ((((S.plAtt || {})[mes] || {}).per || {})[sid] || {}).dd || {}; return w.dias.filter(d => a[d] === 'ok' || a[d] === 'tarde').length; };
+const semVal = (mes, sid, w) => {
+  const r = semFila(mes, sid)[w.k] || {}, t = r.t ?? diaOf(sid), d = r.d ?? (r.pag ? 0 : semAsist(mes, sid, w));
+  return { r, d, t, com: r.com || 0, tot: d * (t || 0) + (r.com || 0), auto: r.d == null };
+};
+const semTot = (mes, sid) => semanasMes(mes).reduce((t, w) => t + semVal(mes, sid, w).tot, 0);
+const semPagado = (mes, sid) => semanasMes(mes).reduce((t, w) => t + (semVal(mes, sid, w).r.pag ? semVal(mes, sid, w).tot : 0), 0);
+const plTot = (r, p, mes) => totQ(r, 'q1') + totQ(r, 'q2') + (p && esSemanal(p) ? semTot(mes, p.id) : 0);
 
 function plAbrir(mes) {
   S.plMes = mes;
@@ -983,6 +1015,8 @@ async function plAsistencia(mes, force) {
         const x = days[d] || {}, arr = (x.arr || {})[p.id], q = quin(d);
         if (arr) { R(p.id, q).dias++; if (arr.late > 0) R(p.id, q).tarde++; if (!(x.out || {})[p.id]) R(p.id, q).sinSal++; }
         else if (hor && !hor.flex && (!cd || d >= cd) && worksOn(p, hor, d, cambios)) R(p.id, q).sinEnt++;
+        // Pago semanal: cómo le fue cada día (para sugerir cuántos días pagar)
+        if (esSemanal(p)) { R(p.id, q); const dd = per[p.id].dd = per[p.id].dd || {}; dd[d] = arr ? (arr.late > 0 ? 'tarde' : 'ok') : (cambios.some(c => c.sid === p.id && c.estado === 'aprobado' && c.tipo === 'permiso' && c.rest === d && !c.medio) ? 'perm' : 'falta'); }
       }
     }
     ms.docs.forEach(d => { const m = d.data(); if (!S.staff[m.sid] || practica(m.day)) return; if (m.type === 'extrafin') R(m.sid, quin(m.day)).xmin += m.extraMin || 0; if (m.type === 'salida' && m.por) R(m.sid, quin(m.day)).porJefe++; });
@@ -996,34 +1030,102 @@ const attTx = (x, flex) => !x ? '' : [x.dias ? `${x.dias} ${x.dias === 1 ? 'día
 function viewPlanilla() {
   const mes = S.plMes || nowParts().day.slice(0, 7), edita = canPlanilla();
   plAbrir(mes);
-  const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente();
-  let h = `<div class="plhead"><div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${finMes(mes).slice(8)}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
+  const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente(), fq = finMes(mes).slice(8);
+  let h = `<div class="plhead"><div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${fq}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
   if (S.plErr) return h + `</div><div class="note">${esc(S.plErr)}</div>`;
   if (!data) return h + `</div>` + loadView();
-  const filas = gente.map(p => ({ p, r: plFila(mes, p.id) }));
-  const sum = k => filas.reduce((t, x) => t + (x.r[k] || 0), 0), sumC = filas.reduce((t, x) => t + comOf(x.r), 0), totM = filas.reduce((t, x) => t + plTot(x.r), 0), faltan = filas.filter(x => x.r.q1 == null || x.r.q2 == null).length;
-  h += `<div class="kpis2 plk"><div><b>${QZ(sum('q1'))}</b><span>1ª quincena</span></div><div><b>${QZ(sum('q2'))}</b><span>2ª quincena</span></div><div><b>${QZ(sum('hx'))}</b><span>horas extra</span></div><div><b>${QZ(sumC)}</b><span>comisiones</span></div><div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
-  h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
+  const filas = gente.map(p => ({ p, r: plFila(mes, p.id), sem: esSemanal(p) })), quin = filas.filter(x => !x.sem), sems = filas.filter(x => x.sem);
+  const sumK = k => quin.reduce((t, x) => t + (gv(x.r, k) || 0), 0), sumQ = q => quin.reduce((t, x) => t + totQ(x.r, q), 0);
+  const semT = sems.reduce((t, x) => t + semTot(mes, x.p.id), 0), semP = sems.reduce((t, x) => t + semPagado(mes, x.p.id), 0);
+  const comT = sumK('com1') + sumK('com2') + sems.reduce((t, x) => t + semanasMes(mes).reduce((u, w) => u + semVal(mes, x.p.id, w).com, 0), 0);
+  const totM = sumQ('q1') + sumQ('q2') + semT, faltan = quin.filter(x => x.r.q1 == null || x.r.q2 == null).length;
+  h += `<div class="kpis2 plk"><div><b>${QZ(sumQ('q1'))}</b><span>total 1ª quincena</span></div><div><b>${QZ(sumQ('q2'))}</b><span>total 2ª quincena</span></div>${sems.length ? `<div><b>${QZ(semT)}</b><span>pago semanal</span></div>` : `<div><b>${QZ(sumK('hx1') + sumK('hx2'))}</b><span>horas extra</span></div>`}<div><b>${QZ(comT)}</b><span>comisiones</span></div><div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
+  h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}${sems.length ? `<button class="st y" data-plsemir style="border:0;cursor:pointer">📅 Pago semanal</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
   const salC = p => isAdmin() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
-  const celda = (p, r, k, ph) => (k === 'hx' || k === 'nx') && !needsExtraAut(p) && !r[k] ? '<span class="nil">no aplica</span>' : edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1))}" placeholder="${ph}">` : `<span class="${r[k] == null ? 'nil' : ''}">${k === 'nx' ? esc(r.nx || '') : r[k] == null ? '—' : QZ(r[k])}</span>`;
+  const celda = (p, r, k, ph) => { const val = k === 'nx' ? r.nx : gv(r, k), ex = k === 'nx' || k.startsWith('hx');
+    if (ex && !needsExtraAut(p) && !val) return '<span class="nil">no aplica</span>';
+    return edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (val || '') : val == null ? '' : QZ(val).slice(1))}" placeholder="${ph}">` : `<span class="${val == null ? 'nil' : ''}">${k === 'nx' ? esc(val || '') : val == null ? '—' : QZ(val)}</span>`; };
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
-  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk">Colaborador</th><th>Código</th><th>Tienda / área</th><th class="n sal">Salario mensual</th><th class="n">1ª quincena</th><th class="n">2ª quincena</th><th class="n">Horas extra (Q)</th><th>Motivo horas extra</th><th class="n">Comisión (Q)</th><th class="n">Total del mes</th><th>Asistencia 1ª</th><th>Asistencia 2ª</th><th>🌙 Extra registrada</th><th>Escribió</th></tr></thead><tbody>`;
+  const qTot = (r, q) => `<td class="n qt ${q}" data-pltq="${q}">${totQ(r, q) ? QZ(totQ(r, q)) : '—'}</td>`;
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk" rowspan="2">Colaborador</th><th rowspan="2">Código</th><th rowspan="2">Tienda / área</th><th class="n sal" rowspan="2">Salario mensual</th><th class="qh q1" colspan="4">1ª quincena · 1 al 15</th><th class="qh q2" colspan="4">2ª quincena · 16 al ${fq}</th><th class="n" rowspan="2">Total del mes</th><th rowspan="2">Motivo horas extra</th><th rowspan="2">Asistencia 1ª</th><th rowspan="2">Asistencia 2ª</th><th rowspan="2">🌙 Extra registrada</th><th rowspan="2">Escribió</th></tr>
+    <tr class="sub">${['q1', 'q2'].map(q => `<th class="n ${q}">Salario</th><th class="n ${q}">Horas extra</th><th class="n ${q}">Comisión</th><th class="n ${q} qt">Total ${q === 'q1' ? '1ª' : '2ª'}</th>`).join('')}</tr></thead><tbody>`;
   let cur = null;
-  for (const { p, r } of filas) {
+  for (const { p, r, sem } of filas) {
     const g = plGrupo(p), a = (att.per || {})[p.id];
-    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="8"></td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r), 0))}</td><td colspan="4"></td></tr>`; }
+    if (g !== cur) { cur = g; const gs = filas.filter(x => plGrupo(x.p) === g); h += `<tr class="grp"><td class="stk">${esc(g)} · ${gs.length}</td><td colspan="6"></td><td class="n">${QZ(gs.reduce((t, x) => t + totQ(x.r, 'q1'), 0))}</td><td colspan="3"></td><td class="n">${QZ(gs.reduce((t, x) => t + totQ(x.r, 'q2'), 0))}</td><td class="n">${QZ(gs.reduce((t, x) => t + plTot(x.r, x.p, mes), 0))}</td><td colspan="5"></td></tr>`; }
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
-    h += `<tr><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
+    const qs = sem ? `<td colspan="8" class="semx"><button class="semir" data-plsemir="${p.id}">📅 Pago semanal (martes y sábado)${diaOf(p.id) != null ? ` · ${QZ(diaOf(p.id))} por día` : ''} · pagado ${QZ(semPagado(mes, p.id))} de ${QZ(semTot(mes, p.id))} <b>ver semanas ↓</b></button></td>`
+      : ['q1', 'q2'].map(q => `<td class="n ${q}">${celda(p, r, QF[q][0], quinS(p))}</td><td class="n ${q}">${celda(p, r, QF[q][1], '0.00')}</td><td class="n ${q}">${celda(p, r, QF[q][2], '0.00')}</td>${qTot(r, q)}`).join('');
+    h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
-      <td class="n sal">${salC(p)}</td><td class="n">${celda(p, r, 'q1', quinS(p))}</td><td class="n">${celda(p, r, 'q2', quinS(p))}</td><td class="n">${celda(p, r, 'hx', '0.00')}</td><td>${celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="n">${celda(p, r, 'com', '0.00')}</td>
-      <td class="n tot" data-pltot="${p.id}">${plTot(r) ? QZ(plTot(r)) : '—'}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
+      <td class="n sal">${sem ? '<span class="nil">por día</span>' : salC(p)}</td>${qs}
+      <td class="n tot" data-pltot="${p.id}">${plTot(r, p, mes) ? QZ(plTot(r, p, mes)) : '—'}</td><td>${sem ? '<span class="nil">—</span>' : celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
       <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
-  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(filas.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td><td class="n">${QZ(sum('q1'))}</td><td class="n">${QZ(sum('q2'))}</td><td class="n">${QZ(sum('hx'))}</td><td></td><td class="n">${QZ(sumC)}</td><td class="n">${QZ(totM)}</td><td colspan="4"></td></tr></tfoot></table></div>`;
-  h += `<div class="note">Las <b>horas extra</b> solo se pagan al personal de oficina. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(quin.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td>${['q1', 'q2'].map(q => QF[q].map(k => `<td class="n">${QZ(sumK(k))}</td>`).join('') + `<td class="n qt">${QZ(sumQ(q))}</td>`).join('')}<td class="n">${QZ(totM)}</td><td colspan="5">${sems.length ? `<span class="rsmall">incluye ${QZ(semT)} de pago semanal</span>` : ''}</td></tr></tfoot></table></div>`;
+  if (sems.length) h += plSemanal(mes, sems.map(x => x.p), edita);
+  h += `<div class="note">Cada quincena lleva su <b>salario</b>, sus <b>horas extra</b> (solo oficina) y su <b>comisión</b>; el <b>total</b> de cada quincena es lo que se le paga ese día y el <b>total del mes</b> suma las dos${sems.length ? ' más el pago semanal' : ''}. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
+}
+// Extensión de la planilla: pago semanal de quienes trabajan solo martes y sábado
+const DD_I = { ok: '✓', tarde: '⏰', falta: '✕', perm: '📝' };
+const DD_T = { ok: 'Vino', tarde: 'Vino tarde', falta: 'No marcó', perm: 'Permiso' };
+const rangoTxt = w => { const a = new Date(w.ini + 'T12:00:00'), b = new Date(w.fin + 'T12:00:00'); return `${a.getDate()}–${b.getDate()} ${MESES[b.getMonth()]}`; };
+function plSemanal(mes, gente, edita) {
+  const ws = semanasMes(mes), hoy = nowParts().day, dd = sid => ((((S.plAtt || {})[mes] || {}).per || {})[sid] || {}).dd || {};
+  let h = `<div class="h3 plsemh" id="plsem">📅 Pago semanal · martes y sábado <span>${gente.length}</span></div>
+  <div class="rsmall" style="margin:0 2px 8px">Para quienes tienen horario de solo martes y/o sábado. Se les paga por día trabajado: <b>días a pagar × pago por día + comisión</b>. Los días se sugieren con lo que marcaron en la app (en gris); escribe otro número si hace falta. Al pagarles, toca <b>Marcar pagado</b>.</div>
+  <div class="plgridw plsemw"><table class="plgrid plsem"><thead><tr><th class="stk">Colaborador · semana</th><th>Días que le tocaban</th><th class="n">Días a pagar</th><th class="n">Pago por día</th><th class="n">Comisión (Q)</th><th class="n">Total semana</th><th>Pagado</th></tr></thead><tbody>`;
+  let tot = 0, pag = 0;
+  for (const p of gente) {
+    const t = diaOf(p.id), st = semTot(mes, p.id), sp = semPagado(mes, p.id), a = dd(p.id); tot += st; pag += sp;
+    const tarifa = isAdmin() ? `<input class="plc" data-pldia="${p.id}" inputmode="decimal" value="${t == null ? '' : QZ(t).slice(1)}" placeholder="Asignar">` : `<span class="${t == null ? 'nil' : ''}">${t == null ? 'sin asignar' : QZ(t)}</span>`;
+    h += `<tr class="semp"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.cod || '')} · ${esc(plGrupo(p))}</small></span></button></td><td colspan="2" class="at">${esc((horSem(p) || {}).n || '')}</td><td class="n sal">${tarifa}</td><td></td><td class="n tot">${QZ(st)}</td><td class="at">${ws.some(w => w.fin < hoy) && ws.filter(w => w.fin < hoy).every(w => semVal(mes, p.id, w).r.pag || !semVal(mes, p.id, w).tot) ? `<b class="okc">✓ Al día</b> · pagado ${QZ(sp)}` : `pagado ${QZ(sp)}`}</td></tr>`;
+    for (const w of ws) {
+      const v = semVal(mes, p.id, w), r = v.r, k = `${p.id}|${w.k}`;
+      const dias = w.dias.map(d => { const e = a[d] || (d >= hoy ? '' : d < INICIO_OFICIAL ? '' : 'falta'); return `<span class="sdd ${e}" title="${DD_T[e] || (d >= hoy ? 'Aún no llega' : '')}">${niceDate(d).replace(/ [a-z]+$/, '')} ${DD_I[e] || '·'}</span>`; }).join('');
+      const inp = (f, val, ph) => edita ? `<input class="plc" data-plw="${k}|${f}" inputmode="decimal" value="${val == null ? '' : f === 'd' ? val : QZ(val).slice(1)}" placeholder="${ph}">` : `<span class="${val == null ? 'nil' : ''}">${val == null ? (f === 'd' ? ph : '—') : f === 'd' ? val : QZ(val)}</span>`;
+      const pg = r.pag ? (edita ? `<button class="st g" data-semnopag="${k}" style="border:0;cursor:pointer" title="Toca dos veces para quitar">✓ Pagado ${r.pagDia ? niceDate(r.pagDia).replace(/^\S+ /, '') : ''}</button>` : `<span class="st g">✓ Pagado ${r.pagDia ? niceDate(r.pagDia).replace(/^\S+ /, '') : ''}</span>`)
+        : edita ? `<button class="st b" data-sempag="${k}" style="border:0;cursor:pointer">Marcar pagado</button>` : '<span class="nil">pendiente</span>';
+      h += `<tr class="${r.pag ? 'spag' : ''}"><td class="stk wk">Semana ${w.n}<small>${rangoTxt(w)}</small></td><td class="at">${dias}</td><td class="n">${inp('d', r.d, String(v.d))}</td><td class="n">${v.t == null ? '<span class="nil">—</span>' : QZ(v.t)}</td><td class="n">${inp('com', r.com, '0.00')}</td><td class="n tot" data-semtot="${k}">${v.tot ? QZ(v.tot) : '—'}</td><td>${pg}</td></tr>`;
+    }
+  }
+  h += `</tbody><tfoot><tr><td class="stk">Total pago semanal</td><td colspan="4"></td><td class="n">${QZ(tot)}</td><td>pagado ${QZ(pag)}</td></tr></tfoot></table></div>`;
+  return h;
+}
+// Pago por día (solo Gerencia)
+async function plDia(inp) {
+  const sid = inp.dataset.pldia, v = numQ(inp.value);
+  if (Number.isNaN(v)) { inp.classList.add('bad'); return toast('Escribe solo números, por ejemplo 150'); }
+  inp.classList.remove('bad'); inp.value = v == null ? '' : QZ(v).slice(1); if (v === diaOf(sid)) return;
+  inp.classList.add('sv');
+  try { await setDoc(D('salarios', 'base'), { s: { [sid]: { d: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true }); inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900); }
+  catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
+}
+// Días a pagar o comisión de una semana
+async function plSem(inp) {
+  const [sid, wk, f] = inp.dataset.plw.split('|'), mes = S.plMes, r = semFila(mes, sid)[wk] || {};
+  let v = numQ(inp.value);
+  if (f === 'd' && v != null && !Number.isNaN(v) && (v * 2 !== Math.round(v * 2) || v > 7)) v = NaN;
+  if (Number.isNaN(v)) { inp.classList.add('bad'); return toast(f === 'd' ? 'Escribe cuántos días (por ejemplo 2, o 1.5 por medio día)' : 'Escribe solo números, por ejemplo 75'); }
+  inp.classList.remove('bad'); inp.value = v == null ? '' : f === 'd' ? v : QZ(v).slice(1);
+  if (v === (r[f] ?? null)) return;
+  inp.classList.add('sv');
+  try {
+    await setDoc(D('planilla', mes), { s: { [sid]: { [wk]: { [f]: v, por: S.me.id, en: serverTimestamp() } } } }, { merge: true });
+    inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900);
+  } catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
+}
+async function plSemPagar(key, pagar) {
+  const [sid, wk] = key.split('|'), mes = S.plMes, w = semanasMes(mes).find(x => x.k === wk); if (!w) return;
+  const v = semVal(mes, sid, w), n = first((S.staff[sid] || {}).n || '');
+  if (pagar && v.t == null && v.d > 0) return toast(`Falta el pago por día de ${n} (lo asigna Gerencia)`);
+  if (!pagar) { S.plConf = S.plConf || {}; const c = 'np' + key; if (!(S.plConf[c] && Date.now() - S.plConf[c] < 8000)) { S.plConf[c] = Date.now(); return toast('Toca otra vez para quitar el pagado'); } delete S.plConf[c]; }
+  const dat = pagar ? { pag: true, pagDia: nowParts().day, d: v.d, t: v.t, por: S.me.id, en: serverTimestamp() } : { pag: false, pagDia: null, t: null, por: S.me.id, en: serverTimestamp() };
+  try { await setDoc(D('planilla', mes), { s: { [sid]: { [wk]: dat } } }, { merge: true }); toast(pagar ? `Semana ${w.n} pagada · ${n} · ${QZ(v.tot)}` : `Semana ${w.n} de ${n} vuelve a pendiente`); }
+  catch (e) { console.error(e); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 // Salario mensual (solo Gerencia)
 async function plSalario(inp) {
@@ -1036,7 +1138,7 @@ async function plSalario(inp) {
 }
 // Llena las quincenas vacías con la mitad del salario
 async function plLlenar(q) {
-  const mes = S.plMes, xs = plGente().filter(p => salOf(p.id) != null && plFila(mes, p.id)[q] == null);
+  const mes = S.plMes, xs = plGente().filter(p => !esSemanal(p) && salOf(p.id) != null && plFila(mes, p.id)[q] == null);
   if (!xs.length) return toast('No hay celdas vacías con salario asignado');
   if (!confirmarPl(xs.length, q)) return;
   try { await setDoc(D('planilla', mes), { p: Object.fromEntries(xs.map(p => [p.id, { [q]: Math.round(salOf(p.id) / 2 * 100) / 100, por: S.me.id, en: serverTimestamp() }])) }, { merge: true }); toast(`${xs.length} ${xs.length === 1 ? 'celda llenada' : 'celdas llenadas'} con la mitad del salario`); }
@@ -1048,37 +1150,43 @@ async function plCelda(inp) {
   const [sid, k] = inp.dataset.plc.split('|'), mes = S.plMes, r = plFila(mes, sid);
   let v;
   if (k === 'nx') { v = inp.value.trim().slice(0, 120) || null; if (v === (r.nx || null)) return; }
-  else { v = numQ(inp.value); if (Number.isNaN(v)) { inp.classList.add('bad'); toast('Escribe solo números, por ejemplo 1500 o 1,500.00'); return; } inp.classList.remove('bad'); if (v === (r[k] ?? null)) { inp.value = v == null ? '' : QZ(v).slice(1); return; } inp.value = v == null ? '' : QZ(v).slice(1); }
+  else { v = numQ(inp.value); if (Number.isNaN(v)) { inp.classList.add('bad'); toast('Escribe solo números, por ejemplo 1500 o 1,500.00'); return; } inp.classList.remove('bad'); if (v === gv(r, k)) { inp.value = v == null ? '' : QZ(v).slice(1); return; } inp.value = v == null ? '' : QZ(v).slice(1); }
   inp.classList.add('sv');
+  // Si había comisión u horas extra del mes (forma anterior), pasan a esta celda de la 2ª quincena
+  const dat = { [k]: v, por: S.me.id, en: serverTimestamp() }; if (LEGADO[k]) dat[LEGADO[k]] = null;
   try {
-    await setDoc(D('planilla', mes), { p: { [sid]: { [k]: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    await setDoc(D('planilla', mes), { p: { [sid]: dat } }, { merge: true });
     inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900);
-    const rr = { ...plFila(mes, sid), [k]: v }, t = document.querySelector(`[data-pltot="${sid}"]`); if (t) t.textContent = plTot(rr) ? QZ(plTot(rr)) : '—';
+    const rr = { ...plFila(mes, sid), ...dat }, p = S.staff[sid], t = document.querySelector(`[data-pltot="${sid}"]`); if (t) t.textContent = plTot(rr, p, mes) ? QZ(plTot(rr, p, mes)) : '—';
+    const q = Object.keys(QF).find(x => QF[x].includes(k)), tq = q && document.querySelector(`[data-plrow="${sid}"] [data-pltq="${q}"]`); if (tq) tq.textContent = totQ(rr, q) ? QZ(totQ(rr, q)) : '—';
   } catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
 function plPagoSheet(sh) {
-  const p = S.staff[sh.sid] || {}, r = plFila(sh.mes, sh.sid), a = (((S.plAtt || {})[sh.mes] || {}).per || {})[sh.sid], v = k => sh.f && sh.f[k] != null ? sh.f[k] : (r[k] == null ? '' : r[k]);
-  const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = salOf(sh.sid) ?? ((r.q1 || 0) + (r.q2 || 0)), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0;
-  const bloque = (q, l) => `<div class="plq"><label class="lbl">${l}</label><input id="pl_${q}" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v(q))}">${a && !isSup(p) && qEmpezo(sh.mes, q) ? `<small>${attTx(a[q], isFlex(p)) || 'sin marcas'}${a[q].sinSal ? ` · ${a[q].sinSal} sin salida` : ''}${a[q].porJefe ? ` · ${a[q].porJefe} salida${a[q].porJefe > 1 ? 's' : ''} marcada${a[q].porJefe > 1 ? 's' : ''} por su jefe` : ''}</small>` : ''}</div>`;
-  return sheetWrap(`<h4>${esc(nomC(p))}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}${salOf(sh.sid) != null ? ` · salario ${QZ(salOf(sh.sid))}` : ''}${p.nc ? '' : ' · <span style="color:var(--warn)">aún no llena su nombre completo</span>'}</div>
+  const p = S.staff[sh.sid] || {}, r = plFila(sh.mes, sh.sid), a = (((S.plAtt || {})[sh.mes] || {}).per || {})[sh.sid], v = k => sh.f && sh.f[k] != null ? sh.f[k] : (k === 'nx' ? (r.nx || '') : gv(r, k) ?? '');
+  const xmin = a ? a.q1.xmin + a.q2.xmin : 0, base = salOf(sh.sid) ?? ((r.q1 || 0) + (r.q2 || 0)), ref = xmin && base ? base / 30 / 8 * (xmin / 60) : 0, ext = needsExtraAut(p) || !!hxOf(r);
+  const inp = (k, l) => `<label class="lbl">${l}</label><input id="pl_${k}" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v(k))}">`;
+  const bloque = (q, l) => `<div class="plq"><div class="plqt">${l}</div>${inp(QF[q][0], 'Salario')}${a && !isSup(p) && qEmpezo(sh.mes, q) ? `<small>${attTx(a[q], isFlex(p)) || 'sin marcas'}${a[q].sinSal ? ` · ${a[q].sinSal} sin salida` : ''}${a[q].porJefe ? ` · ${a[q].porJefe} salida${a[q].porJefe > 1 ? 's' : ''} marcada${a[q].porJefe > 1 ? 's' : ''} por su jefe` : ''}</small>` : ''}${ext ? inp(QF[q][1], 'Horas extra') : ''}${inp(QF[q][2], 'Comisión')}<div class="plqtot">Total ${q === 'q1' ? '1ª' : '2ª'}: <b>${QZ(totQ(r, q))}</b></div></div>`;
+  const sem = esSemanal(p);
+  return sheetWrap(`<h4>${esc(nomC(p))}</h4><div class="sub">${esc(p.cod || 'sin código')} · ${esc(plGrupo(p))} · ${mesTxt(sh.mes)}${salOf(sh.sid) != null && !sem ? ` · salario ${QZ(salOf(sh.sid))}` : ''}${sem && diaOf(sh.sid) != null ? ` · ${QZ(diaOf(sh.sid))} por día` : ''}${p.nc ? '' : ' · <span style="color:var(--warn)">aún no llena su nombre completo</span>'}</div>
+  ${sem ? `<div class="note" style="margin-top:0">📅 Tiene horario de martes y sábado: se le paga <b>por semana</b>. Este mes lleva <b>${QZ(semPagado(sh.mes, sh.sid))}</b> pagado de <b>${QZ(semTot(sh.mes, sh.sid))}</b>. Los días y comisiones de cada semana se llenan en <b>Pago semanal</b>, debajo de la planilla.</div><button class="wide ghost" data-close>Cerrar</button>` : `
   <div class="plqs">${bloque('q1', '1ª quincena (1–15)')}${bloque('q2', `2ª quincena (16–${finMes(sh.mes).slice(8)})`)}</div>
-  <label class="lbl">Horas extra autorizadas (Q)</label><input id="pl_hx" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('hx'))}">
-  ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
-  <label class="lbl">Comisión del mes (Q)</label><input id="pl_com" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(v('com'))}">
-  <label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">
+  ${xmin ? `<div class="rsmall" style="margin:-4px 0 8px">🌙 Registró ${hmin(xmin)} de horas extra este mes (1ª: ${hmin(a.q1.xmin || 0)} · 2ª: ${hmin(a.q2.xmin || 0)})${ref ? ` · referencia: ${QZ(ref)} (salario ÷ 30 ÷ 8 × horas)` : ''}</div>` : ''}
+  ${ext ? `<label class="lbl">Motivo o quién autorizó las horas extra <span style="font-weight:400;color:#737373">(opcional)</span></label><input id="pl_nx" class="fin" maxlength="120" value="${esc(v('nx'))}" placeholder="Ej.: Evento en Utz Ulew, autorizó Astrid">` : ''}
+  <div class="plqtot big">Total del mes: <b>${QZ(plTot(r, p, sh.mes))}</b></div>
   ${r.por ? `<div class="rsmall" style="margin:2px 0 8px">Última vez lo escribió <b>${esc(dirP(r.por).n)}</b> ${r.en ? ago(tsMs(r.en)) : ''}</div>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
-  ${canPlanilla() ? `<button class="wide" data-plsave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button>` : ''}<button class="wide ghost" data-close>${canPlanilla() ? 'Cancelar' : 'Cerrar'}</button>`);
+  ${canPlanilla() ? `<button class="wide" data-plsave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button>` : ''}<button class="wide ghost" data-close>${canPlanilla() ? 'Cancelar' : 'Cerrar'}</button>`}`);
 }
 async function plGuardar() {
-  const sh = S.sheet, g = id => ($('#' + id) || {}).value ?? '';
-  const f = { q1: numQ(g('pl_q1')), q2: numQ(g('pl_q2')), hx: numQ(g('pl_hx')), com: numQ(g('pl_com')) }, nx = g('pl_nx').trim().slice(0, 120);
-  sh.f = { q1: g('pl_q1'), q2: g('pl_q2'), hx: g('pl_hx'), com: g('pl_com'), nx };
-  if ([f.q1, f.q2, f.hx, f.com].some(x => Number.isNaN(x))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
+  const sh = S.sheet, g = id => { const el = $('#' + id); return el ? el.value : null; }, ks = [...QF.q1, ...QF.q2];
+  const r = plFila(sh.mes, sh.sid), f = {}; sh.f = {};
+  for (const k of ks) { const raw = g('pl_' + k); if (raw == null) { f[k] = gv(r, k); continue; } sh.f[k] = raw; f[k] = numQ(raw); }
+  const nxRaw = g('pl_nx'), nx = nxRaw == null ? (r.nx || '') : nxRaw.trim().slice(0, 120); sh.f.nx = nx;
+  if (ks.some(k => Number.isNaN(f[k]))) { sh.err = 'Escribe solo números, por ejemplo 1500 o 1,500.00'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { q1: f.q1, q2: f.q2, hx: f.hx, com: f.com, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
+    await setDoc(D('planilla', sh.mes), { p: { [sh.sid]: { ...f, hx: null, com: null, nx: nx || null, por: S.me.id, en: serverTimestamp() } } }, { merge: true });
     S.busy = false; S.sheet = null; render(); toast(`Guardado · ${first((S.staff[sh.sid] || {}).n)}`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
@@ -1145,9 +1253,18 @@ async function autoCodigos() {
 
 // Descarga para Excel (CSV con acentos)
 function plCsv() {
-  const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena', '2ª quincena', 'Horas extra (Q)', 'Comisión', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
-  for (const p of plGente()) { const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : '']; rows.push([p.cod || '', nomC(p), plGrupo(p), salOf(p.id) ?? '', r.q1 ?? '', r.q2 ?? '', r.hx ?? '', r.com ?? '', plTot(r) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']); }
+  const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`, n2 = v => v ?? '';
+  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena: salario', '1ª quincena: horas extra', '1ª quincena: comisión', 'Total 1ª quincena', '2ª quincena: salario', '2ª quincena: horas extra', '2ª quincena: comisión', 'Total 2ª quincena', 'Pago semanal', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  for (const p of plGente()) {
+    const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, sem = esSemanal(p), x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : ''];
+    const qs = q => sem ? ['', '', '', ''] : [...QF[q].map(k => n2(gv(r, k))), totQ(r, q) || ''];
+    rows.push([p.cod || '', nomC(p), plGrupo(p), sem ? (diaOf(p.id) != null ? `${diaOf(p.id)} por día` : '') : salOf(p.id) ?? '', ...qs('q1'), ...qs('q2'), sem ? semTot(mes, p.id) : '', plTot(r, p, mes) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']);
+  }
+  const sems = plGente().filter(esSemanal);
+  if (sems.length) {
+    rows.push([], ['PAGO SEMANAL (martes y sábado)'], ['Código', 'Nombre completo', 'Semana', 'Del', 'Al', 'Días que le tocaban', 'Días que marcó', 'Días a pagar', 'Pago por día', 'Comisión', 'Total semana', 'Pagado el']);
+    for (const p of sems) for (const w of semanasMes(mes)) { const v = semVal(mes, p.id, w); rows.push([p.cod || '', nomC(p), `Semana ${w.n}`, w.ini, w.fin, w.dias.length, semAsist(mes, p.id, w), v.d, v.t ?? '', v.com || '', v.tot || '', v.r.pag ? (v.r.pagDia || 'sí') : '']); }
+  }
   const blob = new Blob(['﻿' + rows.map(r => r.map(c).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -2388,6 +2505,9 @@ document.addEventListener('click', async e => {
   if (d.plcodok !== undefined) return plCodGuardar();
   if (d.plcsv !== undefined) return plCsv();
   if (d.plfill) return plLlenar(d.plfill);
+  if (d.sempag) return plSemPagar(d.sempag, true);
+  if (d.semnopag) return plSemPagar(d.semnopag, false);
+  if (d.plsemir !== undefined) { const el = document.getElementById('plsem'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
   if (d.libre !== undefined) { S.sheet = { kind: 'libre' }; render(); return; }
@@ -2552,8 +2672,11 @@ document.addEventListener('input', e => {
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
   const t = e.target; if (!t.classList || !t.classList.contains('plc')) return;
-  if (t.dataset.plsal) { if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const col = [...document.querySelectorAll('[data-plsal]')], nx = col[col.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1)]; nx ? (nx.focus(), nx.select()) : t.blur(); } return; }
-  if (e.key === 'Escape') { const [sid, k] = t.dataset.plc.split('|'), r = plFila(S.plMes, sid); t.value = k === 'nx' ? (r.nx || '') : r[k] == null ? '' : QZ(r[k]).slice(1); t.blur(); return; }
+  const colNav = sel => { if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const col = [...document.querySelectorAll(sel)], nx = col[col.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1)]; nx ? (nx.focus(), nx.select()) : t.blur(); } };
+  if (t.dataset.plsal) return colNav('[data-plsal]');
+  if (t.dataset.pldia) return colNav('[data-pldia]');
+  if (t.dataset.plw) { const [sid, wk, f] = t.dataset.plw.split('|'); if (e.key === 'Escape') { const x = (semFila(S.plMes, sid)[wk] || {})[f]; t.value = x == null ? '' : f === 'd' ? x : QZ(x).slice(1); t.blur(); return; } return colNav(`[data-plw$="|${f}"]`); }
+  if (e.key === 'Escape') { const [sid, k] = t.dataset.plc.split('|'), r = plFila(S.plMes, sid), x = k === 'nx' ? r.nx : gv(r, k); t.value = k === 'nx' ? (x || '') : x == null ? '' : QZ(x).slice(1); t.blur(); return; }
   if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault(); const k = t.dataset.plc.split('|')[1], col = [...document.querySelectorAll(`.plc[data-plc$="|${k}"]`)], i = col.indexOf(t);
   const nx = col[i + (e.key === 'ArrowUp' ? -1 : 1)]; if (nx) { nx.focus(); nx.select(); } else t.blur();
@@ -2566,7 +2689,7 @@ document.addEventListener('focusout', () => setTimeout(() => { const a = documen
 document.addEventListener('keydown', e => { if (e.target.id === 'c_tx' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendCom(); } });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : plCelda(t);
+  if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
