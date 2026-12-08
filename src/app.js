@@ -105,6 +105,8 @@ const horLbl = h => !h ? 'sin horario' : h.temporal ? 'solo entrada y salida' : 
 const corte = (p, h) => p.medioH || fmtMin(Math.round((toMin(h.ini) + toMin(h.fin)) / 2 / 30) * 30);
 // Horario real de una persona en una fecha: considera sus días de medio día y los permisos de medio día
 function horBase(p, day) {
+  // Semana de práctica: fuera de oficina los horarios asignados aún no cuentan (solo entrada y salida, sin tardanzas)
+  if (p && practica(day) && !esOficina(p) && S.horarios[p.horario]) return { ...H_LIBRE_DOC, id: H_LIBRE };
   const h = p && S.horarios[p.horario]; if (!h || h.flex) return h || null;
   const wd = new Date(day + 'T12:00:00').getDay(), cut = corte(p, h);
   const perm = S.cambios.find(c => c.sid === p.id && c.tipo === 'permiso' && c.estado === 'aprobado' && c.rest === day && c.medio && c.medio !== 'horas');
@@ -138,7 +140,9 @@ const canUsers = () => ['admin', 'sistemas'].includes(role());
 // Gerencia y fundadores supervisan: no marcan horario ni cuentan en el equipo de ninguna tienda
 const SUP = ['admin', 'fundador'];
 const isSup = (p = S.me) => !!p && SUP.includes(p.role);
-const canSeeLive = () => ['admin', 'jefe', 'fundador'].includes(role());
+const canSeeLive = () => ['admin', 'jefe', 'fundador', 'sistemas'].includes(role());
+// Quién puede dar la salida a quien olvidó marcarla: Gerencia, jefes (de su área) y Sistemas (a todo el personal)
+const canSal = () => isMgr() || role() === 'sistemas';
 
 /* ================== ARRANQUE ================== */
 async function boot() {
@@ -188,7 +192,7 @@ function startListeners() {
   S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(40)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
   S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); }, e => console.error('avisos', e)));
   S.unsub.push(onSnapshot(C('notes'), s => { S.notes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }));
-  S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; rerender(); }));
+  S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; if (!s.metadata.fromCache) healDay(); rerender(); }));
   S.unsub.push(onSnapshot(C('directory'), s => {
     S.dir = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.active !== false);
     const me = S.dir.find(x => x.id === S.me.id); if (me && me.photo) S.me.photo = me.photo; rerender();
@@ -197,7 +201,7 @@ function startListeners() {
   const yday = addDays(day, -1);
   S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), s => {
     const all = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at));
-    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); rerender();
+    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); if (!s.metadata.fromCache) { S.myMarksOk = true; healDay(); } rerender();
   }));
   if (canSeeLive()) S.unsub.push(onSnapshot(query(C('marks'), where('day', 'in', [yday, day])), s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
   const from = addDays(day, -(VENTANA + 5));
@@ -209,7 +213,7 @@ function startListeners() {
   getDoc(D('privado', S.me.id)).then(d => { S.novVistas = (d.exists() && d.data().nov) || {}; S.bienvSeen = (d.exists() && d.data().bienv) || ''; render(); }).catch(() => { S.novVistas = {}; render(); });
   // Salidas que marcó Gerencia o un jefe por alguien que olvidó marcarla
   if (!isSup()) S.unsub.push(onSnapshot(query(C('salidasGer'), where('sid', '==', S.me.id)), s => { S.salGer = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.day + a.hm).localeCompare(b.day + b.hm)); checkSalGer(); rerender(); }, e => console.error('salidasGer', e)));
-  if (isMgr()) {
+  if (canSal()) {
     S.pendDays = {};
     for (let i = 1; i <= SAL_DIAS; i++) { const dd = addDays(day, -i); S.unsub.push(onSnapshot(D('days', dd), s => { S.pendDays[dd] = s.exists() ? s.data() : {}; rerender(); }, () => { })); }
     S.unsub.push(onSnapshot(query(C('salidasGer'), where('day', '>=', addDays(day, -7))), s => { S.salDadas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); }, e => console.error('salidasGer', e)));
@@ -1586,13 +1590,13 @@ const diaLargo = ds => { const d = new Date(ds + 'T12:00:00'); return `${DIAS[d.
 const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 // Personas que marcaron entrada pero no salida (hoy, ya pasada su hora de salida, y los días anteriores)
 function salidasPend() {
-  if (!isMgr()) return [];
+  if (!canSal()) return [];
   const np = nowParts(), out = [];
   for (let i = 0; i <= SAL_DIAS; i++) {
     const day = addDays(np.day, -i), d = i === 0 ? (S.today || {}) : ((S.pendDays || {})[day] || {});
     const arr = d.arr || {}, outs = d.out || {};
     for (const sid of Object.keys(arr)) {
-      const p = S.staff[sid]; if (!p || p.active === false || isSup(p) || outs[sid] || !canGrant(sid)) continue;
+      const p = S.staff[sid]; if (!p || p.active === false || isSup(p) || outs[sid] || !canSalTo(sid)) continue;
       const hor = horDe(p, day);
       if (i === 0) { if (!hor || hor.flex || np.min < toMin(hor.fin) + 30) continue; const pm = (S.liveMarks || []).filter(m => m.sid === sid); if (openExtra(pm)) continue; }
       if (i === 1 && openExtra((S.liveMarks || []).filter(m => m.sid === sid))) continue;
@@ -1601,6 +1605,15 @@ function salidasPend() {
   }
   return out.sort((a, b) => b.day.localeCompare(a.day));
 }
+// Hoy: quien ya marcó entrada y aún no tiene salida (sin esperar a su hora de salida; sirve también para horario flexible)
+function sinSalidaHoy(sid) {
+  const day = nowParts().day, T = S.today || {}, a = (T.arr || {})[sid], p = S.staff[sid];
+  if (!a || (T.out || {})[sid] || !p || p.active === false || isSup(p) || !canSal() || !canSalTo(sid)) return null;
+  const hor = horDe(p, day);
+  return { sid, day, ent: a.t, fin: hor && !hor.flex ? hor.fin : '', hm: nowParts().hm };
+}
+// Constancia de la salida que dio otra persona (para mostrarla en En vivo)
+const salDada = (sid, day) => (S.salDadas || []).find(x => x.sid === sid && x.day === day);
 function salPendBlock() {
   const xs = salidasPend(), dadas = (S.salDadas || []).slice(0, 8);
   let h = '';
@@ -1619,6 +1632,7 @@ async function saveDarSal() {
   const sh = S.sheet, hm = ($('#ds_hm') || {}).value || '';
   if (!/^\d\d:\d\d$/.test(hm)) { sh.err = 'Escoge la hora de salida'; return render(); }
   if (toMin(hm) <= toMin(sh.ent)) { sh.err = `La salida debe ser después de su entrada (${sh.ent})`; sh.hm = hm; return render(); }
+  if (sh.day === nowParts().day && toMin(hm) > nowParts().min) { sh.err = `Todavía no son las ${hm}: la salida de hoy no puede ser más tarde que ahora (${nowParts().hm})`; sh.hm = hm; return render(); }
   const p = S.staff[sh.sid] || {}; S.busy = true; sh.err = null; render();
   try {
     const b = writeBatch(db);
@@ -1677,8 +1691,9 @@ function viewLive() {
   const exp = ppl.filter(p => expected(p, day, arr));
   const pres = exp.filter(p => arr[p.id]), late = exp.filter(p => arr[p.id] && arr[p.id].late > 0), npm = nowParts().min;
   const miss = exp.filter(p => { const h = horDe(p, day); return !arr[p.id] && h && !h.flex && npm > toMin(h.ini) + (h.tol || 5); });
-  let h = isMgr() ? salPendBlock() : '';
-  h += `<div class="kpis2"><div><b>${pres.length}/${exp.length}</b><span>llegaron</span></div><div class="w"><b>${late.length}</b><span>tarde</span></div><div class="w"><b>${miss.length}</b><span>sin marcar</span></div><div><b>${ppl.length - exp.length}</b><span>descansan</span></div></div>`;
+  let h = canSal() ? salPendBlock() : '';
+  const nSal = Object.keys(arr).filter(sid => out[sid]).length;
+  h += `<div class="kpis2"><div><b>${pres.length}/${exp.length}</b><span>llegaron</span></div>${canSal() ? `<div><b>${nSal}</b><span>salieron</span></div>` : ''}<div class="w"><b>${late.length}</b><span>tarde</span></div><div class="w"><b>${miss.length}</b><span>sin marcar</span></div><div><b>${ppl.length - exp.length}</b><span>descansan</span></div></div>`;
   const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   for (const st of stores) {
     const team = ppl.filter(p => p.store === st.id); if (!team.length) continue;
@@ -1688,13 +1703,14 @@ function viewLive() {
       const pm = (S.liveMarks || []).filter(m => m.sid === p.id), xo = openExtra(pm), xm = extraMin(pm, day);
       let chip;
       if (!w) { const r = restReason(p, hor, day, S.cambios); chip = `<span class="st p">${r.k === 'permiso' ? '📝 permiso' : r.k === 'cambio' ? '🔁 descanso movido' : 'descansa'}</span>`; }
-      else if (out[p.id]) chip = `<span class="st b">salió ${out[p.id]}</span>`;
+      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a ? `${a.t} → ` : ''}salió ${out[p.id]}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
       else if (lunch[p.id] && !lunch[p.id].r) chip = `<span class="st y">almuerzo ${lunch[p.id].o}</span>`;
       else if (permFuera(pm, day)) chip = `<span class="st y">📝 permiso desde ${permFuera(pm, day).hm}</span>`;
       else if (a) chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${a.t}${!fixedIn(hor) ? '' : a.late > 0 ? ` · +${a.late} min` : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`;
       else if (hor && hor.flex) chip = `<span class="st p">${hor.temporal ? 'aún no marca' : 'flexible · no ha marcado'}</span>`;
       else chip = miss.includes(p) ? '<span class="st" style="background:var(--warn-bg);color:var(--warn)">sin marcar</span>' : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
       if (xo) chip = `<span class="st b">🌙 extra desde ${xo.hm}</span>`;
+      else if (w && sinSalidaHoy(p.id) && !permFuera(pm, day)) chip += `<button class="st y" style="border:0;cursor:pointer;margin-left:4px" data-darsal="${p.id}|${day}">Dar salida</button>`;
       const avz = pm.filter(m => m.day === day && m.avance && m.avance.trim()).pop();
       h += `<div class="lrow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}${w && hor && hor.medio ? ` · ½ día ${hor.ini}–${hor.fin}${hor.why === 'permiso' ? ' (permiso)' : ''}` : ''}${w && hor && hor.perm ? ` · 📝 permiso ${hor.perm.desde}–${hor.perm.hasta}${permTxt(pm, day)}` : ''}${!xo && xm ? ` · 🌙 extra ${hmin(xm)}` : ''}${avz ? `<span style="display:block;color:#3a3b3c">📝 ${esc(avz.avance)}</span>` : ''}</small></div>${chip}</div>`;
     }
@@ -1759,6 +1775,8 @@ function viewStores() {
 }
 // Quién puede dar o aprobar permisos/descansos de una persona: Gerencia a cualquiera (menos a sí misma);
 // un jefe solo a la gente de su departamento que no sea jefe, y nunca a sí mismo.
+// Dar salida: además de quien puede autorizar (canGrant), Sistemas a cualquiera menos a sí mismo, Gerencia y fundadores
+const canSalTo = sid => canGrant(sid) || (role() === 'sistemas' && !!S.me && sid !== S.me.id && !isSup(S.staff[sid]));
 const canGrant = sid => { const p = S.staff[sid] || {}; if (!S.me || sid === S.me.id) return false; if (isAdmin()) return true; return role() === 'jefe' && p.dept === S.me.dept && !['jefe', 'admin', 'fundador'].includes(p.role); };
 const canDecide = c => canGrant(c.sid);
 function viewCambios() {
@@ -2169,7 +2187,34 @@ async function tryPin() {
   try { S._pin = S.pinbuf; S._reset = false; await signInWithEmailAndPassword(auth, sel.loginEmail, pw(S.pinbuf)); preqCancelSiHay(sel.id); S.pinbuf = ''; S.pick = null; S.err = null; S.preq = null; }
   catch (e) { S.err = e.code === 'auth/too-many-requests' ? 'Demasiados intentos. Espera unos minutos.' : 'PIN incorrecto'; S.pinbuf = ''; render(); const d = $('#dots'); d && d.classList.add('shake'); }
 }
+/* ---- Marcaje a prueba de hora pico y de mala señal ---- */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// true si el servidor confirmó; false si sigue en cola (sin señal): la escritura ya quedó guardada en el celular y se envía sola
+function commitOrQueue(p, ms = 10000) {
+  p.catch(e => console.error('marca', e)); // si falla después de los 10 s, que no quede un error suelto
+  return Promise.race([p.then(() => true), sleep(ms).then(() => false)]);
+}
+// Escribe en el resumen del día con reintentos (cuando todo el personal marca a la vez ese documento recibe muchas escrituras)
+async function syncDay(day, upd, tries = 5) {
+  for (let i = 0; ; i++) {
+    try { await setDoc(D('days', day), upd, { merge: true }); return true; }
+    catch (e) { if (i >= tries) { console.error('days', e); return false; } await sleep(700 * 2 ** i + Math.random() * 900); }
+  }
+}
+// Si la marca de hoy quedó guardada pero el resumen del día no (p. ej. falló la red justo después), lo completa
+let healed = '';
+function healDay() {
+  if (!S.me || !S.today || !S.myMarksOk) return;
+  const day = nowParts().day, arr = S.today.arr || {}, out = S.today.out || {}, upd = {};
+  const mine = S.myMarks.filter(x => x.sid === S.me.id && x.day === day), ent = mine.find(x => x.type === 'entrada'), sal = mine.filter(x => x.type === 'salida' && !x.por).pop();
+  if (ent && !arr[S.me.id]) upd.arr = { [S.me.id]: { t: ent.hm, st: ent.store || S.me.store, late: ent.late || 0, far: !!(ent.gps && ent.gps.inside === false) } };
+  if (sal && !out[S.me.id]) upd.out = { [S.me.id]: sal.hm };
+  const k = day + JSON.stringify(upd);
+  if (!Object.keys(upd).length || healed === k) return;
+  healed = k; syncDay(day, upd);
+}
 async function doMark(type, ok) {
+  if (S.busy) return; // evita doble marcaje si tocan dos veces el botón
   const u = S.me, np = nowParts(), hor = horDe(u, np.day), st = S.stores[u.store] || {};
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
   if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
@@ -2180,7 +2225,8 @@ async function doMark(type, ok) {
   const g = await geo();
   let gps = { ok: g.ok };
   if (g.ok) { gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc }; if (st.lat) { gps.dist = dist(g, st); gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100); } }
-  if (!free && gps.inside === false) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
+  // En la semana de práctica no se bloquea por distancia fuera de oficina: se marca igual y la distancia queda registrada
+  if (!free && gps.inside === false && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
   const lateReal = late > 0 ? np.min - toMin(hor.ini) : 0, avance = type === 'salida' && typeof ok === 'string' ? ok.trim().slice(0, 300) : '';
   try {
@@ -2188,14 +2234,19 @@ async function doMark(type, ok) {
     const xo = type === 'extrafin' ? openExtra([...(S.myMarksY || []), ...S.myMarks]) : null, xmin = xo ? (xo.day === np.day ? 0 : 1440) + np.min - xo.min : 0;
     b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
-    if (type === 'entrada') upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
+    // La hora de llegada del día es la PRIMERA entrada: una segunda entrada no la reemplaza (no vuelve tarde a nadie)
+    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
     if (type === 'salida') upd.out = { [u.id]: np.hm };
     if (type === 'almuerzo') upd.lunch = { [u.id]: { o: np.hm } };
     if (type === 'regreso') upd.lunch = { [u.id]: { o: (S.myMarks.filter(x => x.type === 'almuerzo').pop() || {}).hm || '', r: np.hm } };
-    if (Object.keys(upd).length) b.set(D('days', np.day), upd, { merge: true });
-    await b.commit();
+    // 1) La marca va sola: es un documento nuevo por persona, así que no choca con las de los demás aunque marquen al mismo tiempo.
+    //    Sin señal no se queda colgada: queda guardada en el celular y se envía sola al volver el internet.
+    const enviada = await commitOrQueue(b.commit());
+    // 2) El resumen del día (days/{fecha}) lo tocan todas a la vez: va aparte y con reintentos. Si aun así falla, se repara al abrir la app.
+    if (Object.keys(upd).length) syncDay(np.day, upd);
     S.busy = false; if (type === 'entrada' || type === 'salida') S.tab = 'inicio'; render();
     if (type === 'entrada') setTimeout(() => { RK = null; const m = myRacha(); if (m && m.cur > 0 && !lateReal) toast(`🔥 ¡${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha!`); checkBadges(); }, 2600);
+    if (!enviada) { toast(`Marcaje guardado en tu celular (${np.hm}) · se enviará solo cuando tengas internet 📶`); return; }
     toast({ extra: `Horas extra desde las ${np.hm} 🌙`, extrafin: `Horas extra terminadas · ${hmin(xmin)}`, entrada: `Entrada registrada ${np.hm}${!g.ok ? ' · sin ubicación' : ''}`, almuerzo: 'Buen provecho 🍽️', regreso: 'Regreso registrado', permsal: `Salida con permiso ${np.hm} · ¡te esperamos!`, permreg: `Regreso registrado ${np.hm}`, salida: `Salida registrada ${np.hm} · ¡gracias!` }[type]);
   } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo registrar. Revisa tu internet.'); }
 }
@@ -2450,7 +2501,7 @@ document.addEventListener('click', async e => {
   if (d.sub) { S.sub = d.sub; render(); return; }
   if (d.scope) { S.scope = d.scope; render(); return; }
   if (d.mark) return doMark(d.mark);
-  if (d.darsal) { const [sid, day] = d.darsal.split('|'), x = salidasPend().find(y => y.sid === sid && y.day === day); if (!x) return toast('Ya tiene su salida'); S.sheet = { kind: 'darsal', ...x }; render(); return; }
+  if (d.darsal) { const [sid, day] = d.darsal.split('|'), x = salidasPend().find(y => y.sid === sid && y.day === day) || (day === nowParts().day ? sinSalidaHoy(sid) : null); if (!x) return toast('Ya tiene su salida'); S.sheet = { kind: 'darsal', ...x }; render(); return; }
   if (d.dssave !== undefined) return saveDarSal();
   if (d.salok !== undefined) return salGerOk();
   if (d.novok) return novOk(d.novok);
