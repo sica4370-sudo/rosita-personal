@@ -239,11 +239,12 @@ service cloud.firestore {
     }
 
     // ---------- Planilla quincenal ----------
-    // Montos de cada persona por mes (planilla/AAAA-MM). Nadie más los ve: ni la propia persona.
+    // Montos de cada persona por mes (planilla/AAAA-MM): p = quincenas, s = pago semanal (martes y sábado).
+    // Nadie más los ve: ni la propia persona.
     match /planilla/{mes} {
       allow read: if canVerPlanilla();
       allow write: if canPlanilla() && mes.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
-        && request.resource.data.keys().hasOnly(['p']);
+        && request.resource.data.keys().hasOnly(['p', 's']);
     }
     // Salario mensual de cada persona: lo asigna solo Gerencia; lo ven quienes ven la planilla
     match /salarios/{doc} {

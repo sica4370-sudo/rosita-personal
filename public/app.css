@@ -404,3 +404,23 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .bvsal button.on{border-color:#241326;opacity:1;transform:scale(1.02)}
 .sheet.bv{position:relative}.bvconf{position:absolute;top:30%;font-size:22px;font-style:normal;pointer-events:none;animation:bvfall 1.5s ease-in forwards}
 @keyframes bvfall{0%{transform:translateY(-40px) rotate(0);opacity:1}100%{transform:translateY(260px) rotate(300deg);opacity:0}}
+/* Planilla: quincenas agrupadas y pago semanal */
+.plgrid thead tr:first-child th{height:30px}
+.plgrid thead tr.sub th{top:30px;height:28px;font-size:11px;font-weight:600}
+.plgrid thead th.qh{text-align:center;font-size:11.5px;letter-spacing:.2px}
+.plgrid thead th.qh.q1,.plgrid thead tr.sub th.q1{background:#eef8f1;color:#1f6b3a}
+.plgrid thead th.qh.q2,.plgrid thead tr.sub th.q2{background:#fff4e6;color:#8a4b00}
+.plgrid td.qt{font-weight:700;font-variant-numeric:tabular-nums;border-right:2px solid #e3e3ea}
+.plgrid tbody td.qt.q1{background:#f6fcf8}.plgrid tbody td.qt.q2{background:#fffaf2}
+.plgrid td.semx{padding:0 6px;background:#fffdf3}
+.semir{border:0;background:none;padding:0;font:inherit;font-size:12.5px;color:#6b5200;cursor:pointer;text-align:left;width:100%}.semir b{color:#c0007e;margin-left:4px;font-weight:600}
+.plsemh{margin:18px 2px 4px}
+.plsemw{max-height:none}
+.plsem{min-width:820px}
+.plsem tr.semp td{background:#fbf6f9;height:50px}
+.plsem td.wk{font-weight:600;font-size:12.5px;padding-left:22px}.plsem td.wk small{display:block;font-size:10.5px;color:#9a9a9a;font-weight:400}
+.plsem tr.spag td{background:#f3fbf5}.plsem tr.spag td.stk{background:#f3fbf5}
+.sdd{display:inline-block;margin-right:10px;font-size:12px}.sdd.falta{color:var(--warn);font-weight:600}.sdd.tarde{color:#a86b00}.sdd.ok{color:#1f6b3a}
+.okc{color:#1f6b3a}
+.plqt{font-weight:700;font-size:13px;margin:2px 0 6px;color:#3a3b3c}
+.plqtot{font-size:12.5px;color:#55575c;margin:2px 0 10px}.plqtot b{color:#0c0a0d}.plqtot.big{font-size:14px;margin:4px 0 10px}.plqtot.big b{color:#c0007e}
