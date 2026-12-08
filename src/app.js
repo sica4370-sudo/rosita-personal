@@ -963,6 +963,8 @@ const hxOf = r => (gv(r, 'hx1') || 0) + (gv(r, 'hx2') || 0);
 const horSem = p => S.horarios[p.horario === H_LIBRE && p.horarioAntes ? p.horarioAntes : p.horario];
 const esSemanal = p => { const h = horSem(p); return !!(p && !isSup(p) && h && !h.flex && (h.dias || []).length && h.dias.every(d => d === 2 || d === 6)); };
 const diaOf = sid => ((S.sal || {})[sid] || {}).d ?? null;
+// Pago por día: Gerencia lo escribe en la planilla (en la fila de la persona o en Pago semanal)
+const diaC = sid => isAdmin() ? `<input class="plc" data-pldia="${sid}" inputmode="decimal" value="${diaOf(sid) == null ? '' : QZ(diaOf(sid)).slice(1)}" placeholder="Q por día">` : `<span class="${diaOf(sid) == null ? 'nil' : ''}">${diaOf(sid) == null ? 'sin asignar' : QZ(diaOf(sid)) + ' por día'}</span>`;
 // Semanas del mes (lunes a domingo); solo cuentan los martes y sábados que caen dentro del mes
 function semanasMes(mes) {
   const out = [], z = finMes(mes);
@@ -1053,7 +1055,7 @@ function viewPlanilla() {
     return edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (val || '') : val == null ? '' : QZ(val).slice(1))}" placeholder="${ph}">` : `<span class="${val == null ? 'nil' : ''}">${k === 'nx' ? esc(val || '') : val == null ? '—' : QZ(val)}</span>`; };
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
   const qTot = (r, q) => `<td class="n qt ${q}" data-pltq="${q}">${totQ(r, q) ? QZ(totQ(r, q)) : '—'}</td>`;
-  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk" rowspan="2">Colaborador</th><th rowspan="2">Código</th><th rowspan="2">Tienda / área</th><th class="n sal" rowspan="2">Salario mensual</th><th class="qh q1" colspan="4">1ª quincena · 1 al 15</th><th class="qh q2" colspan="4">2ª quincena · 16 al ${fq}</th><th class="n" rowspan="2">Total del mes</th><th rowspan="2">Motivo horas extra</th><th rowspan="2">Asistencia 1ª</th><th rowspan="2">Asistencia 2ª</th><th rowspan="2">🌙 Extra registrada</th><th rowspan="2">Escribió</th></tr>
+  h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk" rowspan="2">Colaborador</th><th rowspan="2">Código</th><th rowspan="2">Tienda / área</th><th class="n sal" rowspan="2">Salario mensual / por día</th><th class="qh q1" colspan="4">1ª quincena · 1 al 15</th><th class="qh q2" colspan="4">2ª quincena · 16 al ${fq}</th><th class="n" rowspan="2">Total del mes</th><th rowspan="2">Motivo horas extra</th><th rowspan="2">Asistencia 1ª</th><th rowspan="2">Asistencia 2ª</th><th rowspan="2">🌙 Extra registrada</th><th rowspan="2">Escribió</th></tr>
     <tr class="sub">${['q1', 'q2'].map(q => `<th class="n ${q}">Salario</th><th class="n ${q}">Horas extra</th><th class="n ${q}">Comisión</th><th class="n ${q} qt">Total ${q === 'q1' ? '1ª' : '2ª'}</th>`).join('')}</tr></thead><tbody>`;
   let cur = null;
   for (const { p, r, sem } of filas) {
@@ -1064,7 +1066,7 @@ function viewPlanilla() {
       : ['q1', 'q2'].map(q => `<td class="n ${q}">${celda(p, r, QF[q][0], quinS(p))}</td><td class="n ${q}">${celda(p, r, QF[q][1], '0.00')}</td><td class="n ${q}">${celda(p, r, QF[q][2], '0.00')}</td>${qTot(r, q)}`).join('');
     h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
-      <td class="n sal">${sem ? '<span class="nil">por día</span>' : salC(p)}</td>${qs}
+      <td class="n sal">${sem ? diaC(p.id) : salC(p)}</td>${qs}
       <td class="n tot" data-pltot="${p.id}">${plTot(r, p, mes) ? QZ(plTot(r, p, mes)) : '—'}</td><td>${sem ? '<span class="nil">—</span>' : celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
       <td class="at">${r.por ? `${esc(first(dirP(r.por).n))}<small>${r.en ? ago(tsMs(r.en)) : ''}</small>` : '<span class="nil">—</span>'}</td></tr>`;
   }
@@ -1085,8 +1087,8 @@ function plSemanal(mes, gente, edita) {
   let tot = 0, pag = 0;
   for (const p of gente) {
     const t = diaOf(p.id), st = semTot(mes, p.id), sp = semPagado(mes, p.id), a = dd(p.id); tot += st; pag += sp;
-    const tarifa = isAdmin() ? `<input class="plc" data-pldia="${p.id}" inputmode="decimal" value="${t == null ? '' : QZ(t).slice(1)}" placeholder="Asignar">` : `<span class="${t == null ? 'nil' : ''}">${t == null ? 'sin asignar' : QZ(t)}</span>`;
-    h += `<tr class="semp"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.cod || '')} · ${esc(plGrupo(p))}</small></span></button></td><td colspan="2" class="at">${esc((horSem(p) || {}).n || '')}</td><td class="n sal">${tarifa}</td><td></td><td class="n tot">${QZ(st)}</td><td class="at">${ws.some(w => w.fin < hoy) && ws.filter(w => w.fin < hoy).every(w => semVal(mes, p.id, w).r.pag || !semVal(mes, p.id, w).tot) ? `<b class="okc">✓ Al día</b> · pagado ${QZ(sp)}` : `pagado ${QZ(sp)}`}</td></tr>`;
+    const tarifa = diaC(p.id) + (t == null && salOf(p.id) != null ? `<small class="rsmall" style="display:block;line-height:1.2">salario mensual ${QZ(salOf(p.id))}</small>` : '');
+    h += `<tr class="semp"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.cod || '')} · ${esc(plGrupo(p))}</small></span></button></td><td colspan="2" class="at">Horario: ${esc((horSem(p) || {}).n || '')}${t == null ? ' · <b class="w">falta el pago por día →</b>' : ''}</td><td class="n sal">${tarifa}</td><td></td><td class="n tot">${QZ(st)}</td><td class="at">${sp > 0 && ws.some(w => w.fin < hoy) && ws.filter(w => w.fin < hoy).every(w => semVal(mes, p.id, w).r.pag || !semVal(mes, p.id, w).tot) ? `<b class="okc">✓ Al día</b> · pagado ${QZ(sp)}` : `pagado ${QZ(sp)}`}</td></tr>`;
     for (const w of ws) {
       const v = semVal(mes, p.id, w), r = v.r, k = `${p.id}|${w.k}`;
       const dias = w.dias.map(d => { const e = a[d] || (d >= hoy ? '' : d < INICIO_OFICIAL ? '' : 'falta'); return `<span class="sdd ${e}" title="${DD_T[e] || (d >= hoy ? 'Aún no llega' : '')}">${niceDate(d).replace(/ [a-z]+$/, '')} ${DD_I[e] || '·'}</span>`; }).join('');
