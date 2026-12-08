@@ -1951,7 +1951,40 @@ function horSheet(sh) {
   <div class="rsmall" style="margin:4px 0 10px">El día de descanso de cada persona se resta de estos días.</div>
   <div style="display:flex;gap:8px"><div style="flex:1" ${LUNCH_ON ? '' : 'hidden'}><label class="lbl">Almuerzo (min)</label><input id="h_l" class="fin" type="number" min="0" step="5" value="${x.lunch}"></div><div style="flex:1"><label class="lbl">Tolerancia (min)</label><input id="h_t" class="fin" type="number" min="0" value="${x.tol ?? 5}"></div></div>
   ${LUNCH_ON ? '<div class="rsmall" style="margin:-2px 0 10px">Almuerzo en 0 = no marcan almuerzo.</div>' : ''}</div>
-  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-hsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-hsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>
+  ${sh.id ? horDelBox(sh) : ''}`);
+}
+/* Eliminar un horario: si tiene personas, primero se mueven a otro horario (también quienes lo tenían guardado en horarioAntes). */
+const horUsers = id => Object.values(S.staff).filter(p => p.horario === id || p.horarioAntes === id);
+const sameHor = (a, b) => !!a && !!b && !a.flex === !b.flex && a.ini === b.ini && a.fin === b.fin && (a.dias || []).join() === (b.dias || []).join();
+const sameDias = (a, b) => !!a && !!b && !a.flex && !b.flex && (a.dias || []).join() === (b.dias || []).join();
+function horDelBox(sh) {
+  const id = sh.id, cur = S.horarios[id], ps = horUsers(id), otros = Object.values(S.horarios).filter(x => x.id !== id).sort((a, b) => a.n.localeCompare(b.n));
+  if (!otros.length) return `<div class="rsmall" style="margin-top:14px">No se puede eliminar: es el único horario.</div>`;
+  if (!sh.del) return `<button class="wide ghost" data-hdel style="color:var(--warn)">Eliminar horario</button>`;
+  const sug = (otros.find(x => sameHor(x, cur)) || otros.find(x => sameDias(x, cur)) || otros.find(x => x.id !== H_LIBRE) || otros[0]).id;
+  const tgt = sh.delTo && S.horarios[sh.delTo] ? sh.delTo : sug;
+  return `<div class="lcard" style="padding:12px;margin-top:14px"><b>Eliminar «${esc(cur.n)}»</b>
+  ${ps.length ? `<div class="rsmall" style="margin:4px 0 8px">${ps.length === 1 ? 'Hay 1 persona' : `Hay ${ps.length} personas`} con este horario: ${ps.slice(0, 8).map(p => esc(first(p.n))).join(', ')}${ps.length > 8 ? '…' : ''}. Elige a qué horario pasarlas antes de borrarlo.</div>
+  <label class="lbl">Pasarlas a</label><select id="h_delto" class="fin">${otros.map(x => opt(x.id, `${x.n} · ${horLbl(x)}`, tgt)).join('')}</select>` : '<div class="rsmall" style="margin:4px 0 8px">Nadie tiene este horario.</div>'}
+  <button class="wide" data-hdelok style="background:var(--warn);margin-top:8px" ${S.busy ? 'disabled' : ''}>${ps.length ? `Mover ${ps.length === 1 ? 'a la persona' : `a las ${ps.length}`} y eliminar` : 'Eliminar horario'}</button>
+  <button class="wide ghost" data-hdelno>No eliminar</button></div>`;
+}
+async function delHor() {
+  const sh = S.sheet, id = sh.id, ps = horUsers(id), sel = $('#h_delto'), to = sel ? sel.value : null;
+  if (ps.length && (!to || to === id || !S.horarios[to])) { sh.err = 'Elige a qué horario pasar a las personas'; return render(); }
+  S.busy = true; render();
+  try {
+    for (let i = 0; i < ps.length; i += 400) {
+      const b = writeBatch(db);
+      ps.slice(i, i + 400).forEach(p => { const u = {}; if (p.horario === id) u.horario = to; if (p.horarioAntes === id) u.horarioAntes = to === H_LIBRE ? null : to; b.update(D('staff', p.id), u); });
+      await b.commit();
+    }
+    await deleteDoc(D('horarios', id));
+    ps.forEach(p => { if (p.horario === id) p.horario = to; if (p.horarioAntes === id) p.horarioAntes = to === H_LIBRE ? null : to; });
+    delete S.horarios[id]; S.busy = false; S.sheet = null; render();
+    toast(ps.length ? `Horario eliminado · ${ps.length} ${ps.length === 1 ? 'persona pasó' : 'personas pasaron'} a ${S.horarios[to].n}` : 'Horario eliminado');
+  } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 function storeSheet(sh) {
   const s = sh.s || { n: '', city: '', mall: false, radius: 150 };
@@ -2568,6 +2601,9 @@ document.addEventListener('click', async e => {
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
   if (d.hedit) { S.sheet = { kind: 'hor', id: d.hedit, h: { ...S.horarios[d.hedit] } }; render(); return; }
   if (d.hsave !== undefined) return saveHor();
+  if (d.hdel !== undefined) { S.sheet.del = true; render(); return; }
+  if (d.hdelno !== undefined) { S.sheet.del = false; S.sheet.err = null; render(); return; }
+  if (d.hdelok !== undefined) return delHor();
   if (d.snew !== undefined) { S.sheet = { kind: 'store' }; render(); return; }
   if (d.sedit) { S.sheet = { kind: 'store', id: d.sedit, s: { ...S.stores[d.sedit] } }; render(); return; }
   if (d.ssave !== undefined) return saveStore();
@@ -2743,6 +2779,7 @@ document.addEventListener('keydown', e => { if (e.target.id === 'c_tx' && e.key 
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
+  if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
