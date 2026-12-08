@@ -105,6 +105,8 @@ const horLbl = h => !h ? 'sin horario' : h.temporal ? 'solo entrada y salida' : 
 const corte = (p, h) => p.medioH || fmtMin(Math.round((toMin(h.ini) + toMin(h.fin)) / 2 / 30) * 30);
 // Horario real de una persona en una fecha: considera sus días de medio día y los permisos de medio día
 function horBase(p, day) {
+  // Semana de práctica: fuera de oficina los horarios asignados aún no cuentan (solo entrada y salida, sin tardanzas)
+  if (p && practica(day) && !esOficina(p) && S.horarios[p.horario]) return { ...H_LIBRE_DOC, id: H_LIBRE };
   const h = p && S.horarios[p.horario]; if (!h || h.flex) return h || null;
   const wd = new Date(day + 'T12:00:00').getDay(), cut = corte(p, h);
   const perm = S.cambios.find(c => c.sid === p.id && c.tipo === 'permiso' && c.estado === 'aprobado' && c.rest === day && c.medio && c.medio !== 'horas');
@@ -2090,7 +2092,8 @@ async function doMark(type, ok) {
   const g = await geo();
   let gps = { ok: g.ok };
   if (g.ok) { gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc }; if (st.lat) { gps.dist = dist(g, st); gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100); } }
-  if (!free && gps.inside === false) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
+  // En la semana de práctica no se bloquea por distancia fuera de oficina: se marca igual y la distancia queda registrada
+  if (!free && gps.inside === false && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
   const lateReal = late > 0 ? np.min - toMin(hor.ini) : 0, avance = type === 'salida' && typeof ok === 'string' ? ok.trim().slice(0, 300) : '';
   try {
