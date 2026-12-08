@@ -105,7 +105,7 @@ function horP(p) {
 }
 const myHor = () => horP(S.me);
 // Día(s) de descanso para mostrar: con asignación son los días marcados como descanso
-const descTxt = p => { const h = horP(p); if (h && h.asig) { const ds = SEMANA.filter(wd => !h.porDia(wd)); return ds.length ? ds.map(d => DIAS_C[d]).join(' ') : '—'; } return descTxt(p); };
+const descTxt = p => { const h = horP(p); if (h && h.asig) { const ds = SEMANA.filter(wd => !h.porDia(wd)); return ds.length ? ds.map(d => DIAS_C[d]).join(' ') : '—'; } return p.descanso >= 0 ? DIAS_C[p.descanso] : '—'; };
 // Punto de corte del medio día: el que se le asignó a la persona o la mitad del turno
 // Horario flexible: sin hora ni días fijos, sin tardanzas ni horas extra (se paga por avance)
 const isFlex = p => !!(p && (horP(p) || {}).flex);
