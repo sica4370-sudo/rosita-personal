@@ -53,6 +53,37 @@ export const FTAGS = ['🪟 Vitrina', '🆕 Llegó producto', '✨ Tienda lista'
 export const NEMO = ['☕', '💪', '🎉', '🙏', '🔥', '🌷', '📦', '😂'];
 export const COLORS = ['#f400a1', '#7b3fe4', '#11a36b', '#e2711d', '#3a6ff7', '#c2185b', '#00897b', '#6d4c41', '#8e24aa', '#d81b60', '#1e88e5'];
 
+// ---------- Horario de tienda + asignación por persona (la jefa de Ventas asigna, Gerencia aprueba) ----------
+// stores/{id}.hor = { ini, fin, tol, mer: [días de mercado], merIni, merFin, tm: { m: {ini, fin}, t: {...}, x: {...} } }
+// staff.asig = 7 códigos por día de la semana (0 = domingo): c completo, m mañana, t tarde, x mixto, d descansa
+export const H_TIENDA = 'h-tienda';
+export const TURNOS = { c: 'Completo', m: 'Mañana', t: 'Tarde', x: 'Mixto', d: 'Descansa' };
+export const TURNO_C = { c: 'C', m: 'M', t: 'T', x: 'X', d: '·' };
+export const SEMANA = [1, 2, 3, 4, 5, 6, 0]; // lunes primero
+// Horas de un turno en un día de la semana (null si descansa o el turno no existe en esa tienda)
+export function turnoHoras(hor, code, wd) {
+  if (!hor || !code || code === 'd') return null;
+  if (code === 'c') return (hor.mer || []).includes(wd) && hor.merIni && hor.merFin ? { ini: hor.merIni, fin: hor.merFin } : (hor.ini && hor.fin ? { ini: hor.ini, fin: hor.fin } : null);
+  const t = (hor.tm || {})[code]; return t && t.ini && t.fin ? { ini: t.ini, fin: t.fin } : null;
+}
+// Turnos que se pueden asignar en una tienda (Completo siempre; Mañana, Tarde y Mixto si la tienda los tiene)
+export const turnosDe = hor => ['c', ...['m', 't', 'x'].filter(k => ((hor || {}).tm || {})[k] && hor.tm[k].ini && hor.tm[k].fin), 'd'];
+// Resumen corto: "Lun Mié 08:00–17:30 · Mar Sáb 07:30–17:45"
+export function asigResumen(hor, a) {
+  const g = [];
+  for (const wd of SEMANA) { const t = turnoHoras(hor, a[wd], wd); if (!t) continue; const k = `${t.ini}–${t.fin}`, x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); }
+  return g.length ? g.map(x => `${x.d.map(d => DIAS_C[d]).join(' ')} ${x.k}`).join(' · ') : 'sin días asignados';
+}
+// Horario "virtual" de una persona con asignación: se comporta como una plantilla (dias, ini, fin, tol)
+// y además trae porDia(wd) con las horas de cada día
+export function horAsig(p, store) {
+  const hor = store && store.hor, a = p && p.asig;
+  if (!hor || !Array.isArray(a) || a.length !== 7) return null;
+  const dias = [0, 1, 2, 3, 4, 5, 6].filter(wd => turnoHoras(hor, a[wd], wd));
+  const f = dias.map(wd => turnoHoras(hor, a[wd], wd))[0] || { ini: hor.ini || '08:00', fin: hor.fin || '17:00' };
+  return { id: '@' + p.id, n: 'Horario de ' + (store.n || 'su tienda'), asig: a, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: wd => turnoHoras(hor, a[wd], wd) };
+}
+
 // ¿Le toca trabajar a esta persona en esta fecha? (horario + día de descanso + cambios aprobados)
 export function worksOn(st, hor, dateStr, cambios) {
   if (!st || !hor) return false;

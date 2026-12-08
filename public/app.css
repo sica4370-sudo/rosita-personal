@@ -424,3 +424,25 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .okc{color:#1f6b3a}
 .plqt{font-weight:700;font-size:13px;margin:2px 0 6px;color:#3a3b3c}
 .plqtot{font-size:12.5px;color:#55575c;margin:2px 0 10px}.plqtot b{color:#0c0a0d}.plqtot.big{font-size:14px;margin:4px 0 10px}.plqtot.big b{color:#c0007e}
+/* Asignar horarios */
+.achips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}.achips::-webkit-scrollbar{display:none}
+.achips button{border:1px solid #e4e6eb;background:#fff;border-radius:12px;padding:7px 12px;font-weight:600;font-size:13px;white-space:nowrap;color:#050505;text-align:left}
+.achips button small{display:block;font-weight:400;font-size:11px;color:#737373}
+.achips button.on{background:#0c0a0d;color:#fff;border-color:#0c0a0d}.achips button.on small{color:#ddd}
+.aleg{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:#444;margin:2px 2px 8px}.aleg span{display:flex;align-items:center;gap:5px}
+.aleg i{font-style:normal;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px}
+.atab{overflow-x:auto;border:1px solid #efefef;border-radius:14px}
+.atab table{border-collapse:collapse;width:100%;font-size:13px}
+.atab th{font-size:11px;color:#737373;font-weight:600;padding:6px 2px;text-align:center}
+.atab td{padding:3px 1px;text-align:center;border-top:1px solid #f3f3f3}
+.atab td.an{text-align:left;padding:6px 8px;font-weight:600;min-width:74px;max-width:120px;font-size:12.5px;line-height:1.2}
+.atab td.an small{display:block;font-weight:400;font-size:11px;color:#8a8a8a}
+.atab tfoot td{font-size:12px;color:#555;font-weight:600;background:#fafafa}
+.atab tr.sug .ac{opacity:.45}
+.atab tr.chg td.an{color:#b0007a}
+.ac{width:29px;height:30px;padding:0;border-radius:8px;border:none;font-weight:700;font-size:13px;cursor:pointer}
+.ac-c{background:#e6f4ea;color:#11753e}.ac-m{background:#fff4d6;color:#8a5a00}.ac-t{background:#e7ecff;color:#2346b8}.ac-x{background:#f3e8ff;color:#6b2fb8}.ac-d{background:#f0f2f5;color:#9a9a9a}.ac-n{background:#fff;color:#ccc;border:1px dashed #ddd}
+.asem{display:inline-flex;gap:3px;margin-left:6px}.asem i{font-style:normal;font-size:10px;width:22px;border-radius:5px;text-align:center;line-height:1.15;padding:2px 0;color:#555}.asem i b{display:block;font-size:11px}
+.hcab{display:flex;align-items:center;font-size:12px;color:#737373;margin:3px 0}.hcab span{width:44px}.hcab em{font-size:12px}
+.hcrow{align-items:flex-start}.hcbtn{display:flex;gap:8px;margin-top:8px}.hcbtn .st{border:0;cursor:pointer;padding:7px 14px;font-size:13px}
+.mias{margin-top:6px}.mias div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,.05);font-size:13px}.mias div b{font-weight:600}

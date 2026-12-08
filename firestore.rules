@@ -85,8 +85,8 @@ service cloud.firestore {
     match /staff/{sid} {
       allow read: if hasMe();
       allow write: if canUsers() || firstRun();
-      // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda y asignan horario y descanso a su gente
-      allow update: if canGrant(sid) && onlyKeys(['store', 'horario', 'descanso']);
+      // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda a su gente. Los días y turnos se piden en /hcambios y los aprueba Gerencia
+      allow update: if canGrant(sid) && onlyKeys(['store']);
       // Cada quien completa su perfil: cumpleaños y que ya creó su PIN
       allow update: if hasMe() && me().sid == sid && onlyKeys(['cumple', 'perfilOk', 'pinTemp', 'nc'])
         && request.resource.data.get('pinTemp', false) == false
@@ -101,6 +101,18 @@ service cloud.firestore {
     match /stores/{id} {
       allow read: if true;
       allow write: if isAdmin() || firstRun();
+    }
+
+    // Cambios de horario: la jefa de área los propone (pendiente) y Gerencia los aprueba; Gerencia también los registra ya aprobados
+    match /hcambios/{id} {
+      allow read: if isMgr();
+      allow create: if isMgr() && request.resource.data.por == me().sid
+        && request.resource.data.tipo in ['persona', 'tienda']
+        && (request.resource.data.estado == 'pendiente' || (isAdmin() && request.resource.data.estado == 'aprobado'))
+        && (request.resource.data.tipo == 'tienda' || canGrant(request.resource.data.sid));
+      allow update: if isAdmin()
+        || (isMgr() && resource.data.por == me().sid && resource.data.estado == 'pendiente'
+            && request.resource.data.estado == 'reemplazado' && onlyKeys(['estado', 'decidedBy', 'decEn']));
     }
 
     match /horarios/{id} {
@@ -188,7 +200,7 @@ service cloud.firestore {
       allow read: if hasMe() && resource.data.to == me().sid;
       allow create: if hasMe() && request.resource.data.from == me().sid && request.resource.data.to != me().sid
         && request.resource.data.keys().hasOnly(['to', 'from', 'type', 'post', 'c', 'tx', 'at', 'read', 'sent'])
-        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut']
+        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut']
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;
