@@ -26,7 +26,7 @@ select.fin{appearance:auto}
 .gtabs button.on{background:#0c0a0d;color:#fff}
 .gtabs button i{font-style:normal;background:#ff3040;color:#fff;border-radius:99px;padding:0 6px;font-size:11px;margin-left:2px}
 .gbody{padding:14px 16px 24px}
-.kpis2{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:6px}
+.kpis2{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px;margin-bottom:6px}
 .kpis2 div{background:#f7f7f8;border-radius:12px;padding:10px 8px;text-align:center}
 .kpis2 b{display:block;font-size:20px}.kpis2 span{font-size:11px;color:#65676b}
 .kpis2 .w b{color:var(--warn)}

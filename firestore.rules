@@ -33,6 +33,10 @@ service cloud.firestore {
       return canPlanilla() || (hasMe() && exists(/databases/$(db)/documents/meta/planillaAcceso)
         && me().sid in get(/databases/$(db)/documents/meta/planillaAcceso).data.get('ver', []));
     }
+    // Dar la salida a quien olvidó marcarla: quien puede autorizar (canGrant) y Sistemas (a todo el personal menos a sí mismo, Gerencia y fundadores)
+    function canSalida(sid) {
+      return canGrant(sid) || (hasMe() && role() == 'sistemas' && sid != me().sid && !(staffRole(sid) in ['admin', 'fundador']));
+    }
     function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
     match /meta/setup {
@@ -107,11 +111,11 @@ service cloud.firestore {
     // Marcas: cada quien crea las suyas; gerencia, jefes y encargadas pueden leerlas
     match /marks/{id} {
       allow read: if hasMe() && (resource.data.sid == me().sid
-        || role() in ['admin', 'jefe', 'fundador', 'encargada'] || canVerPlanilla());
+        || role() in ['admin', 'jefe', 'fundador', 'encargada', 'sistemas'] || canVerPlanilla());
       allow create: if hasMe() && request.resource.data.sid == me().sid && !('por' in request.resource.data);
       // Salida que da Gerencia (o el jefe del área) a quien olvidó marcarla
-      allow create: if request.resource.data.type == 'salida' && request.resource.data.get('por', '') == me().sid
-        && canGrant(request.resource.data.sid);
+      allow create: if hasMe() && request.resource.data.type == 'salida' && request.resource.data.get('por', '') == me().sid
+        && canSalida(request.resource.data.sid);
       allow update, delete: if isAdmin();
     }
 
@@ -124,16 +128,16 @@ service cloud.firestore {
         && request.resource.data.get('arr', {}).diff(resource.data.get('arr', {})).affectedKeys().hasOnly([me().sid])
         && request.resource.data.get('out', {}).diff(resource.data.get('out', {})).affectedKeys().hasOnly([me().sid])
         && request.resource.data.get('lunch', {}).diff(resource.data.get('lunch', {})).affectedKeys().hasOnly([me().sid]);
-      // Gerencia y jefes pueden registrar la salida de otra persona (solo el mapa de salidas, una a la vez)
-      allow update: if isMgr()
+      // Gerencia, jefes y Sistemas pueden registrar la salida de otra persona (solo el mapa de salidas, una a la vez)
+      allow update: if (isMgr() || (hasMe() && role() == 'sistemas'))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['out'])
         && request.resource.data.get('out', {}).diff(resource.data.get('out', {})).affectedKeys().size() == 1;
     }
 
-    // Salidas que marcó Gerencia o un jefe: la persona ve el aviso y confirma que lo leyó
+    // Salidas que marcó Gerencia, un jefe o Sistemas: la persona ve el aviso y confirma que lo leyó
     match /salidasGer/{id} {
-      allow read: if hasMe() && (resource.data.sid == me().sid || isMgr());
-      allow create: if hasMe() && request.resource.data.por == me().sid && canGrant(request.resource.data.sid)
+      allow read: if hasMe() && (resource.data.sid == me().sid || isMgr() || role() == 'sistemas');
+      allow create: if hasMe() && request.resource.data.por == me().sid && canSalida(request.resource.data.sid)
         && request.resource.data.keys().hasOnly(['sid', 'day', 'hm', 'ent', 'por', 'at', 'visto'])
         && request.resource.data.visto == null;
       allow update: if hasMe() && resource.data.sid == me().sid && onlyKeys(['visto']);
