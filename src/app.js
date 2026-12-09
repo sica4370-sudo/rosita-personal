@@ -1,6 +1,6 @@
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, connectAuthEmulator, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath, getCountFromServer } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
@@ -212,14 +212,12 @@ function startListeners() {
   // Última conexión: Gerencia la ve de todos; cada jefe, solo de la gente de su área
   if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
   else if (role() === 'jefe') { S.visto = {}; teamGente().forEach(p => S.unsub.push(onSnapshot(D('visto', p.id), s => { if (s.exists()) S.visto[p.id] = s.data(); else delete S.visto[p.id]; rerender(); }, () => { }))); }
-  S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(40)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
+  S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(25)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
   S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); }, e => console.error('avisos', e)));
   S.unsub.push(onSnapshot(C('notes'), s => { S.notes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }));
   S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; if (!s.metadata.fromCache) healDay(); rerender(); }));
-  S.unsub.push(onSnapshot(C('directory'), s => {
-    S.dir = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.active !== false);
-    const me = S.dir.find(x => x.id === S.me.id); if (me && me.photo) S.me.photo = me.photo; rerender();
-  }));
+  // El directorio (nombres y fotos) ya se leyó al abrir la app (loadPublic): no se escucha en vivo para no releerlo
+  // en cada celular cada vez que alguien cambia su foto. Los cambios se ven al volver a abrir la app.
   S.unsub.push(onSnapshot(D('arena', 'actual'), s => { S.arena = s.exists() ? s.data() : null; rerender(); }, () => { S.arena = null; }));
   const yday = addDays(day, -1);
   S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), s => {
@@ -260,9 +258,15 @@ function startListeners() {
 // Historial de llegadas para las rachas (una sola lectura al entrar; hoy llega en vivo)
 async function loadHist() {
   try {
-    const from = addDays(nowParts().day, -VENTANA), s = await getDocs(query(C('days'), where(documentId(), '>=', from)));
-    S.hist = Object.fromEntries(s.docs.map(d => [d.id, (d.data() || {}).arr || {}]));
-    S.histStart = s.docs.map(d => d.id).sort()[0] || nowParts().day;
+    // Los días ya cerrados se guardan en el celular: al abrir la app solo se leen los últimos 3 días
+    const hoy = nowParts().day, from = addDays(hoy, -VENTANA), K = 'rp_hist_v1';
+    let cache = {}; try { cache = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { cache = {}; }
+    const viejos = Object.fromEntries(Object.entries(cache.d || {}).filter(([d]) => d >= from && d < addDays(hoy, -2)));
+    const desde = cache.v === 1 && cache.desde && cache.desde <= from ? addDays(hoy, -2) : from;
+    const s = await getDocs(query(C('days'), where(documentId(), '>=', desde)));
+    S.hist = { ...viejos, ...Object.fromEntries(s.docs.map(d => [d.id, (d.data() || {}).arr || {}])) };
+    S.histStart = Object.keys(S.hist).sort()[0] || hoy;
+    try { localStorage.setItem(K, JSON.stringify({ v: 1, desde: cache.v === 1 && cache.desde ? (cache.desde < from ? from : cache.desde) : from, d: S.hist })); } catch (e) { }
     RK = null; rerender(); setTimeout(checkBadges, 300);
   } catch (e) { console.error(e); }
 }
@@ -693,20 +697,47 @@ function observeSeen() {
   if (!('IntersectionObserver' in window) || !S.me || S.tab !== 'inicio') return;
   if (!SEEN_IO) SEEN_IO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { SEEN_IO.unobserve(e.target); const id = e.target.dataset.post; setTimeout(() => markSeen(id), 700); } }), { threshold: 0.5 });
   SEEN_IO.disconnect();
-  document.querySelectorAll('article[data-post]').forEach(el => { const it = S.posts.find(x => x.id === el.dataset.post); if (it && it.by !== S.me.id && !(it.seen || {})[S.me.id] && !seenSent[it.id]) SEEN_IO.observe(el); });
+  document.querySelectorAll('article[data-post]').forEach(el => { const it = S.posts.find(x => x.id === el.dataset.post); if (it && it.by !== S.me.id && !yaVi(it) && !seenSent[it.id]) SEEN_IO.observe(el); });
 }
+// Desde dic 2026 el "visto" va aparte (posts/{id}/vistos/{persona}) para que cada vista no vuelva a mandar la publicación
+// a todos los celulares abiertos (eso gastaba la cuota diaria de lecturas). Las publicaciones viejas conservan su mapa seen.
+const VIS_KEY = () => 'rp_vis_' + (S.me ? S.me.id : '');
+const visLocal = () => { try { return JSON.parse(localStorage.getItem(VIS_KEY()) || '{}'); } catch (e) { return {}; } };
+const yaVi = it => !!((it.seen || {})[S.me.id] || visLocal()[it.id]);
 async function markSeen(id) {
-  const it = S.posts.find(x => x.id === id); if (!it || it.by === S.me.id || (it.seen || {})[S.me.id] || seenSent[id] || document.hidden) return;
+  const it = S.posts.find(x => x.id === id); if (!it || it.by === S.me.id || yaVi(it) || seenSent[id] || document.hidden) return;
   seenSent[id] = 1;
-  try { await updateDoc(D('posts', id), { [`seen.${S.me.id}`]: Date.now() }); } catch (e) { console.error(e); delete seenSent[id]; }
+  try {
+    await setDoc(D('posts', id, 'vistos', S.me.id), { at: Date.now() });
+    const v = visLocal(); v[id] = 1; const ids = Object.keys(v); if (ids.length > 300) ids.slice(0, ids.length - 300).forEach(k => delete v[k]);
+    try { localStorage.setItem(VIS_KEY(), JSON.stringify(v)); } catch (e) { }
+    if (S.vcount && S.vcount[id] != null) S.vcount[id]++;
+  } catch (e) { console.error(e); delete seenSent[id]; }
+}
+// Quién la vio: mapa viejo + los vistos nuevos (se leen solo al abrir la lista)
+const vistosDe = it => ({ ...(it.seen || {}), ...((S.vistos || {})[it.id] || {}) });
+async function cargarVistos(id) {
+  try { const s = await getDocs(C('posts', id, 'vistos')); S.vistos = S.vistos || {}; S.vistos[id] = Object.fromEntries(s.docs.map(d => [d.id, d.data().at || 0])); rerender(); } catch (e) { console.error('vistos', e); }
+}
+// Cuántos la vieron: solo para quien la publicó y quienes dirigen; un conteo por publicación y por sesión
+const verConteo = it => it.by === S.me.id || canLead();
+function conteoVistos(it) {
+  S.vcount = S.vcount || {}; S.vpide = S.vpide || {};
+  const viejos = Object.keys(it.seen || {}).filter(sid => sid !== it.by).length;
+  if (!verConteo(it)) return viejos;
+  if (S.vcount[it.id] == null && !S.vpide[it.id]) {
+    S.vpide[it.id] = 1;
+    getCountFromServer(C('posts', it.id, 'vistos')).then(r => { S.vcount[it.id] = r.data().count; rerender(); }).catch(() => { });
+  }
+  return viejos + (S.vcount[it.id] || 0);
 }
 // Quiénes deberían ver una publicación (para "faltan por verlo")
 const audienceOf = it => Object.values(S.staff).filter(p => p.active !== false && p.id !== it.by && (it.kind !== 'anuncio' || !it.aud || it.aud === 'all' || p.store === it.aud));
 function seenSheet(sh) {
   const it = S.posts.find(x => x.id === sh.id); if (!it) return '';
-  const seen = Object.entries(it.seen || {}).filter(([sid]) => P(sid)).sort((a, b) => b[1] - a[1]);
+  const vm = vistosDe(it), seen = Object.entries(vm).filter(([sid]) => P(sid) && sid !== it.by).sort((a, b) => b[1] - a[1]);
   const boss = it.by === S.me.id || isAdmin() || isMgr();
-  const faltan = boss ? audienceOf(it).filter(p => !(it.seen || {})[p.id]).sort((a, b) => storeN(a.store).localeCompare(storeN(b.store))) : [];
+  const faltan = boss ? audienceOf(it).filter(p => !vm[p.id]).sort((a, b) => storeN(a.store).localeCompare(storeN(b.store))) : [];
   const row = (p, t) => `<button class="lrow vrow" data-prof="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0;text-align:left"><b>${esc(p.n)}</b><small>${esc(isSup(p) ? (p.puesto || '') : storeN(p.store))}</small></div>${t ? `<small class="vt">${ago(t)}</small>` : ''}</button>`;
   return sheetWrap(`<div class="chead"><b>👁️ Visto por ${seen.length}</b><button class="cx" data-close>✕</button></div>
     ${seen.length ? `<div class="lcard">${seen.map(([sid, t]) => row(dirP(sid), t)).join('')}</div>` : '<div class="cempty"><small>Todavía nadie la ha visto.</small></div>'}
@@ -809,7 +840,7 @@ const cleanUrl = () => { try { history.replaceState(null, '', location.pathname)
 
 function postCard(it) {
   const u = S.me, p = dirP(it.by), mine = rxOf((it.likedBy || {})[u.id]), { n, top } = rxSummary(it), open = S.rxOpen === it.id;
-  const nc = Math.max(0, it.nc || 0), ns = Object.keys(it.seen || {}).filter(sid => sid !== it.by).length, lc = it.lastC;
+  const nc = Math.max(0, it.nc || 0), ns = conteoVistos(it), lc = it.lastC;
   let body = '', badge = '';
   if (it.kind === 'anuncio') {
     badge = `<span class="rt ${it.aud && it.aud !== 'all' ? 'enc' : 'jef'}">📣 ${it.aud && it.aud !== 'all' ? esc(storeN(it.aud)) : 'Toda la empresa'}</span>`;
@@ -871,8 +902,8 @@ function postCard(it) {
   return `<article class="post" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div>${body}
   ${n || nc || ns || it.claps ? `<div class="pstat"><span class="pml">${n ? `<b class="rxsum"><span>${top.join('')}</span> ${n === 1 && mine ? 'Tú' : mine ? `Tú y ${n - 1} más` : n}</b>` : ''}${it.claps ? `<span>${n ? ' · ' : ''}👏 ${it.claps}</span>` : ''}</span>
     <span class="pmr">${nc ? `<button class="mlink" data-com="${it.id}">${nc} ${nc === 1 ? 'comentario' : 'comentarios'}</button>` : ''}${ns ? `<button class="mlink" data-seen="${it.id}">👁️ Visto por ${ns}</button>` : ''}</span></div>` : ''}
-  <div class="pact rxwrap fbact">${open ? `<div class="rxbar">${RX.map(([e, l]) => `<button data-rxe="${e}" data-rxp="${it.id}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
-    <button type="button" data-rx="${it.id}" class="rxbtn ${mine ? 'on' : ''}">${mine ? `<span class="rxe">${mine}</span>${(RX.find(x => x[0] === mine) || [0, 'Reaccionaste'])[1]}` : `${ico('heart')}Reaccionar`}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn cbtn">${ico('comment')}Comentar</button></div>
+  <div class="pact rxwrap fbact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
+    <button type="button" data-rx="${it.id}" class="rxbtn ${mine ? 'on' : ''}">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>${(RX.find(x => x[0] === mine) || [0, 'Reaccionaste'])[1]}` : `${ico('heart')}Reaccionar`}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn cbtn">${ico('comment')}Comentar</button></div>
   ${lc && nc ? `<button class="cprev" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cpv">${av(dirP(lc.by))}<span class="cbub"><b>${esc(lc.by === u.id ? 'Tú' : handle(lc.by))}</b><span class="cline">${esc(lc.tx)}</span></span></span></button>` : ''}</article>`;
 }
 function llegadasCard() {
@@ -2759,6 +2790,40 @@ function bvConfeti() {
 }
 
 /* ================== EVENTOS ================== */
+// ---- Reacciones al estilo de las redes: mantener presionado, deslizar y soltar sobre la que quieres ----
+async function ponerRx(id, e) {
+  const it = S.posts.find(x => x.id === id); if (!it) return;
+  const cur = rxOf((it.likedBy || {})[S.me.id]), lb = { ...(it.likedBy || {}) }, off = cur === e;
+  if (off) delete lb[S.me.id]; else lb[S.me.id] = e; it.likedBy = lb; S.rxOpen = null; S.rxPop = off ? null : id; repaintPost(id);
+  if (!off && navigator.vibrate) try { navigator.vibrate(12); } catch (er) { }
+  setTimeout(() => { if (S.rxPop === id) S.rxPop = null; }, 700);
+  try { await updateDoc(D('posts', id), { [`likedBy.${S.me.id}`]: off ? deleteField() : e }); if (!off && !cur) avisar([{ to: it.by, type: 'rx', post: id, tx: e }]); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
+}
+const RXH = { t: null, id: null, open: false, skip: false, hov: null };
+function rxHov(x, y) {
+  const el = document.elementFromPoint(x, y), b = el && el.closest('[data-rxe]');
+  document.querySelectorAll('.rxbar button.hov').forEach(z => { if (z !== b) z.classList.remove('hov'); });
+  if (b && !b.classList.contains('hov')) { b.classList.add('hov'); if (navigator.vibrate) try { navigator.vibrate(5); } catch (er) { } }
+  RXH.hov = b ? b.dataset.rxe : null;
+}
+document.addEventListener('pointerdown', e => {
+  RXH.skip = false; const b = e.target.closest('[data-rx]'); if (!b) return;
+  RXH.id = b.dataset.rx; RXH.open = false; RXH.hov = null; clearTimeout(RXH.t);
+  // La barra se agrega sin redibujar el botón, para no perder el dedo que sigue presionando
+  RXH.t = setTimeout(() => {
+    RXH.open = true; RXH.skip = true; const prev = S.rxOpen; if (prev && prev !== RXH.id) { S.rxOpen = null; repaintPost(prev); }
+    S.rxOpen = RXH.id; const w = b.closest('.rxwrap'), it = S.posts.find(x => x.id === RXH.id), mine = it && rxOf((it.likedBy || {})[S.me.id]);
+    if (w && !w.querySelector('.rxbar')) w.insertAdjacentHTML('afterbegin', `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${RXH.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>`);
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (er) { }
+  }, 380);
+});
+document.addEventListener('pointermove', e => { if (RXH.open) rxHov(e.clientX, e.clientY); });
+document.addEventListener('pointerup', e => {
+  clearTimeout(RXH.t);
+  if (RXH.open) { RXH.open = false; if (RXH.hov) { const h = RXH.hov; RXH.hov = null; ponerRx(RXH.id, h); } }
+});
+document.addEventListener('pointercancel', () => { clearTimeout(RXH.t); RXH.open = false; });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-rx], .rxbar')) e.preventDefault(); });
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-bgclose],.rcard'); if (!t) return;
   if (t.hasAttribute('data-bgclose') && e.target !== t) return;
@@ -2907,7 +2972,7 @@ document.addEventListener('click', async e => {
   if (d.csend !== undefined) return sendCom();
   if (d.creply) { const el = $('#c_tx'); if (el) { const tag = '@' + handle(d.creply) + ' '; if (!el.value.startsWith(tag)) el.value = tag + el.value; el.focus(); el.setSelectionRange(el.value.length, el.value.length); } return; }
   if (d.cdel) { if (!confirmDel()) return; return delCom(d.cdel); }
-  if (d.seen) { S.sheet = { kind: 'seen', id: d.seen }; render(); return; }
+  if (d.seen) { S.sheet = { kind: 'seen', id: d.seen }; render(); cargarVistos(d.seen); return; }
   if (d.prof) return openProf(d.prof);
   if (d.pback !== undefined) { const b = S.sheet && S.sheet.back; if (b && b.kind === 'coms') return openComs(b.id); S.sheet = b || null; render(); return; }
   if (d.gopost) return goPost(d.gopost);
@@ -2947,12 +3012,9 @@ document.addEventListener('click', async e => {
     S.busy = true; render(); try { const ref = await addDoc(C('posts'), { kind: 'reco', by: S.me.id, to: sh.to, cat: sh.cat, tx: sh.tx, at: serverTimestamp(), likedBy: {} }); S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast(`👏 Reconociste a ${first(P(sh.to).n)}`); avisar([{ to: sh.to, type: 'reco', post: ref.id, tx: sh.tx }]); } catch (er) { console.error(er); S.busy = false; sh.err = 'No se pudo publicar'; render(); } return;
   }
   if (d.lmore) { S.ligaOpen = S.ligaOpen === d.lmore ? null : d.lmore; repaintPost(d.lmore); return; }
-  if (d.rx) { const prev = S.rxOpen; S.rxOpen = prev === d.rx ? null : d.rx; if (prev && prev !== d.rx) repaintPost(prev); repaintPost(d.rx); return; }
-  if (d.rxe) { const id = d.rxp, it = S.posts.find(x => x.id === id); if (!it) return;
-    const cur = rxOf((it.likedBy || {})[S.me.id]), lb = { ...(it.likedBy || {}) }, off = cur === d.rxe;
-    if (off) delete lb[S.me.id]; else lb[S.me.id] = d.rxe; it.likedBy = lb; S.rxOpen = null; repaintPost(id);
-    try { await updateDoc(D('posts', id), { [`likedBy.${S.me.id}`]: off ? deleteField() : d.rxe }); if (!off && !cur) avisar([{ to: it.by, type: 'rx', post: id, tx: d.rxe }]); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
-    return; }
+  // Toque corto: ❤️ (o quita tu reacción). Mantener presionado abre la barra de reacciones (ver rxHold abajo)
+  if (d.rx) { if (RXH.skip) { RXH.skip = false; return; } const it = S.posts.find(x => x.id === d.rx); if (!it) return; const cur = rxOf((it.likedBy || {})[S.me.id]); return ponerRx(d.rx, cur || RX[0][0]); }
+  if (d.rxe) { return ponerRx(d.rxp, d.rxe); }
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
   if (d.clap) { const it = S.posts.find(x => x.id === d.clap); it.claps = (it.claps || 0) + 1; S._keepScroll = true; render(); toast('👏 Aplaudiste'); try { await updateDoc(D('posts', d.clap), { claps: it.claps }); } catch (er) { } return; }
   if (d.pdel) { if (!confirmDel()) return; try { await deleteDoc(D('posts', d.pdel)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }

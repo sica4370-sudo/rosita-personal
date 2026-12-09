@@ -211,6 +211,13 @@ service cloud.firestore {
         && request.resource.data.get('nc', 0) - resource.data.get('nc', 0) in [-1, 0, 1];
       allow delete: if isAdmin() || (hasMe() && resource.data.by == me().sid);
 
+      // Quién la vio: cada quien anota solo su propia vista (va aparte para no releer la publicación en todos los celulares)
+      match /vistos/{sid} {
+        allow read: if hasMe();
+        allow create, update: if hasMe() && me().sid == sid && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at is int;
+      }
+
       // Comentarios: todo el equipo comenta (también las asesoras); cada quien borra los suyos
       match /comments/{cid} {
         allow read: if hasMe();

@@ -446,3 +446,18 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .hcab{display:flex;align-items:center;font-size:12px;color:#737373;margin:3px 0}.hcab span{width:44px}.hcab em{font-size:12px}
 .hcrow{align-items:flex-start}.hcbtn{display:flex;gap:8px;margin-top:8px}.hcbtn .st{border:0;cursor:pointer;padding:7px 14px;font-size:13px}
 .mias{margin-top:6px}.mias div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid rgba(0,0,0,.05);font-size:13px}.mias div b{font-weight:600}
+
+/* Reacciones animadas: mantener presionado abre la barra; cada emoji entra con rebote, crece al pasar el dedo y salta al elegirlo */
+.pact .rxbtn{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
+.rxbar{padding:6px 8px;gap:4px;border-radius:99px;animation:rxin .18s ease-out}
+.rxbar button{animation:rxpop .42s cubic-bezier(.3,1.7,.5,1) backwards;animation-delay:calc(var(--i,0) * 35ms);transition:transform .14s cubic-bezier(.3,1.6,.5,1);position:relative;-webkit-touch-callout:none;user-select:none}
+.rxbar button.hov{transform:translateY(-10px) scale(1.6)!important;z-index:2}
+.rxbar button.hov::after{content:attr(data-l);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%) scale(.62);transform-origin:bottom center;background:rgba(31,20,32,.88);color:#fff;font-size:15px;font-weight:700;white-space:nowrap;padding:4px 10px;border-radius:99px;pointer-events:none}
+.rxbar button.hov,.rxbar button:hover{animation:rxjig .5s ease-in-out infinite}
+.rxbar:has(.hov) button:not(.hov){scale:.88}
+.pact .rxbtn .rxe.pop{display:inline-block;animation:rxbump .55s cubic-bezier(.3,1.8,.5,1)}
+@keyframes rxpop{0%{transform:translateY(14px) scale(.3);opacity:0}100%{transform:none;opacity:1}}
+@keyframes rxjig{0%,100%{rotate:0deg}25%{rotate:-9deg}75%{rotate:9deg}}
+@keyframes rxbump{0%{transform:scale(.2) translateY(6px)}55%{transform:scale(1.6) translateY(-4px)}100%{transform:none}}
+@media (hover:hover){.rxbar button:hover{transform:translateY(-8px) scale(1.45)}}
+@media (prefers-reduced-motion:reduce){.rxbar button,.pact .rxbtn .rxe.pop,.rxbar button.hov{animation:none}}
