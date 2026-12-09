@@ -160,6 +160,10 @@ const isSup = (p = S.me) => !!p && SUP.includes(p.role);
 const canSeeLive = () => ['admin', 'jefe', 'fundador', 'sistemas'].includes(role());
 // Quién puede dar la salida a quien olvidó marcarla: Gerencia, jefes (de su área) y Sistemas (a todo el personal)
 const canSal = () => isMgr() || role() === 'sistemas';
+// Jefa de Ventas: asigna horarios y ve a todo el personal de tiendas
+const isJefeVentas = () => role() === 'jefe' && !!S.me && S.me.dept === 'ventas';
+// Roles que solo Gerencia puede dar o quitar
+const ROLES_ALTOS = ['admin', 'fundador', 'jefe', 'sistemas'];
 
 /* ================== ARRANQUE ================== */
 async function boot() {
@@ -205,7 +209,9 @@ function startListeners() {
   stopListeners();
   const day = nowParts().day;
   markVisto();
-  if (isAdmin() || role() === 'jefe') S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
+  // Última conexión: Gerencia la ve de todos; cada jefe, solo de la gente de su área
+  if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
+  else if (role() === 'jefe') { S.visto = {}; teamGente().forEach(p => S.unsub.push(onSnapshot(D('visto', p.id), s => { if (s.exists()) S.visto[p.id] = s.data(); else delete S.visto[p.id]; rerender(); }, () => { }))); }
   S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(40)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
   S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); }, e => console.error('avisos', e)));
   S.unsub.push(onSnapshot(C('notes'), s => { S.notes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }));
@@ -220,7 +226,11 @@ function startListeners() {
     const all = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at));
     S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); if (!s.metadata.fromCache) { S.myMarksOk = true; healDay(); } rerender();
   }));
-  if (canSeeLive()) S.unsub.push(onSnapshot(query(C('marks'), where('day', 'in', [yday, day])), s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
+  // Marcas de todos: Gerencia, fundadores, Sistemas y la jefa de Ventas; los demás jefes, solo las de su área
+  const liveQ = !canSeeLive() ? null : (role() !== 'jefe' || isJefeVentas()) ? query(C('marks'), where('day', 'in', [yday, day]))
+    : (ids => ids.length ? query(C('marks'), where('sid', 'in', ids), where('day', 'in', [yday, day])) : null)(teamGente().map(p => p.id).slice(0, 30));
+  if (!liveQ) S.liveMarks = [];
+  if (liveQ) S.unsub.push(onSnapshot(liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
@@ -1574,7 +1584,7 @@ async function xDecidir(id, ok) {
    - Asignación de cada persona (staff.asig): un turno por día de la semana que vale mes a mes hasta que se cambie.
    - Cada cambio de la jefa queda en hcambios como "pendiente" y se aplica cuando Gerencia lo aprueba. Si es para una fecha futura
      se guarda en staff.asigN / asigNDesde y se activa solo ese día. */
-const canAsig = () => isAdmin() || role() === 'jefe';
+const canAsig = () => isAdmin() || isJefeVentas();
 const asigGente = () => teamGente().filter(p => p.store !== 'of');
 const hcPend = () => (S.hcam || []).filter(c => c.estado === 'pendiente');
 // Horario de la tienda para asignar días: el aprobado o, si aún no tiene, el que está esperando aprobación
@@ -1877,7 +1887,7 @@ async function saveDarSal() {
   try {
     const b = writeBatch(db);
     b.set(doc(C('marks')), { sid: sh.sid, type: 'salida', day: sh.day, hm, min: toMin(hm), at: serverTimestamp(), store: p.store || '', gps: { ok: false }, late: 0, por: S.me.id });
-    b.set(D('days', sh.day), { out: { [sh.sid]: hm } }, { merge: true });
+    b.set(D('days', sh.day), { out: { [sh.sid]: hm }, outPor: { sid: sh.sid, por: S.me.id } }, { merge: true });
     b.set(doc(C('salidasGer')), { sid: sh.sid, day: sh.day, hm, ent: sh.ent, por: S.me.id, at: serverTimestamp(), visto: null });
     b.set(doc(C('avisos')), { to: sh.sid, from: S.me.id, type: 'salida', post: null, c: false, tx: `No marcaste tu salida el ${diaLargo(sh.day)}. Se registró por ti a las ${hm12(hm)}`, at: serverTimestamp(), read: false, sent: false });
     await b.commit();
@@ -1927,7 +1937,8 @@ async function salGerOk() {
 }
 function viewLive() {
   const day = nowParts().day, T = S.today || {}, arr = T.arr || {}, out = T.out || {}, lunch = T.lunch || {};
-  const ppl = Object.values(S.staff).filter(p => p.active !== false && !['admin', 'fundador'].includes(p.role));
+  // Cada jefe ve solo a la gente de su área (la jefa de Ventas, a todas las tiendas)
+  const ppl = Object.values(S.staff).filter(p => p.active !== false && !['admin', 'fundador'].includes(p.role) && (role() !== 'jefe' || canGrant(p.id) || (isJefeVentas() && p.dept === 'ventas')));
   const exp = ppl.filter(p => expected(p, day, arr));
   const pres = exp.filter(p => arr[p.id]), late = exp.filter(p => arr[p.id] && arr[p.id].late > 0), npm = nowParts().min;
   const miss = exp.filter(p => { const h = horDe(p, day); return !arr[p.id] && h && !h.flex && npm > toMin(h.ini) + (h.tol || 5); });
@@ -2135,7 +2146,7 @@ function sheetHtml() {
     return sheetWrap(`<div style="text-align:center"><div class="npreview"><div class="nbub big"><p>${esc(n.tx)}</p></div>${av(p)}</div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
     <div class="nrxbar">${RX.map(([e, l]) => `<button data-nrx="${e}" class="${(n.rx || {})[S.me.id] === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>
     ${Object.keys(n.rx || {}).length ? `<div class="sub" style="margin:2px 0 0">${Object.keys(n.rx).length} ${Object.keys(n.rx).length === 1 ? 'reacción' : 'reacciones'}</div>` : ''}
-    <button class="peek" data-prof="${sh.id}">Ver perfil</button>${isMgr() ? '<button class="peek" data-nhide style="color:var(--warn)">Ocultar esta nota</button>' : ''}<button class="wide ghost" data-close>Cerrar</button></div>`);
+    <button class="peek" data-prof="${sh.id}">Ver perfil</button>${isAdmin() || canGrant(sh.id) ? '<button class="peek" data-nhide style="color:var(--warn)">Ocultar esta nota</button>' : ''}<button class="wide ghost" data-close>Cerrar</button></div>`);
   }
   return '';
 }
@@ -2147,16 +2158,20 @@ function codSugerido(store, role) {
 }
 function userSheet(sh) {
   const u = sh.u || {}, isNew = !sh.id, hs = Object.values(S.horarios);
-  const roles = ROLE_ORDER.filter(r => isAdmin() || !['admin', 'fundador'].includes(r));
+  // Solo Gerencia da o quita roles altos; Sistemas tampoco cambia el rol ni el área de un jefe o de Sistemas
+  const fijo = !isAdmin() && ROLES_ALTOS.includes(u.role);
+  const roles = fijo ? [u.role] : ROLE_ORDER.filter(r => isAdmin() || !ROLES_ALTOS.includes(r));
+  const deptDef = u.dept || (['asesora', 'encargada'].includes(u.role || 'asesora') ? 'ventas' : '');
   return sheetWrap(`<h4>${isNew ? 'Crear usuario' : 'Editar usuario'}</h4><div class="sub">${isNew ? 'Al guardar, la persona aparece en la pantalla de ingreso' : esc(u.n)}</div>
   <label class="lbl">Nombre completo</label><input id="u_n" class="fin" value="${esc(u.n || '')}" placeholder="Ej.: Elizabeth Pérez">
   <label class="lbl">Nombre completo <span style="font-weight:400;color:#737373">(para la planilla)</span></label><input id="u_nc" class="fin" value="${esc(u.nc || '')}" placeholder="Lo llena la persona al entrar">
   <label class="lbl">Código de colaborador</label><input id="u_cod" class="fin" value="${esc(u.cod || (isNew ? codSugerido(u.store || 'of', u.role) : ''))}" placeholder="${esc(codSugerido(u.store || 'of', u.role))}" style="text-transform:uppercase">
   <div class="rsmall" style="margin:-4px 0 8px">Se asigna solo (DLR + tienda donde empieza + número). Es de la persona: no cambia aunque la muevan de tienda.</div>
   <label class="lbl">Puesto</label><input id="u_p" class="fin" value="${esc(u.puesto || '')}" placeholder="Ej.: Asesora de ventas">
-  <label class="lbl">Rol en la app</label><select id="u_r" class="fin">${roles.map(r => opt(r, ROLES[r].l, u.role || 'asesora')).join('')}</select>
+  <label class="lbl">Rol en la app</label><select id="u_r" class="fin"${fijo ? ' disabled' : ''}>${roles.map(r => opt(r, ROLES[r].l, u.role || 'asesora')).join('')}</select>
   <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[u.role || 'asesora'].d)}</div>
-  <label class="lbl">Departamento</label><select id="u_d" class="fin">${Object.entries(DEPTS).map(([k, l]) => opt(k, l, u.dept || 'ventas')).join('')}</select>
+  <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select>
+  ${fijo ? '<div class="rsmall" style="margin:-4px 0 8px">El rol y el área de jefes y Sistemas solo los cambia Gerencia.</div>' : ''}
   <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store || 'of')).join('')}</select>
   <label class="lbl">Horario</label><select id="u_h" class="fin">${horOpts(u.horario || suggestHor(u.store || 'of'), u)}</select>
   <label class="lbl">Día de descanso</label><select id="u_ds" class="fin">${opt(-1, 'Según su horario (sin día fijo)', u.descanso ?? -1)}${DIAS.map((d, i) => opt(i, d, u.descanso ?? -1)).join('')}</select>
@@ -2428,7 +2443,8 @@ async function preqCancelSiHay(sid) {
   try { const b = writeBatch(db); b.update(D('pinReq', sid), { estado: 'cancelada' }); b.delete(D('pinReqK', sid)); await b.commit(); } catch (e) { console.error('cancelar pinReq', e); }
 }
 // Gerencia / Sistemas: solicitudes pendientes (Gestión → Personas)
-const preqPend = () => canUsers() ? (S.pinReqs || []) : [];
+// Sistemas no autoriza PIN de Gerencia ni de fundadores (solo Gerencia)
+const preqPend = () => canUsers() ? (S.pinReqs || []).filter(r => isAdmin() || !isSup(S.staff[r.id])) : [];
 function pinReqsCard() {
   const xs = preqPend(); if (!xs.length) return '';
   return `<div class="h3" style="margin-top:0">🔑 Piden un PIN nuevo <span>${xs.length}</span></div><div class="lcard" style="margin-bottom:12px">${xs.map(x => { const p = dirP(x.id); return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || x.id)}</b><small>${esc(storeN(p.store))} · desde ${esc(x.dev || 'un celular')} · ${ago(tsMs(x.at))}</small></div><button class="st g" style="border:0;cursor:pointer" data-preqok="${x.id}" ${S.busy ? 'disabled' : ''}>Autorizar</button><button class="st" style="border:0;cursor:pointer;background:var(--warn-bg);color:var(--warn);margin-left:4px" data-preqno="${x.id}" ${S.busy ? 'disabled' : ''}>No</button></div>`; }).join('')}</div>
@@ -2553,6 +2569,7 @@ async function saveUser() {
   sh.u = { ...(sh.u || {}), ...f };
   if (f.n.length < 3) { sh.err = 'Escribe el nombre completo'; return render(); }
   if (!sh.id && !/^\d{4}$/.test(f.pin)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
+  if (!f.dept) { sh.err = 'Elige el departamento: de él depende a quién le aprueba permisos un jefe'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
     if (!f.cod) f.cod = (sh.id && S.staff[sh.id] && S.staff[sh.id].cod) || codSugerido(f.store, f.role);
@@ -2794,7 +2811,7 @@ document.addEventListener('click', async e => {
   }
   // gestión
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
-  if (d.uedit) { S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
+  if (d.uedit) { if (!isAdmin() && isSup(S.staff[d.uedit])) { toast('A Gerencia y fundadores solo los edita Gerencia'); return; } S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
   // horas extra con autorización
   if (d.xpedir !== undefined) { S.sheet = { kind: 'xpedir' }; render(); return; }
