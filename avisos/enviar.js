@@ -28,9 +28,44 @@ function gtNow() {
 const snip = (s, n = 110) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0);
 
+// Vuelta liviana: si no hay nada que hacer, termina sin leer a todo el personal (cuida la cuota diaria gratis de Firestore).
+// Una vuelta completa se hace si hay avisos o publicaciones nuevas, solicitudes, permisos por avisar, tareas del día,
+// alguien está por entrar (racha en peligro) o pasaron 30 min desde la última completa.
+const COMPLETA_CADA = 30 * 60e3;
+async function hayTrabajo(meta, G, now, addD) {
+  const razones = [];
+  if (!meta.full || now - meta.full >= COMPLETA_CADA) razones.push("cada 30 min");
+  if (G.h >= 7 && meta.ausHoy !== G.day) razones.push("resumen de ausencias");
+  if (G.h >= 8 && meta.cumple !== G.day) razones.push("cumpleaños");
+  if (G.min >= 7 * 60 + 20 && meta.rachasRep !== G.day) razones.push("reporte de rachas");
+  const v = meta.ventanas;
+  if (!v || v.day !== G.day) razones.push("ventanas de entrada");
+  else if ((v.w || []).some(({ a, b }) => G.min >= a - 5 && G.min <= b)) razones.push("alguien está por entrar");
+  if (razones.length) return razones;
+  const last = meta.last || now - 10 * 60e3;
+  const [av, po, pr, cs] = await Promise.all([
+    db.collection("avisos").where("sent", "==", false).limit(1).get(),
+    db.collection("posts").where("at", ">", Timestamp.fromMillis(last)).limit(1).get(),
+    db.collection("pinReq").where("estado", "==", "pendiente").get(),
+    db.collection("cambios").where("rest", ">=", addD(G.day, -3)).get()]);
+  if (!av.empty) razones.push("avisos");
+  if (!po.empty) razones.push("publicaciones");
+  if (pr.docs.some(d => !d.data().avisado)) razones.push("PIN");
+  if (cs.docs.some(d => { const c = d.data(); return c.av !== c.estado; })) razones.push("permisos");
+  return razones;
+}
+
 (async () => {
   const now = Date.now(), G = gtNow();
-  const [staffS, privS, metaS] = await Promise.all([db.collection("staff").get(), db.collection("privado").get(), db.doc("meta/push").get()]);
+  const metaS = await db.doc("meta/push").get();
+  {
+    const addD = (ds, n) => { const d = new Date(ds + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    const r = await hayTrabajo(metaS.exists ? metaS.data() : {}, G, now, addD);
+    if (!r.length && !process.env.FORZAR) { console.log("Nada nuevo: vuelta liviana."); return; }
+    console.log("Vuelta completa: " + r.join(", "));
+  }
+  const [staffS, privS] = await Promise.all([db.collection("staff").get(), db.collection("privado").get()]);
+  let storesP = null; const getStores = () => (storesP = storesP || db.collection("stores").get());
   const staff = Object.fromEntries(staffS.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
   // Horarios asignados por la jefa de Ventas con fecha futura: se activan solos al llegar su fecha
   try {
@@ -73,7 +108,7 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
     const addD = (ds, n) => { const d = new Date(ds + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
     const nice = ds => { const d = new Date(ds + "T12:00:00Z"); return `${DC[d.getUTCDay()]} ${d.getUTCDate()} ${MS[d.getUTCMonth()]}`; };
     const MEDIO = { am: "medio día (mañana)", pm: "medio día (tarde)" };
-    const storesS = await db.collection("stores").get(), tienda = id => ((storesS.docs.find(d => d.id === id) || { data: () => ({}) }).data().n || "");
+    const storesS = await getStores(), tienda = id => ((storesS.docs.find(d => d.id === id) || { data: () => ({}) }).data().n || "");
     const esJefe = p => ["jefe", "admin", "fundador"].includes((p || {}).role);
     const admins = activos.filter(p => p.role === "admin").map(p => p.id);
     const quienDecide = c => { const p = staff[c.sid] || {}; return [...admins, ...(esJefe(p) ? [] : activos.filter(j => j.role === "jefe" && j.dept === p.dept).map(j => j.id))].filter(x => x !== c.sid); };
@@ -151,7 +186,7 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
   async function rachas() {
     const RS = require("./rachas-srv");
     const R = await RS.crear(), out = {};
-    const [horS, storeS] = await Promise.all([db.collection("horarios").get(), db.collection("stores").get()]);
+    const [horS, storeS] = await Promise.all([db.collection("horarios").get(), getStores()]);
     const H = Object.fromEntries(horS.docs.map(d => [d.id, d.data()])), stores = Object.fromEntries(storeS.docs.map(d => [d.id, d.data()]));
     // Quien tiene días asignados (horario de su tienda): se arma su horario como una plantilla más, con las horas de cada día
     for (const p of Object.values(staff)) {
@@ -187,6 +222,14 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
       }
     }
     out.peligro = pel;
+    // Horas en que a alguien le toca entrar hoy: en esos ratos se hace la vuelta completa (las demás pueden ser livianas)
+    const w = [];
+    for (const p of activos) {
+      try { if (!R.enRacha(p, H)) continue; const h = H[p.horario], ini = RS.toMin(R.entradaBase(p, h, G.day)); if (ini >= 0) w.push([ini - 15, ini + (h.tol || 5)]); } catch (e) { }
+    }
+    w.sort((a, b) => a[0] - b[0]);
+    const junt = []; for (const x of w) { const l = junt[junt.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else junt.push([...x]); }
+    out.ventanas = { day: G.day, w: junt.map(([a, b]) => ({ a, b })) }; // Firestore no guarda listas dentro de listas
 
     // b) Reporte de rachas de ayer en Rosita Noticias (una vez al día, desde las 7:20 a. m.)
     if (G.min >= 7 * 60 + 20 && meta.rachasRep !== G.day) {
@@ -288,7 +331,7 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
   }
   // 5) Permisos y descansos
   const ausHoy = await ausencias();
-  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now }, { merge: true });
+  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now }, { merge: true });
 
   // 4) Limpieza
   for (const [sid, tks] of Object.entries(malos)) { try { await db.doc("privado/" + sid).update(...[...new Set(tks)].flatMap(t => [new FieldPath("tk", t), FieldValue.delete()])); } catch (e) { console.error("limpieza", e.message); } }

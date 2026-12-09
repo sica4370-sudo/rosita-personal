@@ -37,6 +37,12 @@ service cloud.firestore {
     function canSalida(sid) {
       return canGrant(sid) || (hasMe() && role() == 'sistemas' && sid != me().sid && !(staffRole(sid) in ['admin', 'fundador']));
     }
+    // Jefa de Ventas: asigna horarios por tienda (Gerencia los aprueba)
+    function isJefeVentas() { return hasMe() && role() == 'jefe' && me().dept == 'ventas'; }
+    function canAsig() { return isAdmin() || isJefeVentas(); }
+    // Sistemas no puede dar ni quitar roles altos, ni tocar las cuentas de Gerencia y fundadores
+    function isSis() { return hasMe() && role() == 'sistemas'; }
+    function staffAfter(sid) { return getAfter(/databases/$(db)/documents/staff/$(sid)).data; }
     function onlyKeys(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
     match /meta/setup {
@@ -48,8 +54,11 @@ service cloud.firestore {
     // Directorio público para la pantalla de ingreso (nombre, puesto, tienda, foto)
     match /directory/{sid} {
       allow read: if true;
-      allow write: if canUsers() || firstRun()
+      allow write: if isAdmin() || firstRun()
         || (hasMe() && me().sid == sid && onlyKeys(['photo']));
+      // Sistemas: solo personal que no es Gerencia ni fundador, y con el mismo rol que su ficha
+      allow create, update: if isSis() && !(staffAfter(sid).role in ['admin', 'fundador'])
+        && request.resource.data.get('role', '') == staffAfter(sid).role;
       allow update: if canGrant(sid) && onlyKeys(['store']);
     }
 
@@ -84,7 +93,14 @@ service cloud.firestore {
 
     match /staff/{sid} {
       allow read: if hasMe();
-      allow write: if canUsers() || firstRun();
+      allow write: if isAdmin() || firstRun();
+      // Sistemas: crea y edita personal, pero no da roles altos ni cambia el rol o el área de un jefe o de Sistemas,
+      // y no toca a Gerencia ni a fundadores
+      allow create: if isSis() && !(request.resource.data.role in ['admin', 'fundador', 'jefe', 'sistemas']);
+      allow update: if isSis() && !(resource.data.role in ['admin', 'fundador'])
+        && (resource.data.role in ['jefe', 'sistemas']
+              ? (request.resource.data.role == resource.data.role && request.resource.data.get('dept', '') == resource.data.get('dept', ''))
+              : !(request.resource.data.role in ['admin', 'fundador', 'jefe', 'sistemas']));
       // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda a su gente. Los días y turnos se piden en /hcambios y los aprueba Gerencia
       allow update: if canGrant(sid) && onlyKeys(['store']);
       // Cada quien completa su perfil: cumpleaños y que ya creó su PIN
@@ -95,7 +111,13 @@ service cloud.firestore {
 
     match /uids/{uid} {
       allow read: if signed() && (request.auth.uid == uid || canUsers());
-      allow write: if canUsers() || (firstRun() && request.auth.uid == uid);
+      allow write: if isAdmin() || (firstRun() && request.auth.uid == uid);
+      // Sistemas: la cuenta debe llevar el mismo rol y área que la ficha de la persona (no puede inventar permisos)
+      allow create, update: if isSis() && !(staffAfter(request.resource.data.sid).role in ['admin', 'fundador'])
+        && request.resource.data.role == staffAfter(request.resource.data.sid).role
+        && request.resource.data.get('dept', '') == staffAfter(request.resource.data.sid).get('dept', '')
+        && (resource == null || !(resource.data.role in ['admin', 'fundador']));
+      allow delete: if isSis() && !(resource.data.role in ['admin', 'fundador']);
     }
 
     match /stores/{id} {
@@ -103,15 +125,15 @@ service cloud.firestore {
       allow write: if isAdmin() || firstRun();
     }
 
-    // Cambios de horario: la jefa de área los propone (pendiente) y Gerencia los aprueba; Gerencia también los registra ya aprobados
+    // Cambios de horario: la jefa de Ventas los propone (pendiente) y Gerencia los aprueba; Gerencia también los registra ya aprobados
     match /hcambios/{id} {
-      allow read: if isMgr();
-      allow create: if isMgr() && request.resource.data.por == me().sid
+      allow read: if canAsig();
+      allow create: if canAsig() && request.resource.data.por == me().sid
         && request.resource.data.tipo in ['persona', 'tienda']
         && (request.resource.data.estado == 'pendiente' || (isAdmin() && request.resource.data.estado == 'aprobado'))
         && (request.resource.data.tipo == 'tienda' || canGrant(request.resource.data.sid));
       allow update: if isAdmin()
-        || (isMgr() && resource.data.por == me().sid && resource.data.estado == 'pendiente'
+        || (canAsig() && resource.data.por == me().sid && resource.data.estado == 'pendiente'
             && request.resource.data.estado == 'reemplazado' && onlyKeys(['estado', 'decidedBy', 'decEn']));
     }
 
@@ -120,10 +142,10 @@ service cloud.firestore {
       allow write: if isAdmin() || firstRun();
     }
 
-    // Marcas: cada quien crea las suyas; gerencia, jefes y encargadas pueden leerlas
+    // Marcas: cada quien crea las suyas; las leen Gerencia, fundadores, Sistemas, encargadas, la jefa de Ventas y cada jefe las de su área
     match /marks/{id} {
       allow read: if hasMe() && (resource.data.sid == me().sid
-        || role() in ['admin', 'jefe', 'fundador', 'encargada', 'sistemas'] || canVerPlanilla());
+        || role() in ['admin', 'fundador', 'encargada', 'sistemas'] || isJefeVentas() || canGrant(resource.data.sid) || canVerPlanilla());
       allow create: if hasMe() && request.resource.data.sid == me().sid && !('por' in request.resource.data);
       // Salida que da Gerencia (o el jefe del área) a quien olvidó marcarla
       allow create: if hasMe() && request.resource.data.type == 'salida' && request.resource.data.get('por', '') == me().sid
@@ -140,10 +162,13 @@ service cloud.firestore {
         && request.resource.data.get('arr', {}).diff(resource.data.get('arr', {})).affectedKeys().hasOnly([me().sid])
         && request.resource.data.get('out', {}).diff(resource.data.get('out', {})).affectedKeys().hasOnly([me().sid])
         && request.resource.data.get('lunch', {}).diff(resource.data.get('lunch', {})).affectedKeys().hasOnly([me().sid]);
-      // Gerencia, jefes y Sistemas pueden registrar la salida de otra persona (solo el mapa de salidas, una a la vez)
-      allow update: if (isMgr() || (hasMe() && role() == 'sistemas'))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['out'])
-        && request.resource.data.get('out', {}).diff(resource.data.get('out', {})).affectedKeys().size() == 1;
+      // Quien puede dar la salida (Gerencia, el jefe del área, Sistemas) la registra en el resumen, una persona a la vez
+      // outPor dice a quién se le dio y quién la dio: debe ser alguien a quien puede dar la salida (canSalida)
+      allow update: if hasMe()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['out', 'outPor'])
+        && request.resource.data.outPor.por == me().sid
+        && canSalida(request.resource.data.outPor.sid)
+        && request.resource.data.get('out', {}).diff(resource.data.get('out', {})).affectedKeys().hasOnly([request.resource.data.outPor.sid]);
     }
 
     // Salidas que marcó Gerencia, un jefe o Sistemas: la persona ve el aviso y confirma que lo leyó
@@ -244,9 +269,9 @@ service cloud.firestore {
         && request.resource.data.id is string && request.resource.data.estado == 'pendiente';
     }
 
-    // Última conexión de cada persona: cada quien escribe la suya; la ven Gerencia y jefes
+    // Última conexión de cada persona: cada quien escribe la suya; la ven Gerencia y el jefe de su área
     match /visto/{sid} {
-      allow read: if isMgr();
+      allow read: if isAdmin() || canGrant(sid);
       allow write: if hasMe() && me().sid == sid && request.resource.data.keys().hasOnly(['at']);
     }
 
@@ -290,7 +315,7 @@ service cloud.firestore {
       // Cualquiera puede reaccionar a una nota: solo toca su propia reacción
       allow update: if hasMe() && onlyKeys(['rx'])
         && request.resource.data.get('rx', {}).diff(resource.data.get('rx', {})).affectedKeys().hasOnly([me().sid]);
-      allow delete: if hasMe() && (me().sid == sid || isMgr());
+      allow delete: if hasMe() && (me().sid == sid || isAdmin() || canGrant(sid));
     }
 
     // ---------- Mando Gerentes (tableros por área) ----------
