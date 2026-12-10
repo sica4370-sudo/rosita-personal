@@ -171,6 +171,12 @@ service cloud.firestore {
         && request.resource.data.in == request.time
         && request.resource.data.via in ['qr', 'codigo']
         && codVale(request.resource.data.store, request.resource.data.cod);
+      // Lugares sin personal que dé el código (bodega central…): solo con la ubicación del celular, que debe estar dentro del lugar
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'via', 'gps'])
+        && request.resource.data.in == request.time && request.resource.data.via == 'gps'
+        && get(/databases/$(db)/documents/stores/$(request.resource.data.store)).data.get('visGps', false) == true
+        && request.resource.data.gps.inside == true;
       // Su salida: una sola vez, con la hora del servidor
       allow update: if visitante() && resource.data.sid == me().sid && !('out' in resource.data)
         && onlyKeys(['out', 'hmOut', 'outVia']) && request.resource.data.out == request.time

@@ -2293,6 +2293,7 @@ function storeSheet(sh) {
   return sheetWrap(`<h4>${sh.id ? esc(s.n) : 'Nueva tienda'}</h4><div class="sub">${sh.id ? esc(s.city || '') : 'Agrega una tienda'}</div>
   <label class="lbl">Nombre</label><input id="s_n" class="fin" value="${esc(s.n)}"><label class="lbl">Ciudad / lugar</label><input id="s_c" class="fin" value="${esc(s.city || '')}">
   <label class="chk"><input type="checkbox" id="s_m" ${s.mall ? 'checked' : ''}> Es tienda de centro comercial</label>
+  <label class="chk"><input type="checkbox" id="s_vg" ${s.visGps ? 'checked' : ''}> Visitas sin código (bodega u otro lugar sin personal): se registran solo con la ubicación</label>
   <label class="lbl">Ubicación</label><div class="note" style="margin-top:0">${s.lat ? `📍 ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : 'Sin ubicación guardada.'}</div>
   <div style="display:flex;gap:8px"><button class="wide ghost" data-smap style="margin:0;flex:1">🗺️ Elegir en el mapa</button><button class="wide ghost" data-sgeo style="margin:0;flex:1" ${S.busy ? 'disabled' : ''}>${ico('pin')} Estoy aquí</button></div>
   <label class="lbl">O pega coordenadas / enlace de Google Maps</label><div style="display:flex;gap:8px"><input id="s_ll" class="fin" style="flex:1;margin:0" placeholder="14.8347, -91.5181"><button class="wide ghost" data-sll style="margin:0;width:auto;padding:0 14px">Usar</button></div>
@@ -2410,6 +2411,9 @@ const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) 
 const canVisitar = () => esVisitante();
 const canVerVisitas = () => canVisitar() || isSup();
 const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+// Lugares sin nadie que dé el código (p. ej. bodega central): la visita se registra solo con la ubicación del celular
+const lugaresGps = () => Object.values(S.stores).filter(s => s.visGps && s.lat).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+const lugaresVis = () => [...tiendasVis(), ...lugaresGps().filter(s => !s.mall)];
 const muestraCodigo = () => !!S.me && ['asesora', 'encargada', 'apoyo'].includes(role()) && !esVisitante() && !!(S.stores[S.me.store] || {}).mall;
 const visAbierta = () => (S.visitas || []).find(v => v.sid === S.me.id && !v.out && v.day === nowParts().day);
 const visMin = v => Math.max(0, Math.round(((v.out ? tsMs(v.out) : Date.now()) - tsMs(v.in)) / 60000));
@@ -2419,7 +2423,7 @@ const visUrl = (st, c) => `${location.origin}${location.pathname}?${EMU ? 'emu=1
 
 // Inicio de quien visita: dónde está ahora o el botón para registrar su llegada
 function visitaCard() {
-  if (!canVisitar() || !tiendasVis().length) return '';
+  if (!canVisitar() || !lugaresVis().length) return '';
   const a = visAbierta(), hoy = (S.visitas || []).filter(v => v.sid === S.me.id && v.day === nowParts().day && v.out);
   const hist = hoy.length ? `<small style="margin-top:4px">Hoy: ${hoy.map(v => `${esc(storeN(v.store))} ${v.hmIn}–${v.hmOut}`).join(' · ')}</small>` : '';
   if (a) return `<div class="vcard on"><span>📍</span><div><b>De visita en ${esc(storeN(a.store))}</b><small>Llegaste a las ${a.hmIn} · llevas ${hmin(visMin(a))}</small>${hist}
@@ -2485,7 +2489,10 @@ function visNuevaSheet(sh) {
     <input id="vis_cod" class="fin vin" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" value="${esc(sh.cod || '')}">
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
     <button class="wide" data-viscodok ${S.busy ? 'disabled' : ''}>${S.busy ? 'Registrando…' : 'Registrar llegada'}</button>
-    <p class="rsmall" style="text-align:center;margin-top:10px">El código lo muestra el personal de la tienda en su app (Inicio → Código de visita).</p>`, 'vsheet');
+    <p class="rsmall" style="text-align:center;margin-top:10px">El código lo muestra el personal de la tienda en su app (Inicio → Código de visita).</p>
+    ${lugaresGps().length ? `<div class="vor"><span>¿Estás en un lugar sin código?</span></div>
+    <div class="vchips">${lugaresGps().map(s => `<button data-visgps="${s.id}" ${S.busy ? 'disabled' : ''}>📍 ${esc(s.n)}</button>`).join('')}</div>
+    <p class="rsmall" style="text-align:center">Se registra con tu ubicación: tienes que estar ahí.</p>` : ''}`, 'vsheet');
 }
 function visScanSheet(sh) {
   return `<div class="sheet-bg"><div class="sheet vscan"><div class="chead"><b>📷 Escanea el QR</b><button class="cx" data-visscanx>✕</button></div>
@@ -2549,6 +2556,23 @@ async function visRegistrar(store, cod, via) {
     setTimeout(() => { if (S.sheet === sh) render(); }, 800);
   }
 }
+async function visRegistrarGps(store) {
+  if (S.busy) return;
+  const sh = S.sheet && S.sheet.kind === 'visnueva' ? S.sheet : (S.sheet = { kind: 'visnueva' }), st = S.stores[store];
+  if (!st || !st.visGps || !st.lat) return;
+  S.busy = true; sh.err = null; render();
+  const np = nowParts(), a = visAbierta(), g = await geo();
+  if (!g.ok) { S.busy = false; sh.err = 'No se pudo leer tu ubicación. Activa el GPS e inténtalo otra vez.'; render(); return; }
+  const gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc, dist: dist(g, st) }; gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100);
+  if (!gps.inside) { S.busy = false; sh.err = `Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Tienes que estar ahí para registrar tu llegada.`; render(); return; }
+  try {
+    const b = writeBatch(db);
+    if (a && a.store !== store) b.update(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: 'otra' });
+    b.set(doc(C('visitas')), { sid: S.me.id, store, day: np.day, hmIn: np.hm, in: serverTimestamp(), via: 'gps', gps });
+    await b.commit();
+    S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast(`📍 Llegada a ${st.n} registrada ${np.hm}`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo registrar. Revisa tu internet.'; render(); setTimeout(() => { if (S.sheet === sh) render(); }, 800); }
+}
 async function visSalida(via = 'manual') {
   const a = visAbierta(); if (!a || S.busy) return;
   S.busy = true; render();
@@ -2568,11 +2592,11 @@ function visDeep(v) {
 function viewVisitas() {
   const day = nowParts().day, vs = (S.visitas || []).slice().sort((a, b) => tsMs(b.in) - tsMs(a.in));
   const ahora = vs.filter(v => !v.out && v.day === day);
-  const row = v => { const p = dirP(v.sid) || {}; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || '?')}</b><small>${esc(storeN(v.store))} · ${v.hmIn}–${v.hmOut || (v.day === day ? 'ahí sigue' : 'sin salida')} · ${v.out || v.day === day ? hmin(visMin(v)) : '—'} · ${v.via === 'qr' ? '📷 QR' : '🔢 código'}${v.gps && v.gps.inside === false ? ' · <span style="color:var(--amber)">GPS fuera</span>' : ''}${v.outVia === 'otra' ? ' · pasó a otra tienda' : v.outVia === 'jornada' ? ' · al terminar su jornada' : ''}</small></div>${!v.out && v.day === day ? '<span class="st g">● ahí está</span>' : ''}</div>`; };
+  const row = v => { const p = dirP(v.sid) || {}; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || '?')}</b><small>${esc(storeN(v.store))} · ${v.hmIn}–${v.hmOut || (v.day === day ? 'ahí sigue' : 'sin salida')} · ${v.out || v.day === day ? hmin(visMin(v)) : '—'} · ${v.via === 'qr' ? '📷 QR' : v.via === 'gps' ? '📍 ubicación' : '🔢 código'}${v.gps && v.gps.inside === false ? ' · <span style="color:var(--amber)">GPS fuera</span>' : ''}${v.outVia === 'otra' ? ' · pasó a otra tienda' : v.outVia === 'jornada' ? ' · al terminar su jornada' : ''}</small></div>${!v.out && v.day === day ? '<span class="st g">● ahí está</span>' : ''}</div>`; };
   let h = `<div class="note" style="margin:0 0 12px">Dónde están los jefes de área, Sistemas y Contabilidad cuando visitan las tiendas de centro comercial. Cada visita se registra con el <b>QR o el código</b> que muestra el personal de la tienda y que cambia cada minuto.</div>`;
   h += `<div class="h3" style="margin-top:0">Ahora <span>${ahora.length ? ahora.length + ' en tienda' : 'nadie de visita'}</span></div>`;
   h += ahora.length ? `<div class="lcard">${ahora.map(row).join('')}</div>` : '';
-  h += `<div class="h3">Por tienda hoy</div><div class="lcard">${tiendasVis().map(s => { const x = vs.filter(v => v.store === s.id && v.day === day); return `<div class="lrow"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${x.length ? x.map(v => `${esc(first((dirP(v.sid) || {}).n || '?'))} ${v.hmIn}`).join(' · ') : 'sin visitas hoy'}</small></div><span class="st ${x.length ? 'g' : 'p'}">${x.length}</span></div>`; }).join('')}</div>`;
+  h += `<div class="h3">Por lugar hoy</div><div class="lcard">${lugaresVis().map(s => { const x = vs.filter(v => v.store === s.id && v.day === day); return `<div class="lrow"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${x.length ? x.map(v => `${esc(first((dirP(v.sid) || {}).n || '?'))} ${v.hmIn}`).join(' · ') : 'sin visitas hoy'}</small></div><span class="st ${x.length ? 'g' : 'p'}">${x.length}</span></div>`; }).join('')}</div>`;
   const dias = [...new Set(vs.map(v => v.day))];
   h += dias.length ? dias.map(d => `<div class="h3">${d === day ? 'Hoy' : niceDate(d)} <span>${(n => `${n} ${n === 1 ? 'visita' : 'visitas'}`)(vs.filter(v => v.day === d).length)}</span></div><div class="lcard">${vs.filter(v => v.day === d).map(row).join('')}</div>`).join('') : '<div class="note">Todavía no hay visitas registradas en los últimos 7 días.</div>';
   return h;
@@ -2588,6 +2612,7 @@ document.addEventListener('click', e => {
   if (d.visscanx !== undefined) { visScanStop(); S.sheet = (S.sheet && S.sheet.back) || { kind: 'visnueva' }; render(); return; }
   if (d.viscodok !== undefined) { const c = (($('#vis_cod') || {}).value || '').replace(/\D/g, ''); S.sheet.cod = c; return visRegistrar(S.sheet.store, c, 'codigo'); }
   if (d.visout !== undefined) return visSalida('manual');
+  if (d.visgps) return visRegistrarGps(d.visgps);
 });
 document.addEventListener('input', e => { if (e.target.id === 'vis_cod') { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v.length > 3 ? `${v.slice(0, 3)} ${v.slice(3)}` : v; } });
 // Si se cierra la ventana del código o del escáner, se apaga el reloj y la cámara
@@ -2881,7 +2906,7 @@ async function saveHor() {
   catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 async function saveStore() {
-  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, radius: Math.max(30, +$('#s_r').value || 150) };
+  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visGps: !!($('#s_vg') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
   sh.s = s; if (!s.n) { sh.err = 'Ponle un nombre'; return render(); }
   S.busy = true; render();
   try { const id = sh.id || slug(s.n); const { id: _x, ...rest } = s; if (rest.order == null) rest.order = Object.keys(S.stores).length; await setDoc(D('stores', id), rest); S.stores[id] = { id, ...rest }; S.busy = false; S.sheet = null; render(); toast('Tienda guardada'); }
@@ -3151,7 +3176,7 @@ document.addEventListener('click', async e => {
   if (d.sedit) { S.sheet = { kind: 'store', id: d.sedit, s: { ...S.stores[d.sedit] } }; render(); return; }
   if (d.ssave !== undefined) return saveStore();
   if (d.smap !== undefined || d.sll !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visGps: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     if (d.sll !== undefined) { const ll = parseLL($('#s_ll').value); if (!ll) { sh.err = 'No reconozco esas coordenadas. Ej.: 14.8347, -91.5181'; return render(); } sh.s.lat = ll.lat; sh.s.lng = ll.lng; sh.err = null; render(); toast('Ubicación puesta. Toca Guardar.'); return; }
     S.sheet = { kind: 'mapa', back: sh, lat: sh.s.lat, lng: sh.s.lng }; render(); openMap().catch(() => toast('No se pudo cargar el mapa. Revisa tu internet.')); return;
   }
@@ -3163,7 +3188,7 @@ document.addEventListener('click', async e => {
     catch (er) { toast('No se pudo buscar. Mueve el mapa a mano.'); } return;
   }
   if (d.sgeo !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visGps: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     S.busy = true; render(); const g = await geo(); S.busy = false;
     if (!g.ok) { sh.err = 'No se pudo leer tu ubicación. Activa el GPS y da permiso.'; return render(); }
     sh.s.lat = g.lat; sh.s.lng = g.lng; sh.err = null; render(); toast(`Ubicación tomada (precisión ${g.acc} m). Toca Guardar.`); return;
