@@ -151,6 +151,7 @@ const medioTxt = p => { const h = horP(p); if (!h || !(p.medios || []).length) r
 const role = () => S.me ? S.me.role : null;
 const isAdmin = () => role() === 'admin';
 const isMgr = () => ['admin', 'jefe'].includes(role());
+const canVideo = () => ['admin', 'fundador', 'jefe'].includes(role()); // videos en el muro: solo Gerencia y jefes
 // Todo el personal publica textos y fotos; anuncios y reconocimientos solo quienes dirigen
 const canPost = () => !!S.me;
 const canLead = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].includes(role());
@@ -784,11 +785,11 @@ function textoSheet(sh) {
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tpub ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publicando…' : 'Publicar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
 // Un enlace de TikTok o Instagram en el texto se guarda aparte (vid) y se quita del texto
-const vidHint = sh => { const f = findVideo(sh.tx || ''); return f ? `🎬 Se verá el video de <b>${VID_NAME[f.v.p]}</b> en el muro. Tiene que ser público.` : sh.vmode ? 'Funciona con videos públicos de TikTok y reels o publicaciones de Instagram.' : ''; };
+const vidHint = sh => { const f = canVideo() && findVideo(sh.tx || ''); return f ? `🎬 Se verá el video de <b>${VID_NAME[f.v.p]}</b> en el muro. Tiene que ser público.` : sh.vmode ? 'Funciona con videos públicos de TikTok y reels o publicaciones de Instagram.' : ''; };
 async function pubTexto() {
   const sh = S.sheet, raw = ($('#t_tx') || {}).value.trim(); sh.tx = raw;
   if (raw.length < 2) { sh.err = sh.vmode ? 'Pega el enlace del video' : 'Escribe algo para publicar'; return render(); }
-  const f = findVideo(raw);
+  const f = canVideo() ? findVideo(raw) : null;
   if (sh.vmode && !f) { sh.err = 'No reconozco ese enlace. Cópialo con "Compartir → Copiar enlace" en TikTok o Instagram.'; return render(); }
   S.busy = true; render();
   const vid = f ? await resolveTikTok(f.v) : null, tx = f ? raw.replace(f.url, '').replace(/[ \t]+\n/g, '\n').trim() : raw;
@@ -2174,7 +2175,7 @@ function sheetHtml() {
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-pinsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'crear') {
     const op = (k, ic, t, s) => `<button class="crow" data-crear2="${k}"><span>${ic}</span><div><b>${t}</b><small>${s}</small></div></button>`;
-    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${op('video', '🎬', 'Video de TikTok o Instagram', 'Pega el enlace y se ve aquí en el muro')}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
+    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${canVideo() ? op('video', '🎬', 'Video de TikTok o Instagram', 'Pega el enlace y se ve aquí en el muro') : ''}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
   }
   if (sh.kind === 'anuncio') {
     const enc = role() === 'encargada';
