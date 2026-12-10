@@ -137,6 +137,46 @@ service cloud.firestore {
             && request.resource.data.estado == 'reemplazado' && onlyKeys(['estado', 'decidedBy', 'decEn']));
     }
 
+    // Visitas de Gerencia, fundadores y jefes a las tiendas de centro comercial.
+    // visitaCod/{tienda}: el código que muestra el personal de esa tienda (cambia cada minuto). Quien visita no lo puede leer:
+    // solo lo escribe en su visita y la regla lo compara. Vale 90 s; el anterior, 20 s más después de cambiar.
+    function visitante() { return hasMe() && role() in ['admin', 'fundador', 'jefe']; }
+    function codDoc(st) { return /databases/$(db)/documents/visitaCod/$(st); }
+    function codVale(st, c) {
+      return exists(codDoc(st)) && (
+        (get(codDoc(st)).data.c == c && request.time < get(codDoc(st)).data.at + duration.value(90, 's'))
+        || (get(codDoc(st)).data.get('p', '') == c && request.time < get(codDoc(st)).data.get('pat', request.time) + duration.value(20, 's')));
+    }
+    function deLaTienda(st) {
+      return hasMe() && role() in ['asesora', 'encargada', 'apoyo']
+        && get(/databases/$(db)/documents/staff/$(me().sid)).data.store == st
+        && get(/databases/$(db)/documents/stores/$(st)).data.get('mall', false) == true;
+    }
+    match /visitaCod/{st} {
+      allow read: if deLaTienda(st);
+      allow create, update: if deLaTienda(st)
+        && request.resource.data.keys().hasOnly(['c', 'at', 'por', 'p', 'pat'])
+        && request.resource.data.c is string && request.resource.data.c.matches('[0-9]{6}')
+        && request.resource.data.at == request.time && request.resource.data.por == me().sid;
+      // Quien visita deja constancia de que usó el código (así la tienda ve "✅ registró su llegada")
+      allow update: if visitante() && onlyKeys(['ok'])
+        && request.resource.data.ok.sid == me().sid && request.resource.data.ok.at == request.time
+        && codVale(st, request.resource.data.ok.c);
+    }
+    match /visitas/{id} {
+      allow read: if visitante();
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'cod', 'via', 'gps'])
+        && request.resource.data.in == request.time
+        && request.resource.data.via in ['qr', 'codigo']
+        && codVale(request.resource.data.store, request.resource.data.cod);
+      // Su salida: una sola vez, con la hora del servidor
+      allow update: if visitante() && resource.data.sid == me().sid && !('out' in resource.data)
+        && onlyKeys(['out', 'hmOut', 'outVia']) && request.resource.data.out == request.time
+        && request.resource.data.outVia in ['manual', 'otra', 'jornada'];
+      allow delete: if isAdmin();
+    }
+
     match /horarios/{id} {
       allow read: if hasMe();
       allow write: if isAdmin() || firstRun();
