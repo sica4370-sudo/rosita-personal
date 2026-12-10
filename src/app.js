@@ -4,7 +4,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
-import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -156,7 +156,8 @@ const canLead = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].inc
 const canUsers = () => ['admin', 'sistemas'].includes(role());
 // Gerencia y fundadores supervisan: no marcan horario ni cuentan en el equipo de ninguna tienda
 const SUP = ['admin', 'fundador'];
-const isSup = (p = S.me) => !!p && SUP.includes(p.role);
+// La administradora de planilla tampoco marca (su puesto lleva noMarca)
+const isSup = (p = S.me) => !!p && (SUP.includes(p.role) || !!(PUESTOS[p.pto] || {}).noMarca);
 const canSeeLive = () => ['admin', 'jefe', 'fundador', 'sistemas'].includes(role());
 // Quién puede dar la salida a quien olvidó marcarla: Gerencia, jefes (de su área) y Sistemas (a todo el personal)
 const canSal = () => isMgr() || role() === 'sistemas';
@@ -164,12 +165,23 @@ const canSal = () => isMgr() || role() === 'sistemas';
 const isJefeVentas = () => role() === 'jefe' && !!S.me && S.me.dept === 'ventas';
 // Roles que solo Gerencia puede dar o quitar
 const ROLES_ALTOS = ['admin', 'fundador', 'jefe', 'sistemas'];
-// Puesto en la empresa: el que asignó Gerencia (pto) o, si aún no lo asigna, uno sugerido por su rol y su horario
-const PTO_ROL = { admin: 'gerencia', fundador: 'fundador', jefe: 'jefe', sistemas: 'sistemas', encargada: 'encargada', apoyo: 'oficina' };
-const ptoOf = p => p && PUESTOS[p.pto] ? p.pto : PTO_ROL[(p || {}).role] || (p && esSemanalHor(p) ? 'marsab' : 'asesora');
-// Texto que se muestra como puesto: el de la lista; Oficina y los puestos altos conservan su detalle (p. ej. "Jefa de Ventas", "Planilla")
+// Puesto en la empresa: el que asignó Gerencia (pto) o, si aún no lo asigna, uno sugerido por su rol, área y horario
+const PTO_JEFE = { ventas: 'jventas', mercadeo: 'jmercadeo', operaciones: 'joperaciones', contabilidad: 'contadora' };
+function ptoOf(p) {
+  if (!p) return 'asesora'; if (PUESTOS[p.pto]) return p.pto;
+  const r = p.role;
+  if (r === 'admin') return 'administrador'; if (r === 'fundador') return 'fundador'; if (r === 'sistemas') return 'sistemas'; if (r === 'encargada') return 'encargada';
+  if (r === 'jefe') return PTO_JEFE[p.dept] || 'jventas';
+  if (r === 'apoyo') return /planilla/i.test(p.puesto || '') ? 'planilla' : p.dept === 'contabilidad' ? 'auxiliar' : 'oficina';
+  return esSemanalHor(p) ? 'marsab' : 'asesora';
+}
+// Texto que se muestra como puesto: el de la lista; Oficina conserva su detalle si lo tiene (p. ej. "Bodega")
 const GENERICOS = new Set([...Object.values(ROLES).map(r => r.l), ...Object.values(PUESTOS).map(x => x.l)]);
-const ptoTxt = (k, detalle) => { const P = PUESTOS[k], d = String(detalle || '').trim(); return (P.alto || k === 'oficina') && d && !GENERICOS.has(d) ? d : P.l; };
+const ptoTxt = (k, detalle) => { const P = PUESTOS[k], d = String(detalle || '').trim(); return k === 'oficina' && d && !GENERICOS.has(d) ? d : P.l; };
+// Quién asigna puestos: Gerencia todos (menos el suyo); la jefa de Ventas los de tienda (encargada, asesora, martes y sábado) de su gente
+const canPtos = () => isAdmin() || isJefeVentas();
+const ptoEditable = p => isAdmin() ? p.id !== S.me.id : isJefeVentas() && canGrant(p.id) && !!PUESTOS[ptoOf(p)].ventas;
+const ptoOpciones = () => isAdmin() ? Object.keys(PUESTOS) : PUESTOS_TIENDA;
 
 /* ================== ARRANQUE ================== */
 async function boot() {
@@ -1009,7 +1021,7 @@ const numQ = v => { const t = String(v ?? '').replace(/[Qq\s,]/g, ''); if (!t) r
 // Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos)
 const plGente = () => Object.values(S.staff).filter(p => p.active !== false)
   .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || (ptoOf(b) === 'encargada') - (ptoOf(a) === 'encargada') || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
-const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' ? 'Gerencia' : storeN(p.store);
+const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' || isSup(p) ? 'Gerencia' : storeN(p.store);
 const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
@@ -1033,7 +1045,7 @@ const esSemanalHor = p => { const h = horSem(p); return !!(p && !isSup(p) && h &
 const esSemanal = p => !!p && !isSup(p) && (PUESTOS[p.pto] ? PUESTOS[p.pto].pago === 'semanal' : esSemanalHor(p));
 const diaOf = sid => ((S.sal || {})[sid] || {}).d ?? null;
 // Pago por día: Gerencia lo escribe en la planilla (en la fila de la persona o en Pago semanal)
-const diaC = sid => isAdmin() ? `<input class="plc" data-pldia="${sid}" inputmode="decimal" value="${diaOf(sid) == null ? '' : QZ(diaOf(sid)).slice(1)}" placeholder="Q por día">` : `<span class="${diaOf(sid) == null ? 'nil' : ''}">${diaOf(sid) == null ? 'sin asignar' : QZ(diaOf(sid)) + ' por día'}</span>`;
+const diaC = sid => canPlanilla() ? `<input class="plc" data-pldia="${sid}" inputmode="decimal" value="${diaOf(sid) == null ? '' : QZ(diaOf(sid)).slice(1)}" placeholder="Q por día">` : `<span class="${diaOf(sid) == null ? 'nil' : ''}">${diaOf(sid) == null ? 'sin asignar' : QZ(diaOf(sid)) + ' por día'}</span>`;
 // Semanas del mes (lunes a domingo); solo cuentan los martes y sábados que caen dentro del mes
 function semanasMes(mes) {
   const out = [], z = finMes(mes);
@@ -1117,7 +1129,7 @@ function viewPlanilla() {
   h += `<div class="kpis2 plk"><div><b>${QZ(sumQ('q1'))}</b><span>total 1ª quincena</span></div><div><b>${QZ(sumQ('q2'))}</b><span>total 2ª quincena</span></div>${sems.length ? `<div><b>${QZ(semT)}</b><span>pago semanal</span></div>` : `<div><b>${QZ(sumK('hx1') + sumK('hx2'))}</b><span>horas extra</span></div>`}<div><b>${QZ(comT)}</b><span>comisiones</span></div><div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
   h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}${sems.length ? `<button class="st y" data-plsemir style="border:0;cursor:pointer">📅 Pago semanal</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
-  const salC = p => isAdmin() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
+  const salC = p => canPlanilla() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
   const celda = (p, r, k, ph) => { const val = k === 'nx' ? r.nx : gv(r, k), ex = k === 'nx' || k.startsWith('hx');
     if (ex && !needsExtraAut(p) && !val) return '<span class="nil">no aplica</span>';
@@ -1141,7 +1153,7 @@ function viewPlanilla() {
   }
   h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(quin.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td>${['q1', 'q2'].map(q => QF[q].map(k => `<td class="n">${QZ(sumK(k))}</td>`).join('') + `<td class="n qt">${QZ(sumQ(q))}</td>`).join('')}<td class="n">${QZ(totM)}</td><td colspan="5">${sems.length ? `<span class="rsmall">incluye ${QZ(semT)} de pago semanal</span>` : ''}</td></tr></tfoot></table></div>`;
   if (sems.length) h += plSemanal(mes, sems.map(x => x.p), edita);
-  h += `<div class="note">Cada quincena lleva su <b>salario</b>, sus <b>horas extra</b> (solo oficina) y su <b>comisión</b>; el <b>total</b> de cada quincena es lo que se le paga ese día y el <b>total del mes</b> suma las dos${sems.length ? ' más el pago semanal' : ''}. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  h += `<div class="note">Cada quincena lleva su <b>salario</b>, sus <b>horas extra</b> (solo oficina) y su <b>comisión</b>; el <b>total</b> de cada quincena es lo que se le paga ese día y el <b>total del mes</b> suma las dos${sems.length ? ' más el pago semanal' : ''}. ${canPlanilla() ? '<b>Salario mensual</b>: lo asignas tú (o Gerencia) y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
 }
 // Extensión de la planilla: pago semanal de quienes trabajan solo martes y sábado
@@ -1350,28 +1362,30 @@ const canTeams = () => isAdmin() || role() === 'jefe';
 const teamGente = () => Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && canGrant(p.id));
 /* ===== Gestión → Puestos: el puesto real de cada persona (encargada, asesora, martes y sábado, oficina…) =====
    staff.pto guarda el puesto; al cambiarlo se ajustan el texto del puesto y el rol en la app (staff, directory y uids). */
-const ptoSinConf = () => Object.values(S.staff).filter(p => p.active !== false && !p.pto);
+// Al confirmar, Gerencia también confirma su propio puesto (Administrador), sin cambiar su rol
+const ptoSinConf = () => Object.values(S.staff).filter(p => p.active !== false && !p.pto && (ptoEditable(p) || (isAdmin() && p.id === S.me.id && ptoOf(p) === 'administrador')));
 function viewPuestos() {
-  const gente = Object.values(S.staff).filter(p => p.active !== false), falta = ptoSinConf().length;
+  const gente = Object.values(S.staff).filter(p => p.active !== false && (isAdmin() || canGrant(p.id))), falta = ptoSinConf().length;
   const tiendas = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const cnt = k => gente.filter(p => ptoOf(p) === k).length;
-  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y reconoce a su tienda) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
+  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y reconoce a su tienda) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
   h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
   if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar los ${falta} sugeridos como están</button>`;
-  const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, city: s.city, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
+  const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
+  const orden = Object.keys(PUESTOS).reverse();
   for (const g of grupos) {
     if (!g.ppl.length) continue;
-    const ppl = g.ppl.sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || (ptoOf(b) === 'encargada') - (ptoOf(a) === 'encargada') || a.n.localeCompare(b.n));
+    const ppl = g.ppl.sort((a, b) => orden.indexOf(ptoOf(a)) - orden.indexOf(ptoOf(b)) || a.n.localeCompare(b.n));
     const enc = ppl.filter(p => ptoOf(p) === 'encargada');
-    const chip = g.of || g.id === '?' ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
+    const chip = g.of ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
     h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.n)} · ${ppl.length}</span>${chip}</div>`;
     h += ppl.map(p => {
-      const k = ptoOf(p), alto = PUESTOS[k].alto;
-      const ctl = alto ? `<span class="st p">${esc(PUESTOS[k].l)}</span>` : `<select class="fin ptosel${p.pto ? '' : ' sug'}" data-ptosel="${p.id}" style="width:auto;max-width:48%;margin:0${p.pto ? '' : ';color:#8a8d91'}"${S.busy ? ' disabled' : ''}>${PUESTOS_TIENDA.map(x => opt(x, PUESTOS[x].l, k)).join('')}</select>`;
-      return `<div class="urow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${esc((horP(p) || {}).n || 'sin horario')}${p.pto || alto ? '' : ' · sugerido'}</small></div>${ctl}</div>`;
+      const k = ptoOf(p), ed = ptoEditable(p), ops = ptoOpciones();
+      const ctl = !ed ? `<span class="st p">${esc(PUESTOS[k].l)}</span>` : `<select class="fin ptosel" data-ptosel="${p.id}" style="width:auto;max-width:52%;margin:0${p.pto ? '' : ';color:#8a8d91'}"${S.busy ? ' disabled' : ''}>${(ops.includes(k) ? ops : [k, ...ops]).map(x => opt(x, PUESTOS[x].l, k)).join('')}</select>`;
+      return `<div class="urow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}</small></div>${ctl}</div>`;
     }).join('');
   }
-  return h + `<div class="note">Los jefes de área, Sistemas, Gerencia y fundadores se cambian en <b>Personas</b>.</div></div>`;
+  return h + `<div class="note">${isAdmin() ? 'La <b>Administradora de planilla</b> no marca entrada ni salida, ve la planilla y asigna salarios. Tu propio puesto se cambia en <b>Personas</b>.' : 'Si alguien de tu equipo pasa a otra área, pídelo a Gerencia.'}</div></div>`;
 }
 async function guardaPtos(lista) {
   S.busy = true; render();
@@ -1379,14 +1393,14 @@ async function guardaPtos(lista) {
     for (let i = 0; i < lista.length; i += 150) {
       const b = writeBatch(db);
       for (const [sid, k] of lista.slice(i, i + 150)) {
-        const p = S.staff[sid], P = PUESTOS[k], puesto = ptoTxt(k, p.puesto);
-        b.update(D('staff', sid), { pto: k, puesto, role: P.role });
+        const p = S.staff[sid], P = PUESTOS[k], puesto = ptoTxt(k, p.puesto), dep = isAdmin() && P.dept && P.dept !== p.dept ? { dept: P.dept } : {};
+        b.update(D('staff', sid), { pto: k, puesto, role: P.role, ...dep });
         b.set(D('directory', sid), { puesto, role: P.role }, { merge: true });
-        if (p.active !== false && p.authUid && p.role !== P.role) b.set(D('uids', p.authUid), { role: P.role }, { merge: true });
+        if (p.active !== false && p.authUid && (p.role !== P.role || dep.dept)) b.set(D('uids', p.authUid), { role: P.role, ...dep }, { merge: true });
       }
       await b.commit();
       for (const [sid, k] of lista.slice(i, i + 150)) {
-        const P = PUESTOS[k], ch = { pto: k, puesto: ptoTxt(k, S.staff[sid].puesto), role: P.role };
+        const P = PUESTOS[k], ch = { pto: k, puesto: ptoTxt(k, S.staff[sid].puesto), role: P.role, ...(isAdmin() && P.dept ? { dept: P.dept } : {}) };
         Object.assign(S.staff[sid], ch); const d = S.dir.find(x => x.id === sid); if (d) Object.assign(d, { puesto: ch.puesto, role: ch.role });
         if (S.me && S.me.id === sid) Object.assign(S.me, ch);
       }
@@ -1888,7 +1902,7 @@ function gestionTabs() {
   if (canSeeLive()) t.push(['live', 'En vivo']);
   if (canAsig()) t.push(['asig', 'Asignar horarios']);
   if (canUsers()) t.push(['people', 'Personas']);
-  if (isAdmin()) t.push(['puestos', 'Puestos 🏷️']);
+  if (canPtos()) t.push(['puestos', 'Puestos 🏷️']);
   if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isAdmin()) t.push(['extras', 'Horas extra']);
@@ -2258,7 +2272,7 @@ function userSheet(sh) {
   <label class="lbl">Puesto</label><select id="u_pt" class="fin"${fijo ? ' disabled' : ''}>${ptos.map(k => opt(k, PUESTOS[k].l, pt0)).join('')}</select>
   <input type="hidden" id="u_r" value="${esc(PUESTOS[pt0].role)}">
   <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[PUESTOS[pt0].role].d)}</div>
-  <label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, para oficina y jefes)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
+  <label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, solo para Oficina)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
   <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select>
   ${fijo ? '<div class="rsmall" style="margin:-4px 0 8px">El rol y el área de jefes y Sistemas solo los cambia Gerencia.</div>' : ''}
   <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store || 'of')).join('')}</select>
@@ -2634,7 +2648,7 @@ function readUserForm() {
   const b = v('u_b');
   const medios = [...document.querySelectorAll('#u_md input:checked')].map(x => +x.value).sort();
   const pto = PUESTOS[v('u_pt')] ? v('u_pt') : null;
-  return { pto, n: v('u_n').trim(), puesto: pto ? ptoTxt(pto, v('u_p')) : v('u_p').trim(), role: pto ? PUESTOS[pto].role : v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
+  return { pto, n: v('u_n').trim(), puesto: pto ? ptoTxt(pto, v('u_p')) : v('u_p').trim(), role: pto ? PUESTOS[pto].role : v('u_r'), dept: (pto && PUESTOS[pto].dept) || v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
 }
 /* Cuenta nueva de acceso para alguien que cambia de PIN: lee su ficha al momento (no la copia que se cargó al abrir la app)
    y, si ese número de cuenta ya existe (otro intento a medias, u otra persona la autorizó antes), prueba el siguiente. */
@@ -2957,7 +2971,7 @@ document.addEventListener('click', async e => {
   if (d.bulkok !== undefined) return bulkCrear();
   if (d.bulkcsv !== undefined) return bulkCsv();
   // equipos
-  if (d.ptoconf !== undefined && isAdmin() && !S.busy) { guardaPtos(ptoSinConf().map(p => [p.id, ptoOf(p)])); return; }
+  if (d.ptoconf !== undefined && canPtos() && !S.busy) { guardaPtos(ptoSinConf().map(p => [p.id, ptoOf(p)])); return; }
   if (d.tmp) { S.sheet = { kind: 'team', sid: d.tmp }; render(); return; }
   if (d.astore) { S.asigStore = d.astore; S.asigErr = null; render(); return; }
   if (d.acell) { const [sid, wd] = d.acell.split('|'); asigCell(sid, Number(wd)); return; }
@@ -3143,7 +3157,7 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
   if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; }
-  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && ['encargada', 'asesora'].includes(P.role) && !dp.value) dp.value = 'ventas'; }
+  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; }
 });
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
@@ -3167,7 +3181,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
-  if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && PUESTOS[t.value] && !PUESTOS[t.value].alto) guardaPtos([[p.id, t.value]]); return; }
+  if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) guardaPtos([[p.id, t.value]]); return; }
   if (t.id === 'as_desde') { S.asigDesde = t.value; S.asigErr = null; S._keepScroll = true; render(); }
   if (t.id === 'as_fecha') S.asigFecha = t.value;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }

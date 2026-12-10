@@ -10,19 +10,26 @@ export const ROLES = {
 };
 export const ROLE_ORDER = ['admin', 'fundador', 'jefe', 'sistemas', 'encargada', 'asesora', 'apoyo'];
 
-// Puesto real de cada persona en la empresa (Gestión → Puestos). Cada puesto lleva su rol en la app y cómo se le paga
-// (pago: 'semanal' = por día trabajado, semana por semana; el resto va por quincena). alto: solo Gerencia lo da o lo quita.
+// Puesto real de cada persona en la empresa (Gestión → Puestos). Cada puesto lleva su rol en la app, su área (dept) y cómo se le paga.
+// pago 'semanal' = por día trabajado, semana por semana (el resto va por quincena). ventas: lo asigna también la jefa de Ventas.
+// alto: solo Gerencia lo da o lo quita. noMarca: no marca entrada ni salida (como Gerencia y fundadores).
 export const PUESTOS = {
-  encargada: { l: 'Encargada de tienda', role: 'encargada' },
-  asesora:   { l: 'Asesora de ventas', role: 'asesora' },
-  marsab:    { l: 'Asesora de martes y sábado', role: 'asesora', pago: 'semanal' },
-  oficina:   { l: 'Oficina', role: 'apoyo' },
-  jefe:      { l: 'Jefe de área', role: 'jefe', alto: true },
-  sistemas:  { l: 'Sistemas', role: 'sistemas', alto: true },
-  gerencia:  { l: 'Gerencia', role: 'admin', alto: true },
-  fundador:  { l: 'Fundadores', role: 'fundador', alto: true }
+  encargada:    { l: 'Encargada de tienda', role: 'encargada', dept: 'ventas', ventas: true },
+  asesora:      { l: 'Asesora de ventas', role: 'asesora', dept: 'ventas', ventas: true },
+  marsab:       { l: 'Asesora de martes y sábado', role: 'asesora', dept: 'ventas', ventas: true, pago: 'semanal' },
+  oficina:      { l: 'Oficina', role: 'apoyo' },
+  auxiliar:     { l: 'Auxiliar contable', role: 'apoyo', dept: 'contabilidad' },
+  contadora:    { l: 'Contadora general', role: 'jefe', dept: 'contabilidad', alto: true },
+  jventas:      { l: 'Jefa de Ventas', role: 'jefe', dept: 'ventas', alto: true },
+  jmercadeo:    { l: 'Jefe de Mercadeo', role: 'jefe', dept: 'mercadeo', alto: true },
+  joperaciones: { l: 'Jefe de Operaciones', role: 'jefe', dept: 'operaciones', alto: true },
+  sistemas:     { l: 'Sistemas', role: 'sistemas', alto: true },
+  planilla:     { l: 'Administradora de planilla', role: 'apoyo', dept: 'gerencia', alto: true, noMarca: true },
+  administrador:{ l: 'Administrador', role: 'admin', dept: 'gerencia', alto: true },
+  fundador:     { l: 'Fundadores', role: 'fundador', dept: 'gerencia', alto: true }
 };
-export const PUESTOS_TIENDA = ['encargada', 'asesora', 'marsab', 'oficina'];
+export const PUESTOS_TIENDA = ['encargada', 'asesora', 'marsab'];
+export const PUESTOS_OFICINA = ['oficina', 'auxiliar'];
 
 export const DEPTS = { ventas: 'Ventas', mercadeo: 'Mercadeo', contabilidad: 'Contabilidad', operaciones: 'Operaciones', gerencia: 'Gerencia' };
 
