@@ -243,7 +243,7 @@ service cloud.firestore {
       allow read: if hasMe() && resource.data.to == me().sid;
       allow create: if hasMe() && request.resource.data.from == me().sid && request.resource.data.to != me().sid
         && request.resource.data.keys().hasOnly(['to', 'from', 'type', 'post', 'c', 'tx', 'at', 'read', 'sent'])
-        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut']
+        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut', 'puesto']
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;

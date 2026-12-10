@@ -621,7 +621,7 @@ function bellItems() {
 }
 const bellCount = () => { if (!S.me) return 0; const b = bellAt(); return bellItems().filter(x => x.at > b && (x.k === 'p' || x.unread)).length; };
 function appBadge() { try { const n = bellCount(); if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
-const BIC = { hpide: '🕐', haut: '🕐', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
+const BIC = { puesto: '🏷️', hpide: '🕐', haut: '🕐', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
 function bellLine(x) {
   const nm = `<b>${x.from === 'rosita' ? 'Rosita' : esc(dirP(x.from).n || 'Alguien')}</b>`;
   if (x.k === 'p') {
@@ -631,7 +631,7 @@ function bellLine(x) {
     return `${nm} ${w}${t ? `: “${esc(snip(t))}”` : ''}`;
   }
   if (x.type === 'rx') return `${nm} reaccionó ${esc(x.tx || '❤️')} a tu publicación`;
-  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
+  const w = { puesto: 'te asignó un puesto nuevo 🏷️', comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
   return `${nm} ${w}${x.tx ? `: “${esc(snip(x.tx))}”` : ''}`;
 }
 function bellSheet(sh) {
@@ -649,6 +649,7 @@ async function bellOpen(id) {
   const x = bellItems().find(y => y.id === id); if (!x) return;
   if (x.k === 'a' && x.unread) { const a = (S.avisos || []).find(y => y.id === x.id); if (a) a.read = true; updateDoc(D('avisos', x.id), { read: true }).catch(() => { }); }
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
+  if (x.type === 'puesto') { const n = NOVEDADES.find(v => v.id === 'puesto-' + ptoOf(S.me)); if (n) S.sheet = { kind: 'novedad', id: n.id }; else { S.sheet = null; S.tab = 'perfil'; } render(); return; }
   if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
   if (x.type === 'hpide' || x.type === 'haut') { S.sheet = null; S.tab = 'equipo'; S.sub = 'asig'; render(); return; }
   if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'people'; render(); return; }
@@ -1397,6 +1398,9 @@ async function guardaPtos(lista) {
         b.update(D('staff', sid), { pto: k, puesto, role: P.role, ...dep });
         b.set(D('directory', sid), { puesto, role: P.role }, { merge: true });
         if (p.active !== false && p.authUid && (p.role !== P.role || dep.dept)) b.set(D('uids', p.authUid), { role: P.role, ...dep }, { merge: true });
+        // Aviso a la persona si su puesto cambia de verdad (confirmar "asesora" a quien ya lo era no avisa)
+        if (sid !== S.me.id && p.active !== false && p.pto !== k && (PTO_AVISA.has(k) || p.role !== P.role))
+          b.set(doc(C('avisos')), { to: sid, from: S.me.id, type: 'puesto', post: null, c: false, tx: puesto.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
       }
       await b.commit();
       for (const [sid, k] of lista.slice(i, i + 150)) {
@@ -2004,13 +2008,28 @@ const NOVEDADES = [
     tx: 'A partir de ahora solo marcas tu <b>entrada</b> y tu <b>salida</b>. Ya no se marca la salida a almuerzo.',
     tx2: 'Recuerda marcar tu salida todos los días al terminar tu jornada. Si se te olvida, tu jefe tendrá que marcarla por ti y te llegará un aviso.',
     para: p => !isSup(p) },
+  // Puestos (dic 2026): cada quien ve lo nuevo de su puesto la primera vez que se lo asignan
+  { id: 'puesto-encargada', ic: '👑', t: 'Ahora eres Encargada de tienda', para: p => p.pto === 'encargada',
+    tx: p => `Te asignaron como encargada de <b>${esc(storeN(p.store))}</b>.`,
+    tx2: 'Ahora puedes publicar <b>anuncios</b> para tu tienda, compartir fotos de vitrina y <b>reconocer</b> a tu equipo desde el botón ➕.' },
+  { id: 'puesto-marsab', ic: '📅', t: 'Tu pago es semanal', para: p => p.pto === 'marsab',
+    tx: 'Tu puesto es <b>Asesora de martes y sábado</b>: se te paga por cada día trabajado, semana por semana.',
+    tx2: 'Marca tu entrada y tu salida cada martes y sábado para que cuenten tus días.' },
+  { id: 'puesto-planilla', ic: '💰', t: 'Administradora de planilla', para: p => p.pto === 'planilla',
+    tx: 'Ese es tu puesto en la app: ya <b>no marcas</b> entrada ni salida.',
+    tx2: 'Ves la planilla en <b>Gestión → Planilla 💰</b> y ahí asignas el salario de cada persona.' },
+  { id: 'puesto-jventas', ic: '🏷️', t: 'Nuevo: los puestos de tu equipo', para: p => p.pto === 'jventas' || (!p.pto && p.role === 'jefe' && p.dept === 'ventas'),
+    tx: 'En <b>Gestión → Puestos 🏷️</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
+    tx2: 'La encargada podrá publicar anuncios en su tienda y reconocer a su equipo, y la planilla sabrá a quién pagar por semana.' },
 ];
+// Puestos que avisan a la persona (campana y celular) cuando se los asignan
+const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
 const novVista = id => !!((S.novVistas || {})[id]) || (() => { try { return !!localStorage.getItem('rp_nov_' + S.me.id + '_' + id); } catch (e) { return false; } })();
 const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && !novVista(n.id)) : null;
 function novSheet(sh) {
   const n = NOVEDADES.find(x => x.id === sh.id) || {};
   return sheetWrap(`<div style="text-align:center"><div style="font-size:46px">${n.ic || '📣'}</div><h4>${esc(n.t || 'Novedades')}</h4></div>
-  <div class="note" style="margin:10px 0">${n.tx || ''}</div>${n.tx2 ? `<div class="sub" style="text-align:center;margin:10px 0">${n.tx2}</div>` : ''}
+  <div class="note" style="margin:10px 0">${typeof n.tx === 'function' ? n.tx(S.me) : n.tx || ''}</div>${n.tx2 ? `<div class="sub" style="text-align:center;margin:10px 0">${n.tx2}</div>` : ''}
   <button class="wide" data-novok="${n.id}">👍 Entendido</button>`);
 }
 async function novOk(id) {
