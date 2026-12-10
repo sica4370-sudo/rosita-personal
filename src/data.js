@@ -10,6 +10,20 @@ export const ROLES = {
 };
 export const ROLE_ORDER = ['admin', 'fundador', 'jefe', 'sistemas', 'encargada', 'asesora', 'apoyo'];
 
+// Puesto real de cada persona en la empresa (Gestión → Puestos). Cada puesto lleva su rol en la app y cómo se le paga
+// (pago: 'semanal' = por día trabajado, semana por semana; el resto va por quincena). alto: solo Gerencia lo da o lo quita.
+export const PUESTOS = {
+  encargada: { l: 'Encargada de tienda', role: 'encargada' },
+  asesora:   { l: 'Asesora de ventas', role: 'asesora' },
+  marsab:    { l: 'Asesora de martes y sábado', role: 'asesora', pago: 'semanal' },
+  oficina:   { l: 'Oficina', role: 'apoyo' },
+  jefe:      { l: 'Jefe de área', role: 'jefe', alto: true },
+  sistemas:  { l: 'Sistemas', role: 'sistemas', alto: true },
+  gerencia:  { l: 'Gerencia', role: 'admin', alto: true },
+  fundador:  { l: 'Fundadores', role: 'fundador', alto: true }
+};
+export const PUESTOS_TIENDA = ['encargada', 'asesora', 'marsab', 'oficina'];
+
 export const DEPTS = { ventas: 'Ventas', mercadeo: 'Mercadeo', contabilidad: 'Contabilidad', operaciones: 'Operaciones', gerencia: 'Gerencia' };
 
 export const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
