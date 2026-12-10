@@ -1369,7 +1369,7 @@ function viewPuestos() {
   const gente = Object.values(S.staff).filter(p => p.active !== false && (isAdmin() || canGrant(p.id))), falta = ptoSinConf().length;
   const tiendas = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const cnt = k => gente.filter(p => ptoOf(p) === k).length;
-  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y reconoce a su tienda) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
+  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y felicita a su equipo con reconocimientos 👏) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
   h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
   if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar los ${falta} sugeridos como están</button>`;
   const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
@@ -2011,7 +2011,7 @@ const NOVEDADES = [
   // Puestos (dic 2026): cada quien ve lo nuevo de su puesto la primera vez que se lo asignan
   { id: 'puesto-encargada', ic: '👑', t: 'Ahora eres Encargada de tienda', para: p => p.pto === 'encargada',
     tx: p => `Te asignaron como encargada de <b>${esc(storeN(p.store))}</b>.`,
-    tx2: 'Ahora puedes publicar <b>anuncios</b> para tu tienda, compartir fotos de vitrina y <b>reconocer</b> a tu equipo desde el botón ➕.' },
+    tx2: 'Desde el botón ➕ ahora puedes publicar <b>anuncios</b> para tu tienda, compartir fotos de vitrina y <b>felicitar a tu equipo con un reconocimiento 👏</b> en el muro.' },
   { id: 'puesto-marsab', ic: '📅', t: 'Tu pago es semanal', para: p => p.pto === 'marsab',
     tx: 'Tu puesto es <b>Asesora de martes y sábado</b>: se te paga por cada día trabajado, semana por semana.',
     tx2: 'Marca tu entrada y tu salida cada martes y sábado para que cuenten tus días.' },
@@ -2020,7 +2020,7 @@ const NOVEDADES = [
     tx2: 'Ves la planilla en <b>Gestión → Planilla 💰</b> y ahí asignas el salario de cada persona.' },
   { id: 'puesto-jventas', ic: '🏷️', t: 'Nuevo: los puestos de tu equipo', para: p => p.pto === 'jventas' || (!p.pto && p.role === 'jefe' && p.dept === 'ventas'),
     tx: 'En <b>Gestión → Puestos 🏷️</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
-    tx2: 'La encargada podrá publicar anuncios en su tienda y reconocer a su equipo, y la planilla sabrá a quién pagar por semana.' },
+    tx2: 'La encargada podrá publicar anuncios en su tienda y felicitar a su equipo con reconocimientos 👏, y la planilla sabrá a quién pagar por semana.' },
 ];
 // Puestos que avisan a la persona (campana y celular) cuando se los asignan
 const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
