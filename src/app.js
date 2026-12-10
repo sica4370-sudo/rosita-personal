@@ -230,9 +230,9 @@ function startListeners() {
     : (ids => ids.length ? query(C('marks'), where('sid', 'in', ids), where('day', 'in', [yday, day])) : null)(teamGente().map(p => p.id).slice(0, 30));
   if (!liveQ) S.liveMarks = [];
   if (liveQ) S.unsub.push(onSnapshot(liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
-  // Visitas a tiendas (Gerencia, fundadores y jefes): las de los últimos 7 días
+  // Visitas a tiendas (quien visita, Gerencia y fundadores): las de los últimos 7 días
   S.visitas = [];
-  if (canVisitar()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('visitas', e)));
+  if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('visitas', e)));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
@@ -1842,7 +1842,7 @@ function gestionTabs() {
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isAdmin()) t.push(['extras', 'Horas extra']);
   if (isMgr()) t.push(['camb', 'Descansos']);
-  if (canVisitar()) t.push(['visitas', 'Visitas 🏬']);
+  if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
   return t;
@@ -2392,15 +2392,17 @@ function render() {
 }
 
 /* ================== VISITAS DE GERENCIA (tiendas de centro comercial) ==================
-   Gerencia, fundadores y jefes de área registran su llegada a una tienda con el código de visita
+   Los jefes de área (Ventas, Mercadeo, Operaciones, Contabilidad), Sistemas y el auxiliar contable registran su llegada a una tienda con el código de visita
    que muestra el personal de esa tienda: un QR y 6 números que cambian cada minuto.
    visitaCod/{tienda} = { c, at, por, p?, pat? }  (código actual y el anterior; solo lo leen las de la tienda)
    visitas/{id} = { sid, store, day, hmIn, in, cod, via: 'qr'|'codigo', gps, hmOut?, out?, outVia? } */
-const VIS_ROLES = ['admin', 'fundador', 'jefe'];
 const VIS_SEG = 60;
-const canVisitar = () => VIS_ROLES.includes(role());
+// Quién visita: jefes de área, Sistemas y la gente de Contabilidad (auxiliar contable). Gerencia y fundadores solo ven dónde están
+const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad'));
+const canVisitar = () => esVisitante();
+const canVerVisitas = () => canVisitar() || isSup();
 const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-const muestraCodigo = () => !!S.me && ['asesora', 'encargada', 'apoyo'].includes(role()) && !!(S.stores[S.me.store] || {}).mall;
+const muestraCodigo = () => !!S.me && ['asesora', 'encargada', 'apoyo'].includes(role()) && !esVisitante() && !!(S.stores[S.me.store] || {}).mall;
 const visAbierta = () => (S.visitas || []).find(v => v.sid === S.me.id && !v.out && v.day === nowParts().day);
 const visMin = v => Math.max(0, Math.round(((v.out ? tsMs(v.out) : Date.now()) - tsMs(v.in)) / 60000));
 const nuevoCod = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(a[0] % 1e6).padStart(6, '0'); };
@@ -2419,7 +2421,7 @@ function visitaCard() {
 // Inicio del personal de una tienda de centro comercial: mostrar el código
 function codigoCard() {
   if (!muestraCodigo()) return '';
-  return `<div class="vcard cod"><span>🔐</span><div><b>Código de visita</b><small>Si llega alguien de Gerencia o un jefe de área, muéstrale este código para que registre su llegada.</small><div class="vbtns"><button class="pbtn" data-viscod>Mostrar código</button></div></div></div>`;
+  return `<div class="vcard cod"><span>🔐</span><div><b>Código de visita</b><small>Si llega un jefe de área, alguien de Sistemas o de Contabilidad, muéstrale este código para que registre su llegada.</small><div class="vbtns"><button class="pbtn" data-viscod>Mostrar código</button></div></div></div>`;
 }
 
 /* ----- Personal de la tienda: muestra el QR y el código, que cambian cada minuto ----- */
@@ -2550,7 +2552,7 @@ async function visSalida(via = 'manual') {
 // QR leído con la cámara normal del celular: abre la app con ?v=tienda.código
 function visDeep(v) {
   const m = /^([a-z0-9_-]+)\.(\d{6})$/i.exec(v || ''); if (!m) return;
-  if (!canVisitar()) { toast('Ese código es para Gerencia y jefes de área'); return; }
+  if (!canVisitar()) { toast('Ese código es para los jefes de área, Sistemas y Contabilidad'); return; }
   S.sheet = { kind: 'visnueva', store: m[1], cod: m[2] }; render(); visRegistrar(m[1], m[2], 'qr');
 }
 
@@ -2559,7 +2561,7 @@ function viewVisitas() {
   const day = nowParts().day, vs = (S.visitas || []).slice().sort((a, b) => tsMs(b.in) - tsMs(a.in));
   const ahora = vs.filter(v => !v.out && v.day === day);
   const row = v => { const p = dirP(v.sid) || {}; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || '?')}</b><small>${esc(storeN(v.store))} · ${v.hmIn}–${v.hmOut || (v.day === day ? 'ahí sigue' : 'sin salida')} · ${v.out || v.day === day ? hmin(visMin(v)) : '—'} · ${v.via === 'qr' ? '📷 QR' : '🔢 código'}${v.gps && v.gps.inside === false ? ' · <span style="color:var(--amber)">GPS fuera</span>' : ''}${v.outVia === 'otra' ? ' · pasó a otra tienda' : v.outVia === 'jornada' ? ' · al terminar su jornada' : ''}</small></div>${!v.out && v.day === day ? '<span class="st g">● ahí está</span>' : ''}</div>`; };
-  let h = `<div class="note" style="margin:0 0 12px">Visitas de Gerencia y jefes a las tiendas de centro comercial. Cada visita se registra con el <b>QR o el código</b> que muestra el personal de la tienda y que cambia cada minuto.</div>`;
+  let h = `<div class="note" style="margin:0 0 12px">Dónde están los jefes de área, Sistemas y Contabilidad cuando visitan las tiendas de centro comercial. Cada visita se registra con el <b>QR o el código</b> que muestra el personal de la tienda y que cambia cada minuto.</div>`;
   h += `<div class="h3" style="margin-top:0">Ahora <span>${ahora.length ? ahora.length + ' en tienda' : 'nadie de visita'}</span></div>`;
   h += ahora.length ? `<div class="lcard">${ahora.map(row).join('')}</div>` : '';
   h += `<div class="h3">Por tienda hoy</div><div class="lcard">${tiendasVis().map(s => { const x = vs.filter(v => v.store === s.id && v.day === day); return `<div class="lrow"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${x.length ? x.map(v => `${esc(first((dirP(v.sid) || {}).n || '?'))} ${v.hmIn}`).join(' · ') : 'sin visitas hoy'}</small></div><span class="st ${x.length ? 'g' : 'p'}">${x.length}</span></div>`; }).join('')}</div>`;
