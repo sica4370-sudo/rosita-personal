@@ -164,6 +164,9 @@ service cloud.firestore {
         && request.resource.data.ok.sid == me().sid && request.resource.data.ok.at == request.time
         && codVale(st, request.resource.data.ok.c);
     }
+    match /visitaFija/{st} {
+      allow read, write: if isAdmin();
+    }
     match /visitas/{id} {
       allow read: if visitante() || (hasMe() && role() in ['admin', 'fundador']);
       allow create: if visitante() && request.resource.data.sid == me().sid
@@ -171,12 +174,18 @@ service cloud.firestore {
         && request.resource.data.in == request.time
         && request.resource.data.via in ['qr', 'codigo']
         && codVale(request.resource.data.store, request.resource.data.cod);
-      // Lugares sin personal que dé el código (bodega central…): solo con la ubicación del celular, que debe estar dentro del lugar
+      // Bodega u otro lugar sin personal: QR impreso con una llave fija (visitaFija/{lugar}, solo la lee Gerencia)
       allow create: if visitante() && request.resource.data.sid == me().sid
-        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'via', 'gps'])
-        && request.resource.data.in == request.time && request.resource.data.via == 'gps'
-        && get(/databases/$(db)/documents/stores/$(request.resource.data.store)).data.get('visGps', false) == true
-        && request.resource.data.gps.inside == true;
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'cod', 'via', 'gps'])
+        && request.resource.data.in == request.time && request.resource.data.via == 'qrfijo'
+        && get(/databases/$(db)/documents/stores/$(request.resource.data.store)).data.get('visQr', false) == true
+        && exists(/databases/$(db)/documents/visitaFija/$(request.resource.data.store))
+        && get(/databases/$(db)/documents/visitaFija/$(request.resource.data.store)).data.k == request.resource.data.cod;
+      // Otro lugar (evento, capacitación…): sin código; queda lo que escribió, su ubicación y la hora
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'lugar', 'day', 'hmIn', 'in', 'via', 'gps'])
+        && request.resource.data.in == request.time && request.resource.data.via == 'otro' && request.resource.data.store == 'otro'
+        && request.resource.data.lugar is string && request.resource.data.lugar.size() >= 3 && request.resource.data.lugar.size() <= 60;
       // Su salida: una sola vez, con la hora del servidor
       allow update: if visitante() && resource.data.sid == me().sid && !('out' in resource.data)
         && onlyKeys(['out', 'hmOut', 'outVia']) && request.resource.data.out == request.time
