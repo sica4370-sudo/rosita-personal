@@ -1940,6 +1940,14 @@ const NOVEDADES = [
     tx: 'A partir de ahora solo marcas tu <b>entrada</b> y tu <b>salida</b>. Ya no se marca la salida a almuerzo.',
     tx2: 'Recuerda marcar tu salida todos los días al terminar tu jornada. Si se te olvida, tu jefe tendrá que marcarla por ti y te llegará un aviso.',
     para: p => !isSup(p) },
+  { id: 'visitas-codigo-2026-12', ic: '🔐', t: 'Nuevo: código de visita',
+    tx: 'Cuando llegue a tu tienda un <b>jefe de área</b>, alguien de <b>Sistemas</b> o de <b>Contabilidad</b>, muéstrale tu código de visita: en Inicio toca <b>Mostrar código</b>.',
+    tx2: 'Te sale un QR y 6 números que cambian cada minuto. Esa persona lo escanea o lo escribe en su app y a ti te aparece ✅ cuando registró su llegada.',
+    para: p => ['asesora', 'encargada', 'apoyo'].includes(p.role) && !esVisitante(p) && !!(S.stores[p.store] || {}).mall },
+  { id: 'visitas-registro-2026-12', ic: '🏬', t: 'Nuevo: registra tus visitas a tiendas',
+    tx: 'Cuando visites una tienda de centro comercial, registra tu llegada: en Inicio toca <b>Registrar mi llegada</b> y escanea el QR o escribe el código que te muestra el personal.',
+    tx2: 'Al irte toca <b>Marcar salida</b>, o <b>Pasar a otra tienda</b> si sigues a otra. Así Gerencia sabe dónde estás.',
+    para: p => esVisitante(p) },
 ];
 const novVista = id => !!((S.novVistas || {})[id]) || (() => { try { return !!localStorage.getItem('rp_nov_' + S.me.id + '_' + id); } catch (e) { return false; } })();
 const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && !novVista(n.id)) : null;
