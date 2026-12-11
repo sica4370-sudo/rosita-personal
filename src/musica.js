@@ -23,15 +23,36 @@ async function directo(url, ms = 7000) {
   finally { clearTimeout(to); }
 }
 
-export async function buscarMusica(q) {
-  q = (q || '').trim(); if (q.length < 2) return [];
+// Apple (iTunes) primero; si no responde desde el celular, Deezer (también gratis y sin llave, por JSONP)
+async function deApple(q) {
   const url = `${API}?term=${encodeURIComponent(q)}&media=music&entity=song&limit=8&country=GT`;
-  let j; try { j = await directo(url); } catch (e) { j = await jsonp(url); }
+  let j; try { j = await directo(url); } catch (e) { j = await jsonp(url, 6000); }
   return (j.results || []).filter(x => x.previewUrl).map(x => ({
     t: (x.trackName || '').slice(0, 80), a: (x.artistName || '').slice(0, 60),
     art: (x.artworkUrl100 || x.artworkUrl60 || '').replace(/^http:/, 'https:'),
     p: x.previewUrl.replace(/^http:/, 'https:'), u: (x.trackViewUrl || '').split('?')[0],
   }));
+}
+const DZ = 'https://api.deezer.com';
+async function deDeezer(q) {
+  const j = await jsonp(`${DZ}/search?q=${encodeURIComponent(q)}&limit=8&output=jsonp`, 8000);
+  if (j && j.error) throw new Error('deezer');
+  return (j.data || []).filter(x => x.preview).map(x => ({
+    t: (x.title || '').slice(0, 80), a: ((x.artist || {}).name || '').slice(0, 60),
+    art: ((x.album || {}).cover_medium || (x.album || {}).cover || '').replace(/^http:/, 'https:'),
+    p: x.preview.replace(/^http:/, 'https:'), u: (x.link || '').split('?')[0], src: 'dz', dz: x.id,
+  }));
+}
+export let musFallo = '';
+export async function buscarMusica(q) {
+  q = (q || '').trim(); if (q.length < 2) return [];
+  let e1 = '';
+  try { const r = await deApple(q); if (r.length) return r; } catch (e) { e1 = 'A:' + (e.message || 'x'); }
+  try { musFallo = ''; return await deDeezer(q); } catch (e) { musFallo = `${e1 || 'A:0'} D:${e.message || 'x'}`; throw e; }
+}
+// Las vistas previas de Deezer vencen a las pocas horas: al reproducir se pide el enlace nuevo
+async function previaFresca(m) {
+  try { const j = await jsonp(`${DZ}/track/${encodeURIComponent(m.dz)}?output=jsonp`, 6000); return j && j.preview ? j.preview.replace(/^http:/, 'https:') : m.p; } catch (e) { return m.p; }
 }
 
 // Un solo reproductor para toda la app
@@ -43,7 +64,10 @@ export function tocarMusica(m, onChange) {
   if (!AUD) { AUD = new Audio(); AUD.preload = 'none'; }
   AUD.onended = AUD.onpause = AUD.onplay = () => onChange && onChange();
   if (CUR === m.p && !AUD.paused) { AUD.pause(); return; }
-  if (CUR !== m.p) { AUD.src = m.p; CUR = m.p; }
+  const ya = CUR === m.p;
+  if (!ya) { AUD.src = m.p; CUR = m.p; }
   const pr = AUD.play(); if (pr && pr.catch) pr.catch(() => { });
+  // Deezer: se arranca de una vez (el iPhone exige que sea al tocar) y luego se cambia al enlace vigente
+  if (!ya && m.dz) previaFresca(m).then(u => { if (CUR !== m.p || !u || u === AUD.src) return; const t = AUD.currentTime; AUD.src = u; try { AUD.currentTime = t; } catch (e) { } const p2 = AUD.play(); if (p2 && p2.catch) p2.catch(() => { }); });
 }
 export function pararMusica() { if (AUD && !AUD.paused) AUD.pause(); }

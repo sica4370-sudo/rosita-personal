@@ -5,7 +5,7 @@ import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/me
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
-import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual } from './musica.js';
+import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual, musFallo } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
 import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
@@ -560,7 +560,7 @@ function notesRow() {
 // Muro: una sola fila estilo historias con las notas del día y quién ya llegó (con su fueguito de racha)
 // ---- Música en las notas ----
 const musCard = (m, opts = {}) => m ? `<div class="mcard ${opts.big ? 'big' : ''}"><img src="${esc(m.art)}" alt="" loading="lazy"><div class="mct"><b>${esc(m.t)}</b><small>${esc(m.a)}</small></div><button class="mplay ${musSonando() && musActual() === m.p ? 'on' : ''}" data-mplay="${esc(opts.who || '')}" title="Escuchar">${musSonando() && musActual() === m.p ? '❚❚' : '▶'}</button>${opts.quit ? '<button class="mquit" data-mquit title="Quitar">✕</button>' : ''}</div>` : '';
-const musCredit = m => m && m.u ? `<div class="mcred"><a href="${esc(m.u)}" target="_blank" rel="noopener">Escuchar completa en Apple Music ↗</a><span>Vista previa cortesía de Apple Music</span></div>` : '';
+const musCredit = m => { if (!m || !m.u) return ''; const dz = m.src === 'dz'; return `<div class="mcred"><a href="${esc(m.u)}" target="_blank" rel="noopener">Escuchar completa en ${dz ? 'Deezer' : 'Apple Music'} ↗</a><span>Vista previa cortesía de ${dz ? 'Deezer' : 'Apple Music'}</span></div>`; };
 let MUS_T = null;
 function musRefresh() { if (S.sheet && ["nota", "vernota"].includes(S.sheet.kind)) { const el = $("#mbox"); if (el && !$("#m_q")) el.innerHTML = musBox(); } }
 function musBox() {
@@ -568,9 +568,9 @@ function musBox() {
   if (sh.kind === 'vernota') { const n = S.notes[sh.id] || {}; return n.mus ? musCard(n.mus, { big: true, who: sh.id }) + musCredit(n.mus) : ''; }
   if (sh.mus) return musCard(sh.mus, { quit: true, who: 'yo' });
   if (!sh.msearch && sh.kind !== 'nota') return '<button class="madd" data-mbuscar>🎵 Agregar música</button>';
-  return `<input id="m_q" class="fin" placeholder="Busca una canción o artista" autocomplete="off" value="${esc(sh.mq || '')}"><div id="mres" class="mres">${musRes()}</div>`;
+  return `<input id="m_q" type="search" name="rt-cancion" class="fin" placeholder="Busca una canción o cantante" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-1p-ignore value="${esc(sh.mq || '')}"><div id="mres" class="mres">${musRes()}</div>`;
 }
-const musRes = () => { const sh = S.sheet; if (!sh || (!sh.msearch && sh.kind !== 'nota')) return ''; if (sh.merr) return '<div class="sub" style="margin:8px 2px">No se pudo buscar. Revisa tu internet.</div>'; if (sh.mbusy) return '<div class="sub" style="margin:8px 2px">Buscando…</div>';
+const musRes = () => { const sh = S.sheet; if (!sh || (!sh.msearch && sh.kind !== 'nota')) return ''; if (sh.merr) return `<div class="sub" style="margin:8px 2px">No se pudo buscar. Revisa tu internet.<br><small style="opacity:.6">${esc(musFallo)}</small></div>`; if (sh.mbusy) return '<div class="sub" style="margin:8px 2px">Buscando…</div>';
   return (sh.mlist || []).map((m, i) => `<button class="mrow" data-mpick="${i}"><img src="${esc(m.art)}" alt="" loading="lazy"><span><b>${esc(m.t)}</b><small>${esc(m.a)}</small></span><i>＋</i></button>`).join('') || (sh.mq && sh.mq.length > 1 ? '<div class="sub" style="margin:8px 2px">Sin resultados</div>' : ''); };
 function musBuscar(q) {
   const sh = S.sheet; sh.mq = q; clearTimeout(MUS_T);
