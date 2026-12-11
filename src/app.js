@@ -722,11 +722,11 @@ async function bellOpen(id) {
   if (x.k === 'a' && x.unread) { const a = (S.avisos || []).find(y => y.id === x.id); if (a) a.read = true; updateDoc(D('avisos', x.id), { read: true }).catch(() => { }); }
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
   if (x.type === 'puesto') { const n = NOVEDADES.find(v => v.id === 'puesto-' + ptoOf(S.me)); if (n) S.sheet = { kind: 'novedad', id: n.id }; else { S.sheet = null; S.tab = 'perfil'; } render(); return; }
-  if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
+  if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'aprobar'; render(); return; }
   if (['hesp', 'tpide', 'taut'].includes(x.type)) { S.sheet = null; S.tab = 'marcar'; render(); return; }
-  if (x.type === 'tjefa') { S.sheet = null; S.tab = 'equipo'; S.sub = 'camb'; render(); return; }
+  if (x.type === 'tjefa') { S.sheet = null; S.tab = 'equipo'; S.sub = 'aprobar'; render(); return; }
   if (x.type === 'hpide' || x.type === 'haut') { S.sheet = null; S.tab = 'equipo'; S.sub = 'asig'; render(); return; }
-  if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'people'; render(); return; }
+  if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'aprobar'; render(); return; }
   if (x.type === 'xaut') { S.sheet = null; S.tab = 'inicio'; render(); return; }
   if (!x.post || !S.posts.find(p => p.id === x.post)) { S.sheet = null; render(); return toast('Esa publicación ya no está'); }
   if (['comment', 'reply'].includes(x.type) || (x.type === 'mention' && x.c)) return openComs(x.post);
@@ -1502,36 +1502,36 @@ function plCsv() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Planilla-${mes}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-/* ===== EQUIPOS: la jefa de Ventas (o cualquier jefe de área) asigna horarios y mueve personas de tienda =====
-   Solo cambia tienda, horario y día de descanso, y solo de la gente de su área (no jefes ni Gerencia). */
-const canTeams = () => isAdmin() || role() === 'jefe';
+/* Gente a cargo de un jefe (su área, sin jefes ni Gerencia). Desde Gestión → Personal la jefa de Ventas la cambia de tienda. */
 const teamGente = () => Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && canGrant(p.id));
 /* ===== Gestión → Puestos: el puesto real de cada persona (encargada, asesora, martes y sábado, oficina…) =====
    staff.pto guarda el puesto; al cambiarlo se ajustan el texto del puesto y el rol en la app (staff, directory y uids). */
 // Al confirmar, Gerencia también confirma su propio puesto (Administrador), sin cambiar su rol
 const ptoSinConf = () => Object.values(S.staff).filter(p => p.active !== false && !p.pto && (ptoEditable(p) || (isAdmin() && p.id === S.me.id && ptoOf(p) === 'administrador')));
 function viewPuestos() {
-  const gente = Object.values(S.staff).filter(p => p.active !== false && (isAdmin() || canGrant(p.id))), falta = ptoSinConf().length;
+  // Gerencia y Sistemas ven a todos (también a los desactivados, para reactivarlos); la jefa de Ventas, a su gente
+  const gente = Object.values(S.staff).filter(p => canUsers() || (p.active !== false && canGrant(p.id))), falta = ptoSinConf().length;
   const tiendas = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-  const cnt = k => gente.filter(p => ptoOf(p) === k).length;
-  let h = `<div><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y felicita a su equipo con reconocimientos 👏) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
+  const cnt = k => gente.filter(p => p.active !== false && ptoOf(p) === k).length;
+  let h = `<div><div class="note" style="margin:0 0 10px">Toca a una persona para ver su ficha${canUsers() ? ' (tienda, código, PIN)' : ' y cambiarla de tienda'}. A la derecha eliges su <b>puesto</b>: le da su rol en la app y dice cómo se le paga (<b>martes y sábado</b> por semana, los demás por quincena).${falta ? ` <b>${falta}</b> ${falta === 1 ? 'tiene' : 'tienen'} un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
   h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
-  if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar los ${falta} sugeridos como están</button>`;
+  if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar ${falta === 1 ? 'el sugerido' : `los ${falta} sugeridos`} como está${falta === 1 ? '' : 'n'}</button>`;
   const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
   const orden = Object.keys(PUESTOS).reverse();
   for (const g of grupos) {
     if (!g.ppl.length) continue;
     const ppl = g.ppl.sort((a, b) => orden.indexOf(ptoOf(a)) - orden.indexOf(ptoOf(b)) || a.n.localeCompare(b.n));
-    const enc = ppl.filter(p => ptoOf(p) === 'encargada');
+    const enc = ppl.filter(p => p.active !== false && ptoOf(p) === 'encargada');
     const chip = g.of ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
     h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.n)} · ${ppl.length}</span>${chip}</div>`;
     h += ppl.map(p => {
       const k = ptoOf(p), ed = ptoEditable(p), ops = ptoOpciones();
       const ctl = !ed ? `<span class="st p">${esc(PUESTOS[k].l)}</span>` : `<select class="fin ptosel" data-ptosel="${p.id}" style="width:auto;max-width:52%;margin:0${p.pto ? '' : ';color:#8a8d91'}"${S.busy ? ' disabled' : ''}>${(ops.includes(k) ? ops : [k, ...ops]).map(x => opt(x, PUESTOS[x].l, k)).join('')}</select>`;
-      return `<div class="urow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}</small></div>${ctl}</div>`;
+      const off = p.active === false, abre = canUsers() ? (!isAdmin() && isSup(p) ? '' : `data-uedit="${p.id}"`) : canGrant(p.id) ? `data-tmp="${p.id}"` : '';
+      return `<div class="urow${off ? ' off' : ''}"><button class="pwho" ${abre}${abre ? '' : ' disabled'}>${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}${off ? ' · desactivado' : ''}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}</small></div></button>${off ? '' : ctl}</div>`;
     }).join('');
   }
-  return h + `<div class="note">${isAdmin() ? 'La <b>Administradora de planilla</b> no marca entrada ni salida, ve la planilla y asigna salarios. Tu propio puesto se cambia en <b>Personas</b>.' : 'Si alguien de tu equipo pasa a otra área, pídelo a Gerencia.'}</div></div>`;
+  return h + `<div class="note">${isAdmin() ? 'La <b>Administradora de planilla</b> no marca entrada ni salida, ve la planilla y asigna salarios. Tu propio puesto se cambia tocando tu nombre.' : 'Si alguien de tu equipo pasa a otra área, pídelo a Gerencia.'}</div></div>`;
 }
 async function guardaPtos(lista) {
   S.busy = true; render();
@@ -1558,20 +1558,6 @@ async function guardaPtos(lista) {
   } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
-function viewEquipos() {
-  const gente = teamGente();
-  if (!gente.length) return `<div><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
-  const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-  let h = `<div class="note" style="margin:0 0 10px">${isAdmin() ? 'Toca a una persona para cambiarla de tienda, de horario o de día de descanso.' : 'Toca a una persona para cambiarla de tienda. Sus días y turnos se asignan en <b>Horarios</b>.'}</div>`;
-  for (const st of stores) {
-    const team = gente.filter(p => p.store === st.id).sort((a, b) => a.n.localeCompare(b.n)); if (!team.length) continue;
-    const hs = [...new Set(team.map(p => p.horario))];
-    h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(st.n)} · ${team.length}</span>${isAdmin() ? `<button class="st b" style="border:0;cursor:pointer" data-tmhor="${st.id}">🕐 Horario para todo el equipo</button>` : ''}</div>`;
-    if (hs.length > 1) h += `<div class="rsmall" style="margin:0 2px 4px">Este equipo tiene ${hs.length} horarios distintos.</div>`;
-    h += team.map(p => `<button class="urow" data-tmp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${esc((horP(p) || {}).n || 'sin horario')} · ${horLbl(horP(p))} · descansa ${descTxt(p)}</small></div>${ico('edit')}</button>`).join('');
-  }
-  return `<div>${h}</div>`;
-}
 const storeOpts = sel => Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + (s.city ? ' · ' + s.city : ''), sel)).join('');
 const horOpts = (sel, p) => (p && Array.isArray(p.asig) ? opt(H_TIENDA, `Horario de su tienda · ${horLbl(horP({ ...p, horario: H_TIENDA }))}`, sel) : '') + Object.values(S.horarios).sort((a, b) => a.n.localeCompare(b.n)).map(x => opt(x.id, `${x.n} · ${horLbl(x)}`, sel)).join('');
 function teamSheet(sh) {
@@ -1593,20 +1579,6 @@ async function teamGuardar() {
     await b.commit(); Object.assign(p, upd); const d = S.dir.find(x => x.id === p.id); if (d && upd.store) d.store = store;
     S.busy = false; S.sheet = null; render(); toast(upd.store ? `${first(p.n)} ahora está en ${storeN(store)}` : 'Cambios guardados');
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
-}
-function teamHorSheet(sh) {
-  const team = teamGente().filter(p => p.store === sh.store);
-  return sheetWrap(`<h4>Horario para ${esc(storeN(sh.store))}</h4><div class="sub">Se le pone a las ${team.length} personas de este equipo</div>
-  <label class="lbl">Horario</label><select id="tm_hh" class="fin">${horOpts(team[0] && team[0].horario, null)}</select>
-  <div class="rsmall" style="margin:2px 0 8px">${team.map(p => esc(first(p.n))).join(', ')}. Los días de descanso de cada quien no cambian.</div>
-  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tmhsave ${S.busy ? 'disabled' : ''}>Aplicar a todo el equipo</button><button class="wide ghost" data-close>Cancelar</button>`);
-}
-async function teamHorGuardar() {
-  const sh = S.sheet, horario = $('#tm_hh').value, team = teamGente().filter(p => p.store === sh.store && p.horario !== horario);
-  if (!team.length) { S.sheet = null; render(); return toast('Todo el equipo ya tiene ese horario'); }
-  S.busy = true; render();
-  try { const b = writeBatch(db); team.forEach(p => b.update(D('staff', p.id), { horario })); await b.commit(); team.forEach(p => { p.horario = horario; }); S.busy = false; S.sheet = null; render(); toast(`Horario aplicado a ${team.length} ${team.length === 1 ? 'persona' : 'personas'}`); }
-  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 
 /* ===== PRIMER INGRESO: completa tu perfil (PIN propio, foto, datos clave y tu frase) =====
@@ -1810,13 +1782,12 @@ async function xPedir() {
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo enviar: ' + (e.code || e.message); render(); }
 }
 // Gerencia: Gestión → Horas extra
-function viewExtras() {
+function viewExtras(parte) {
   const xs = (S.extras || []).slice().sort((a, b) => (a.estado === 'pendiente' ? 0 : 1) - (b.estado === 'pendiente' ? 0 : 1) || b.dia.localeCompare(a.dia) || tsMs(b.at) - tsMs(a.at));
   const pend = xs.filter(x => x.estado === 'pendiente'), rest = xs.filter(x => x.estado !== 'pendiente').slice(0, 30);
   const row = x => { const p = dirP(x.sid), usado = x.estado === 'aprobado' && x.min; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${x.dia === nowParts().day ? 'Hoy' : esc(niceDate(x.dia))} · ${x.horas || '?'} h · ${esc(x.mot || '')}${x.decidedBy ? ` · ${x.estado === 'aprobado' ? 'autorizó' : 'rechazó'} ${esc(first(dirP(x.decidedBy).n))}` : ''}</small></div>${x.estado === 'pendiente' ? `<button class="st g" style="border:0;cursor:pointer" data-xok="${x.id}">Autorizar</button><button class="st" style="border:0;cursor:pointer;background:var(--warn-bg);color:var(--warn);margin-left:4px" data-xno="${x.id}">No</button>` : `<span class="st ${x.estado === 'aprobado' ? 'g' : 'p'}">${x.estado === 'aprobado' ? '✓ autorizada' : 'rechazada'}</span>`}</div>`; };
-  return `<div class="note" style="margin:0 0 12px">El personal de oficina pide aquí sus horas extra. Al autorizarlas, ese día le aparece el botón para <b>iniciar y terminar</b> sus horas extra, y lo que trabaje queda registrado para la planilla.</div>
-  ${pend.length ? `<div class="h3" style="margin-top:0">Por autorizar <span>${pend.length}</span></div><div class="lcard">${pend.map(row).join('')}</div>` : '<div class="note" style="margin:0 0 12px">✅ No hay solicitudes pendientes.</div>'}
-  ${rest.length ? `<div class="h3">Últimos días</div><div class="lcard">${rest.map(row).join('')}</div>` : ''}`;
+  if (parte === 'pend') return pend.length ? `<div class="lcard">${pend.map(row).join('')}</div><div class="rsmall" style="margin:4px 2px 0">Al autorizarlas, ese día le aparece el botón para <b>iniciar y terminar</b> sus horas extra y lo que trabaje queda en la planilla.</div>` : '';
+  return rest.length ? `<div class="lcard">${rest.map(row).join('')}</div>` : '<div class="empty">Todavía no hay horas extra.</div>';
 }
 async function xDecidir(id, ok) {
   const x = (S.extras || []).find(y => y.id === id); if (!x) return;
@@ -1906,7 +1877,7 @@ const sinAsig = p => !Array.isArray(asigHoy(p)) && !asigPendDe(p.id) && !Array.i
 function viewAsig() {
   const adm = isAdmin(), gente = asigGente(), pend = hcPend();
   let h = '';
-  if (adm && pend.length) h += `<div class="h3" style="margin-top:0">Por aprobar <span>${pend.length}</span></div><button class="wide" data-hcall style="margin:0 0 8px" ${S.busy ? 'disabled' : ''}>Aprobar todo (${pend.length})</button><div class="lcard" style="margin-bottom:14px">${pend.map(hcRow).join('')}</div>`;
+  if (adm && pend.length) h += `<button class="wide ghost" data-sub="aprobar" style="margin:0 0 10px">⏳ ${pend.length} ${pend.length === 1 ? 'cambio de horario' : 'cambios de horario'} por aprobar</button>`;
   const mine = pend.filter(c => c.por === S.me.id);
   if (!adm && mine.length) h += `<div class="h3" style="margin-top:0">Esperando aprobación de Gerencia <span>${mine.length}</span></div><div class="lcard" style="margin-bottom:14px">${mine.map(hcRow).join('')}</div>`;
   const grupos = [...new Set(gente.map(p => grupoDe(p.store)))].sort((a, b) => a === SALC ? -1 : b === SALC ? 1 : ordT(S.stores[a], S.stores[b]));
@@ -1915,7 +1886,7 @@ function viewAsig() {
   if (!grupos.length) return `<div>${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
   if (!S.asigStore || !grupos.includes(S.asigStore)) S.asigStore = grupos[0];
   const tPend = S.cambios.filter(c => c.tipo === 'turno' && c.estado === 'pendiente' && canDecide(c)).length;
-  if (tPend) h += `<button class="wide ghost" data-sub="camb" style="margin:0 0 10px">🔄 ${tPend} ${tPend === 1 ? 'cambio de turno' : 'cambios de turno'} por aprobar</button>`;
+  if (tPend) h += `<button class="wide ghost" data-sub="aprobar" style="margin:0 0 10px">🔄 ${tPend} ${tPend === 1 ? 'cambio de turno' : 'cambios de turno'} por aprobar</button>`;
   h += `<div class="achips">${grupos.map(g => { if (g === 'plant') return `<button data-astore="plant" class="${S.asigStore === g ? 'on' : ''}">Oficina <small>y plantillas</small></button>`; const xs = gente.filter(p => grupoDe(p.store) === g), sin = xs.filter(sinAsig).length; return `<button data-astore="${g}" class="${S.asigStore === g ? 'on' : ''}">${esc(grupoN(g))} <small>${xs.length}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
   const team = gente.filter(p => grupoDe(p.store) === S.asigStore).sort((a, b) => ordT(S.stores[a.store] || {}, S.stores[b.store] || {}) || a.n.localeCompare(b.n));
   h += S.asigStore === 'plant' ? `<div style="margin-top:10px">${viewHorarios()}</div>` : S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team);
@@ -2291,29 +2262,65 @@ async function tResponder(id, ok) {
 }
 
 /* ===== GESTIÓN ===== */
+// Gestión ordenada (dic 2026): cada cosa se asigna en un solo lugar y lo pendiente va en una sola bandeja
+const canAprobar = () => isMgr() || canUsers();
+const canPersonal = () => canUsers() || canPtos();
+function aprobarCount() {
+  const camb = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
+  return camb + xPendCount() + hcPendCount() + preqPend().length;
+}
 function gestionTabs() {
   const t = [];
-  if (canSeeLive()) t.push(['live', 'En vivo']);
+  if (canSeeLive()) t.push(['live', 'Hoy']);
+  if (canAprobar()) t.push(['aprobar', 'Por aprobar']);
+  if (canPersonal()) t.push(['personal', 'Personal']);
   if (canAsig()) t.push(['asig', 'Horarios']);
-  if (canUsers()) t.push(['people', 'Personas']);
-  if (canPtos()) t.push(['puestos', 'Puestos 🏷️']);
-  if (isAdmin()) t.push(['stores', 'Tiendas']);
-  if (canTeams()) t.push(['equipos', 'Equipos']);
-  if (isAdmin()) t.push(['extras', 'Horas extra']);
-  if (isMgr()) t.push(['camb', 'Descansos']);
-  if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
-  if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
+  if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
+  if (isAdmin()) t.push(['ajustes', 'Ajustes ⚙️']);
   return t;
 }
+// Pestañas viejas (avisos y enlaces guardados) → la nueva que las reemplaza
+const SUB_NUEVA = { camb: 'aprobar', extras: 'aprobar', people: 'personal', puestos: 'personal', equipos: 'personal', stores: 'ajustes', rachas: 'live', hor: 'asig' };
 function viewGestion() {
   const tabs = gestionTabs();
   if (!tabs.length) return viewMiTienda();
+  if (SUB_NUEVA[S.sub]) S.sub = SUB_NUEVA[S.sub];
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
-  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
-  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}${k === 'asig' && hcPendCount() ? ` <i>${hcPendCount()}</i>` : ''}${k === 'people' && preqPend().length ? ` <i>${preqPend().length}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras, asig: viewAsig, puestos: viewPuestos, visitas: viewVisitas })[S.sub]();
+  const nAp = aprobarCount();
+  let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'aprobar' && nAp ? ` <i>${nAp}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
+  h += ({ live: viewHoy, aprobar: viewAprobar, personal: viewPersonal, planilla: viewPlanilla, asig: viewAsig, visitas: viewVisitas, ajustes: viewAjustes })[S.sub]();
   return h + `</div>`;
+}
+// Hoy: quién llegó (En vivo) y, abajo, las rachas
+function viewHoy() {
+  const on = S.hoyRachas;
+  return `<div class="achips" style="margin:0 0 10px"><button data-hoyr="0" class="${on ? '' : 'on'}">En vivo</button><button data-hoyr="1" class="${on ? 'on' : ''}">Rachas 🔥</button></div>` + (on ? viewRachas() : viewLive());
+}
+// Por aprobar: todo lo que espera una decisión, en una sola bandeja
+function viewAprobar() {
+  const sec = (t, n, body) => body ? `<div class="h3">${t} <span>${n}</span></div>${body}` : '';
+  let h = pinReqsCard();
+  if (isAdmin() && hcPend().length) { const pend = hcPend(); h += sec('🕐 Horarios que envió la jefa de Ventas', pend.length, `<button class="wide" data-hcall style="margin:0 0 8px" ${S.busy ? 'disabled' : ''}>Aprobar todo (${pend.length})</button><div class="lcard">${pend.map(hcRow).join('')}</div>`); }
+  if (isMgr()) h += sec('📝 Permisos, descansos y cambios de turno', S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length, viewCambios('pend'));
+  if (isAdmin()) h += sec('🌙 Horas extra', xPendCount(), viewExtras('pend'));
+  h = (h || '<div class="note" style="margin:0 0 4px">✅ No hay nada pendiente.</div>').replace('<div class="h3">', '<div class="h3" style="margin-top:0">');
+  // Registro: dar permisos o mover descansos, lo que viene y lo que ya pasó
+  if (isMgr()) h += `<div class="h3" style="margin-top:22px">📅 Permisos y descansos</div>` + viewCambios();
+  if (isAdmin()) h += `<div class="h3">🌙 Horas extra de los últimos días</div>` + viewExtras();
+  return `<div>${h}</div>`;
+}
+// Personal: una ficha por persona (puesto, tienda, código, PIN y si está activa)
+function viewPersonal() {
+  const fh = isAdmin() ? faltanDeHoja().length : 0;
+  let h = canUsers() ? `<button class="wide" data-unew style="margin-bottom:${fh ? 8 : 12}px">＋ Crear usuario</button>${fh ? `<button class="wide ghost" data-bulk style="margin-bottom:12px">👥 Crear usuarios de la hoja de planilla (${fh})</button>` : ''}` : '';
+  return `<div>${h}${viewPuestos()}</div>`;
+}
+// Ajustes (solo Gerencia): tiendas, quién ve la planilla y Google Calendar
+function viewAjustes() {
+  return `<div class="h3" style="margin-top:0">💰 Planilla</div><div class="note" style="margin:0 0 8px">Elige quién llena la planilla y asigna salarios, y quién solo la puede ver.</div><button class="wide ghost" data-placc>🔐 Quién ve la planilla</button>
+  ${gcalCard()}
+  <div class="h3">🏪 Tiendas</div>${viewStores()}`;
 }
 function viewMiTienda() {
   const u = S.me, day = nowParts().day, arr = (S.today || {}).arr || {}, out = (S.today || {}).out || {};
@@ -2410,7 +2417,7 @@ const NOVEDADES = [
     tx: 'Ese es tu puesto en la app: ya <b>no marcas</b> entrada ni salida.',
     tx2: 'Ves la planilla en <b>Gestión → Planilla 💰</b> y ahí asignas el salario de cada persona.' },
   { id: 'puesto-jventas', ic: '🏷️', t: 'Nuevo: los puestos de tu equipo', para: p => p.pto === 'jventas' || (!p.pto && p.role === 'jefe' && p.dept === 'ventas'),
-    tx: 'En <b>Gestión → Puestos 🏷️</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
+    tx: 'En <b>Gestión → Personal</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
     tx2: 'La encargada podrá publicar anuncios en su tienda y felicitar a su equipo con reconocimientos 👏, y la planilla sabrá a quién pagar por semana.' },
   { id: 'visitas-codigo-2026-12', ic: '🔐', t: 'Nuevo: código de visita',
     tx: 'Cuando llegue a tu tienda un <b>jefe de área</b>, alguien de <b>Sistemas</b> o de <b>Contabilidad</b>, muéstrale tu código de visita: en Inicio toca <b>Mostrar código</b>.',
@@ -2461,7 +2468,7 @@ async function salGerOk() {
 function viewLive() {
   const day = nowParts().day, T = S.today || {}, arr = T.arr || {}, out = T.out || {}, lunch = T.lunch || {};
   // Cada jefe ve solo a la gente de su área (la jefa de Ventas, a todas las tiendas)
-  const ppl = Object.values(S.staff).filter(p => p.active !== false && !['admin', 'fundador'].includes(p.role) && (role() !== 'jefe' || canGrant(p.id) || (isJefeVentas() && p.dept === 'ventas')));
+  const ppl = Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && (role() !== 'jefe' || canGrant(p.id) || (isJefeVentas() && p.dept === 'ventas')));
   const exp = ppl.filter(p => expected(p, day, arr));
   const pres = exp.filter(p => arr[p.id]), late = exp.filter(p => arr[p.id] && arr[p.id].late > 0), npm = nowParts().min;
   const miss = exp.filter(p => { const h = horDe(p, day); return !arr[p.id] && h && !h.flex && npm > toMin(h.ini) + (h.tol || 5); });
@@ -2489,19 +2496,6 @@ function viewLive() {
       h += `<div class="lrow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}${w && hor && hor.medio ? ` · ½ día ${hor.ini}–${hor.fin}${hor.why === 'permiso' ? ' (permiso)' : ''}` : ''}${w && hor && hor.perm ? ` · 📝 permiso ${hor.perm.desde}–${hor.perm.hasta}${permTxt(pm, day)}` : ''}${!xo && xm ? ` · 🌙 extra ${hmin(xm)}` : ''}${avz ? `<span style="display:block;color:#3a3b3c">📝 ${esc(avz.avance)}</span>` : ''}</small></div>${chip}</div>`;
     }
     h += `</div>`;
-  }
-  return h;
-}
-function viewPeople() {
-  const all = Object.values(S.staff).sort((a, b) => (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
-  const fh = isAdmin() ? faltanDeHoja().length : 0;
-  let h = `${pinReqsCard()}<button class="wide" data-unew style="margin-bottom:${fh ? 8 : 12}px">＋ Crear usuario</button>${fh ? `<button class="wide ghost" data-bulk style="margin-bottom:12px">👥 Crear usuarios de la hoja de planilla (${fh})</button>` : ''}`;
-  if (all.length <= 1) h += `<div class="note" style="margin:0 0 12px">Aquí creas a cada persona: su tienda, su rol, su horario y su día de descanso. Al crearla le das un PIN de 4 dígitos para entrar.</div>`;
-  let cur = null;
-  for (const p of all) {
-    if (p.store !== cur) { cur = p.store; h += `<div class="gh" style="margin:14px 2px 6px">${esc(storeN(cur))}</div>`; }
-    const hor = horP(p);
-    h += `<button class="urow ${p.active === false ? 'off' : ''}" data-uedit="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}${p.active === false ? ' · desactivado' : ''}</b><small>${p.cod ? `<b style="display:inline;font-size:12px;color:#0c0a0d">${esc(p.cod)}</b> · ` : ''}${esc((ROLES[p.role] || {}).l || p.role)} · ${horLbl(hor)} · descansa ${descTxt(p)}${(p.medios || []).length ? ` · ½ día ${p.medios.map(d => DIAS_C[d]).join(' ')}` : ''}${S.visto ? `<span style="display:block">📱 ${seenTxt(p.id)}</span>` : ''}</small></div>${ico('edit')}</button>`;
   }
   return h;
 }
@@ -2553,10 +2547,10 @@ function viewStores() {
 const canSalTo = sid => canGrant(sid) || (role() === 'sistemas' && !!S.me && sid !== S.me.id && !isSup(S.staff[sid]));
 const canGrant = sid => { const p = S.staff[sid] || {}; if (!S.me || sid === S.me.id) return false; if (isAdmin()) return true; return role() === 'jefe' && p.dept === S.me.dept && !['jefe', 'admin', 'fundador'].includes(p.role); };
 const canDecide = c => canGrant(c.sid);
-function viewCambios() {
+function viewCambios(parte) {
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)), rest = S.cambios.filter(c => !['pendiente', 'espera'].includes(c.estado)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 40);
+  if (parte === 'pend') return pend.length ? pend.map(c => cambioRow(c, true)).join('') : '';
   let h = `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="wide" data-cnew2 style="margin:0;flex:1">${ico('swap')} Mover descanso</button><button class="wide ghost" data-pnew2 style="margin:0;flex:1">${ico('cal')} Dar permiso</button></div><div class="note" style="margin:0 0 12px">Cuando alguien necesita faltar, hay dos caminos: <b>mover su descanso</b> (descansa ese día y trabaja otro, sin descuento) o darle un <b>permiso</b> de día completo, medio día o por horas.</div>`;
-  h += `<div class="h3" style="margin-top:0">Por aprobar <span>${pend.length}</span></div>` + (pend.length ? pend.map(c => cambioRow(c, true)).join('') : '<div class="empty">Sin solicitudes pendientes.</div>');
   // Registro de ausencias: lo que viene (aprobado) agrupado por día, y el historial de lo que ya pasó
   const hoy = nowParts().day, prox = S.cambios.filter(c => c.estado === 'aprobado' && c.rest >= hoy).sort((a, b) => a.rest.localeCompare(b.rest));
   h += `<div class="h3">Próximas ausencias <span>${prox.length}</span></div>`;
@@ -2565,7 +2559,6 @@ function viewCambios() {
   for (const c of prox) { if (c.rest !== dcur) { dcur = c.rest; h += `<div class="gh" style="margin:12px 2px 4px">${c.rest === hoy ? 'Hoy · ' : c.rest === addDays(hoy, 1) ? 'Mañana · ' : ''}${niceDate(c.rest)}</div>`; } h += cambioRow(c, false); }
   const past = rest.filter(c => !(c.estado === 'aprobado' && c.rest >= hoy));
   h += `<div class="h3">Historial</div>` + (past.length ? past.map(c => cambioRow(c, false)).join('') : '<div class="empty">Todavía no hay cambios.</div>');
-  if (isAdmin()) h += gcalCard();
   return h;
 }
 function gcalCard() {
@@ -2611,7 +2604,6 @@ function sheetHtml() {
   if (sh.kind === 'aturno') return aturnoSheet(sh);
   if (sh.kind === 'esnew') return esnewSheet(sh);
   if (sh.kind === 'tswap') return tswapSheet(sh);
-  if (sh.kind === 'teamhor') return teamHorSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
   if (sh.kind === 'plcod') return plCodSheet(sh);
   if (sh.kind === 'hor') return horSheet(sh);
@@ -2713,10 +2705,12 @@ function userSheet(sh) {
   <label class="lbl">Puesto</label><select id="u_pt" class="fin"${fijo ? ' disabled' : ''}>${ptos.map(k => opt(k, PUESTOS[k].l, pt0)).join('')}</select>
   <input type="hidden" id="u_r" value="${esc(PUESTOS[pt0].role)}">
   <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[PUESTOS[pt0].role].d)}</div>
-  <label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, solo para Oficina)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
-  <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select>
+  <div id="u_ofi" style="${pt0 === 'oficina' ? '' : 'display:none'}"><label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, solo para Oficina)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
+  <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select></div>
   ${fijo ? '<div class="rsmall" style="margin:-4px 0 8px">El rol y el área de jefes y Sistemas solo los cambia Gerencia.</div>' : ''}
   <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store || 'of')).join('')}</select>
+  <div class="note" id="u_htda" style="margin:6px 0;${esOficina(u.store ? u : { store: 'of' }) ? 'display:none' : ''}">🕐 Sus días y horario se asignan en <b>Gestión → Horarios</b>.</div>
+  <div id="u_hbox" style="${esOficina(u.store ? u : { store: 'of' }) ? '' : 'display:none'}">
   <label class="lbl">Horario</label><select id="u_h" class="fin">${horOpts(u.horario || suggestHor(u.store || 'of'), u)}</select>
   <label class="lbl">Día de descanso</label><select id="u_ds" class="fin">${opt(-1, 'Según su horario (sin día fijo)', u.descanso ?? -1)}${DIAS.map((d, i) => opt(i, d, u.descanso ?? -1)).join('')}</select>
   <label class="lbl">Días de medio día <span style="font-weight:400;color:#737373">(opcional)</span></label>
@@ -2724,7 +2718,7 @@ function userSheet(sh) {
   <div class="rsmall" style="margin:4px 0 6px">Marca los días en que solo trabaja medio turno.</div>
   <div style="display:flex;gap:8px"><div style="flex:1"><label class="lbl">Ese día trabaja</label><select id="u_mt" class="fin">${opt('am', 'En la mañana', u.medioT || 'am')}${opt('pm', 'En la tarde', u.medioT || 'am')}</select></div>
   <div style="flex:1"><label class="lbl">Hora de corte</label><input id="u_mh" class="fin" type="time" value="${esc(u.medioH || '')}" placeholder="13:00"></div></div>
-  <div class="rsmall" style="margin:4px 0 8px">Mañana: sale a esa hora. Tarde: entra a esa hora. Si la dejas vacía se usa la mitad de su horario.</div>
+  <div class="rsmall" style="margin:4px 0 8px">Mañana: sale a esa hora. Tarde: entra a esa hora. Si la dejas vacía se usa la mitad de su horario.</div></div>
   <label class="lbl">Cumpleaños <span style="font-weight:400;color:#737373">(opcional, para felicitarla)</span></label><input id="u_b" class="fin" type="date" value="${u.cumple ? '2000-' + u.cumple : ''}">
   ${isNew ? `<label class="lbl">PIN inicial (4 dígitos)</label><input id="u_pin" class="fin" inputmode="numeric" maxlength="4" value="${esc(sh.pin || '')}"><div class="rsmall" style="margin:-4px 0 8px">Dáselo en persona. Puede cambiarlo después desde su perfil.</div>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
@@ -3176,7 +3170,7 @@ async function doSetup() {
     await b.commit();
     S.setup = { by: sid }; await loadPublic(); S.busy = false;
     S.uid = uid; await enter(sid);
-    toast('¡Listo! Ahora crea al personal en Gestión → Personas');
+    toast('¡Listo! Ahora crea al personal en Gestión → Personal');
   } catch (e) { console.error(e); S.busy = false; S.err = 'No se pudo crear: ' + (e.code || e.message); render(); }
 }
 /* ===== OLVIDÉ MI PIN =====
@@ -3644,6 +3638,7 @@ document.addEventListener('click', async e => {
   if (d.comp) return comprometerme(d.comp);
   if (d.tab) { S.tab = d.tab; S.sheet = null; render(); $('.sbody') && ($('.sbody').scrollTop = 0); return; }
   if (d.sub) { S.sub = d.sub; render(); return; }
+  if (d.hoyr !== undefined) { S.hoyRachas = d.hoyr === '1'; render(); return; }
   if (d.scope) { S.scope = d.scope; render(); return; }
   if (d.mark) return doMark(d.mark);
   if (d.darsal) { const [sid, day] = d.darsal.split('|'), x = salidasPend().find(y => y.sid === sid && y.day === day) || (day === nowParts().day ? sinSalidaHoy(sid) : null); if (!x) return toast('Ya tiene su salida'); S.sheet = { kind: 'darsal', ...x }; render(); return; }
@@ -3714,8 +3709,6 @@ document.addEventListener('click', async e => {
   if (d.hcno) return hcDecidir([d.hcno], false);
   if (d.hcall !== undefined) return hcDecidir(hcPend().map(c => c.id), true);
   if (d.tmsave !== undefined) return teamGuardar();
-  if (d.tmhor) { S.sheet = { kind: 'teamhor', store: d.tmhor }; render(); return; }
-  if (d.tmhsave !== undefined) return teamHorGuardar();
   // planilla
   if (d.plmes) { S.plMes = mesMove(S.plMes || nowParts().day.slice(0, 7), +d.plmes); render(); return; }
   if (d.plp) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plpago', sid: d.plp, mes: S.plMes }; render(); return; }
@@ -3900,7 +3893,7 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
   if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; const tv = $('#tvid'); if (tv) tv.innerHTML = vidHint(sh); }
-  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; }
+  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; const of = $('#u_ofi'); if (of) of.style.display = t.value === 'oficina' ? '' : 'none'; }
 });
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
@@ -3929,7 +3922,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'as_fecha') S.asigFecha = t.value;
   if (t.id === 'ts_d' && S.sheet) { S.sheet.dia = t.value; S.sheet.con = null; render(); }
   if (t.dataset && t.dataset.espick && $('#es_n')) $('#es_n').textContent = document.querySelectorAll('[data-espick]:checked').length;
-  if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
+  if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
   if (t.id === 'h_flex' || t.id === 'h_fi') { const sh = S.sheet; sh.h = { ...(sh.h || { ini: '08:00', fin: '17:00', lunch: 0, dias: [1, 2, 3, 4, 5, 6], tol: 5 }), n: $('#h_n').value, flex: $('#h_flex').checked, flexIni: $('#h_fi') ? $('#h_fi').checked : true }; render(); }

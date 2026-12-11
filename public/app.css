@@ -766,3 +766,8 @@ body{position:fixed;inset:0;min-height:0;width:100%}
 .tswap{padding:12px;margin-bottom:8px}.tsteps{display:flex;gap:4px;margin:8px 0}.tsteps span{flex:1;font-size:11px;text-align:center;padding:5px 2px;border-radius:8px;background:#f1eeef;color:#6f6370;font-weight:600}
 .tsteps .dn{background:#e7f6ef;color:#0f9461}.tsteps .nw{background:#fff5e3;color:#b86e00}
 .mias div.hoy{font-weight:700}.mias div.esp{background:#fff5e3;border-radius:8px;padding:4px 6px;border:0;margin:2px 0}
+/* Gestión → Personal: el nombre abre la ficha; el puesto se elige a la derecha */
+.pwho{display:flex;align-items:center;gap:12px;flex:1;min-width:0;border:0;background:none;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.pwho:disabled{cursor:default;opacity:1}
+.pwho .av{width:40px;height:40px;font-size:13px}
+.pwho>div>b{display:block;font-size:14px;font-weight:600}.pwho small{display:block;font-size:12px;color:#737373;line-height:1.35}
