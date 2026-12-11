@@ -3407,7 +3407,8 @@ async function doMark(type, ok) {
   if (type === 'salida' && !ok && salTemprana(hor)) { S.sheet = { kind: 'salconf', tx: salTemprana(hor), at: Date.now() }; render(); return; }
   if (type === 'salida' && hor && hor.flex && !hor.temporal && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
   // Tienda cerrada: no se marca entrada fuera de su horario de atención (desde 30 min antes de abrir), salvo un día especial aprobado
-  if (type === 'entrada' && !free && st.aten && !(diaCambio(u, np.day, S.cambios) || {}).ini) {
+  // o horas extra autorizadas para hoy (oficina)
+  if (type === 'entrada' && !free && st.aten && !(diaCambio(u, np.day, S.cambios) || {}).ini && !(needsExtraAut(u) && xAut())) {
     const x = st.aten[new Date(np.day + 'T12:00:00').getDay()];
     if (!x || np.min < toMin(x.ini) - 30 || np.min >= toMin(x.fin)) { toast(x ? `${st.n} abre hoy de ${x.ini} a ${x.fin}: a esta hora no se puede marcar entrada` : `${st.n} está cerrada hoy. Si te toca trabajar, pídele a tu jefa que registre el día especial`); return; }
   }
