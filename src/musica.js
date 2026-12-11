@@ -55,19 +55,35 @@ async function previaFresca(m) {
   try { const j = await jsonp(`${DZ}/track/${encodeURIComponent(m.dz)}?output=jsonp`, 6000); return j && j.preview ? j.preview.replace(/^http:/, 'https:') : m.p; } catch (e) { return m.p; }
 }
 
-// Un solo reproductor para toda la app
-let AUD = null, CUR = '';
+// Un solo reproductor para toda la app. Suena la parte elegida (m.s, en segundos) durante 15 s y se repite,
+// como en Instagram. Apple y Deezer solo dan 30 s de vista previa, así que la parte va de 0 a 15.
+export const MUS_LARGO = 15, MUS_MAX = 15;
+let AUD = null, CUR = '', INI = 0;
 export const musSonando = () => !!(AUD && !AUD.paused && CUR);
 export const musActual = () => CUR;
+const irA = t => { try { AUD.currentTime = t; } catch (e) { } };
 export function tocarMusica(m, onChange) {
   if (!m || !m.p) return;
-  if (!AUD) { AUD = new Audio(); AUD.preload = 'none'; }
-  AUD.onended = AUD.onpause = AUD.onplay = () => onChange && onChange();
+  if (!AUD) {
+    AUD = new Audio(); AUD.preload = 'auto';
+    AUD.addEventListener('timeupdate', () => { if (CUR && (AUD.currentTime >= INI + MUS_LARGO || AUD.currentTime < INI - 1)) irA(INI); });
+    AUD.addEventListener('loadedmetadata', () => { if (CUR && Math.abs(AUD.currentTime - INI) > 1) irA(INI); });
+  }
+  AUD.onpause = AUD.onplay = () => onChange && onChange();
+  AUD.onended = () => { if (CUR) { irA(INI); const p = AUD.play(); if (p && p.catch) p.catch(() => { }); } };
   if (CUR === m.p && !AUD.paused) { AUD.pause(); return; }
   const ya = CUR === m.p;
+  INI = Math.max(0, Math.min(MUS_MAX, +m.s || 0));
   if (!ya) { AUD.src = m.p; CUR = m.p; }
+  irA(INI);
   const pr = AUD.play(); if (pr && pr.catch) pr.catch(() => { });
   // Deezer: se arranca de una vez (el iPhone exige que sea al tocar) y luego se cambia al enlace vigente
-  if (!ya && m.dz) previaFresca(m).then(u => { if (CUR !== m.p || !u || u === AUD.src) return; const t = AUD.currentTime; AUD.src = u; try { AUD.currentTime = t; } catch (e) { } const p2 = AUD.play(); if (p2 && p2.catch) p2.catch(() => { }); });
+  if (!ya && m.dz) previaFresca(m).then(u => { if (CUR !== m.p || !u || u === AUD.src) return; const t = AUD.currentTime; AUD.src = u; irA(t > INI ? t : INI); const p2 = AUD.play(); if (p2 && p2.catch) p2.catch(() => { }); });
+}
+// Cambiar la parte mientras suena
+export function musInicio(m, s, onChange) {
+  INI = Math.max(0, Math.min(MUS_MAX, +s || 0));
+  if (AUD && CUR === m.p) { irA(INI); if (AUD.paused) { const p = AUD.play(); if (p && p.catch) p.catch(() => { }); } }
+  else tocarMusica({ ...m, s: INI }, onChange);
 }
 export function pararMusica() { if (AUD && !AUD.paused) AUD.pause(); }

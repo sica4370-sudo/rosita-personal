@@ -717,3 +717,13 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 .ncomp.ver{margin-top:4px;margin-bottom:10px}
 .ncomp.ver .nthink{padding:16px 20px}
 #m_q{-webkit-appearance:none;appearance:none}#m_q::-webkit-search-cancel-button{display:none}
+
+/* Elegir la parte de la canción */
+.mseg{margin:10px 2px 2px;padding:10px 12px 12px;border-radius:16px;background:#fff4fa;border:1px solid #f9d3ea}
+.msegh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.msegh b{font-size:13px;color:var(--rosa-dk)}.msegh small{font-size:12px;font-weight:700;color:#8d7f8b}
+#m_s{-webkit-appearance:none;appearance:none;width:100%;height:30px;background:transparent;margin:0}
+#m_s::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,#ff1f8e 0,#ff1f8e var(--v),#f1e4ee var(--v))}
+#m_s::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:26px;margin-top:-8px;border-radius:50%;background:#fff;border:3px solid #ff1f8e;box-shadow:0 2px 6px #0003}
+#m_s::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,#ff1f8e 0,#ff1f8e var(--v),#f1e4ee var(--v))}
+#m_s::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #ff1f8e}
