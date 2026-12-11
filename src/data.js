@@ -129,6 +129,16 @@ export function horAsig(p, store) {
   return { id: '@' + p.id, n: esTurnos(hor) && letraDe(a) ? `${TURNOS[letraDe(a)]} · ${store.n || 'su tienda'}` : 'Horario de ' + (store.n || 'su tienda'), asig: a, turno: esTurnos(hor) ? letraDe(a) : null, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: (wd, day) => turnoHoras(hor, a[wd], wd, day) };
 }
 
+// Horario de atención de una tienda (stores/{id}.aten = { 0..6: {ini, fin} | null }): el límite para los horarios del personal.
+// Sin aten la tienda no tiene límite. ¿Caben estas horas en el horario de la tienda ese día? Devuelve el problema o null.
+export function fueraAten(store, t, wd) {
+  const a = store && store.aten; if (!a || !t) return null;
+  const x = a[wd], n = (store.n || 'La tienda'), dd = DIAS[wd].toLowerCase(), los = /s$/.test(dd) ? dd : dd + 's';
+  if (!x) return `${n} está cerrada los ${los}`;
+  const m = s => { const [h, mm] = s.split(':').map(Number); return h * 60 + mm; };
+  if (m(t.ini) < m(x.ini) || m(t.fin) > m(x.fin)) return `${n} abre los ${los} de ${x.ini} a ${x.fin}`;
+  return null;
+}
 // Días especiales y cambios de turno aprobados (en la colección cambios, con rest = la fecha):
 //  - tipo 'especial': { sid, rest: fecha, ini, fin } trabaja ese día con esas horas (p. ej. un domingo)
 //  - tipo 'turno': { sid, con, rest: fecha, para: { sid: {ini, fin} | null } } dos compañeras cambian su turno ese día
