@@ -502,8 +502,8 @@ function heroCard() {
   const hr = np.min < 720 ? 'Buen día' : np.min < 1080 ? 'Buenas tardes' : 'Buenas noches';
   if (isSup()) {
     const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
-    return `<div class="hero h-work"><small>${hr}, ${esc(first(u.n))}</small><h2>Supervisión</h2><p>${esc(u.puesto || (ROLES[u.role] || {}).l)} · no marcas horario${pend ? ` · ${pend} por aprobar` : ''}</p>
-      <div class="hrow"><button class="hbtn2" data-tab="equipo">${ico('users')} Ver En vivo</button><button class="hbtn2" data-crear>${ico('plus')} Publicar</button></div></div>`;
+    // Gerencia no marca: una barra corta para que el muro quede a la vista
+    return `<div class="supbar"><div class="sbt"><small>${hr}, ${esc(first(u.n))} 👋</small><b>Supervisión${pend ? ` · <em>${pend} por aprobar</em>` : ''}</b></div><button data-tab="equipo">${ico('users')} En vivo</button></div>`;
   }
   if (!hor) return `<div class="hero h-off"><small>${hr}, ${esc(first(u.n))}</small><h2>Sin horario asignado</h2><p>Pídele a Gerencia que te asigne un horario.</p></div>`;
   if (st === 'extra') {
@@ -562,7 +562,7 @@ function trayRow() {
   const ord = ids.map(dirP).sort((a, b) => sc(b) - sc(a) || ((arr[b.id] || {}).t || '').localeCompare((arr[a.id] || {}).t || ''));
   const total = new Set([...gente.map(p => p.id), ...vino]).size, llegaron = vino.length;
   const one = (p, me, n) => { const f = fuegoDe(p.id), lleg = me || arr[p.id];
-    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${esc(n.tx)}${noteRxBadge(n)}</div>` : me ? '<div class="tbub add">Tu nota…</div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
+    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub"><span class="tbt">${esc(n.tx)}</span>${noteRxBadge(n)}</div>` : me ? '<div class="tbub add"><span class="tbt">Tu nota…</span></div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
   return `<div class="tray"><div class="trh">☀️ <b>${sup ? "D'La Rossa" : esc(storeN(u.store))} hoy</b><span>${llegaron ? `${llegaron} de ${total} ya llegaron` : 'Todavía no llega nadie'}</span></div>
     <div class="trs">${one({ ...u, photo: S.me.photo }, true, mine)}${ord.map(p => one(p, false, alive(S.notes[p.id]) ? S.notes[p.id] : null)).join('')}</div></div>`;
 }
@@ -1011,8 +1011,8 @@ function llegadasCard() {
 }
 function birthdayCards() {
   const np = nowParts(), md = np.day.slice(5);
-  return Object.values(S.staff).filter(p => p.active !== false && p.cumple === md).map(p => `<article class="post"><div class="ph2"><div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita</b><small>Cumpleaños del día</small></div><span class="rt auto">Automático</span></div>
-    <div class="pimg g-cumple"><span>🎂</span><div>Hoy cumple años <b>${esc(p.n)}</b> de ${esc(storeN(p.store))} 🎉 ¡Déjale tu saludo!</div></div></article>`).join('');
+  return Object.values(S.staff).filter(p => p.active !== false && p.cumple === md).map(p => `<article class="post k-cumple"><div class="ph2"><div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita <i class="vchk">✓</i></b><small>Cumpleaños del día</small></div><span class="rt reco">🎂 Cumpleaños</span></div>
+    <div class="pbody"><div class="pimg g-cumple"><div class="rav">${av(dirP(p.id))}<span>🎂</span></div><div class="rtt">Hoy cumple años <b>${esc(p.n)}</b></div><div class="rcat">${esc(storeN(p.store))}</div><div class="rq">🎉 ¡Escríbele un saludo!</div></div></div></article>`).join('');
 }
 function practicaCard() {
   if (!S.me || !practica()) return '';
