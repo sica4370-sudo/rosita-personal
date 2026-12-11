@@ -7,7 +7,7 @@ import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
 import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual, musFallo, musInicio, MUS_LARGO, MUS_MAX } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
-import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -129,7 +129,9 @@ function horBase(p, day) {
   if (p && practica(day) && !esOficina(p) && horP(p)) return { ...H_LIBRE_DOC, id: H_LIBRE };
   let h = p && horP(p); if (!h || h.flex) return h || null;
   const wd = new Date(day + 'T12:00:00').getDay();
-  if (h.porDia) { const td = h.porDia(wd); if (td) h = { ...h, ini: td.ini, fin: td.fin }; }
+  if (h.porDia) { const td = h.porDia(wd, day); if (td) h = { ...h, ini: td.ini, fin: td.fin }; }
+  // Día especial (p. ej. un domingo) o cambio de turno aprobado con una compañera: esas horas mandan ese día
+  const dc = diaCambio(p, day, S.cambios); if (dc && !dc.libre) h = { ...h, ini: dc.ini, fin: dc.fin, dcam: dc.k };
   const cut = corte(p, h);
   const perm = S.cambios.find(c => c.sid === p.id && c.tipo === 'permiso' && c.estado === 'aprobado' && c.rest === day && c.medio && c.medio !== 'horas');
   let t = null, why = '';
@@ -516,7 +518,7 @@ function heroCard() {
   const xbtn = xtraBtn(hor, false);
   if (!works && st === 'fuera') {
     const r = restReason(u, hor, day, S.cambios);
-    return `<div class="hero h-off"><small>${DIAS[new Date(day + 'T12:00:00').getDay()]}</small><h2>${r.k === 'permiso' ? 'Hoy tienes permiso 📝' : 'Hoy descansas 🌷'}</h2><p>${r.k === 'permiso' ? 'Tu permiso está aprobado. ¡Que te vaya bien!' : r.k === 'cambio' ? `Cambiaste tu descanso: trabajas el ${niceDate(r.c.work)}` : r.k === 'descanso' ? 'Es tu día de descanso' : 'Hoy no tienes turno'}</p>${xbtn}</div>`;
+    return `<div class="hero h-off"><small>${DIAS[new Date(day + 'T12:00:00').getDay()]}</small><h2>${r.k === 'permiso' ? 'Hoy tienes permiso 📝' : 'Hoy descansas 🌷'}</h2><p>${r.k === 'permiso' ? 'Tu permiso está aprobado. ¡Que te vaya bien!' : r.k === 'cambio' ? (r.c.tipo === 'turno' ? `Cambiaste turno con ${esc(first(dirP(r.c.sid === u.id ? r.c.con : r.c.sid).n || ''))}` : `Cambiaste tu descanso: trabajas el ${niceDate(r.c.work)}`) : r.k === 'descanso' ? 'Es tu día de descanso' : 'Hoy no tienes turno'}</p>${xbtn}</div>`;
   }
   const ini0 = toMin(hor.ini);
   if (st === 'fuera' && hor.flex) { const lt = np.min - toMin(hor.ini); return `<div class="hero h-in"><small>${hr}, ${esc(first(u.n))}</small><h2>${hor.temporal ? 'Marca tu entrada' : !hor.flexIni ? 'Horario flexible' : lt > (hor.tol || 5) ? `Vas ${lt} min tarde` : `Tu entrada es a las ${hor.ini}`}</h2><p>${hor.temporal ? 'Por ahora no tienes horario fijo: marca al llegar y al irte' : hor.flexIni ? 'Tu salida es libre' : 'Marca cuando empieces a trabajar'}</p>
@@ -691,7 +693,7 @@ function bellItems() {
 }
 const bellCount = () => { if (!S.me) return 0; const b = bellAt(); return bellItems().filter(x => x.at > b && (x.k === 'p' || x.unread)).length; };
 function appBadge() { try { const n = bellCount(); if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
-const BIC = { puesto: '🏷️', hpide: '🕐', haut: '🕐', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
+const BIC = { puesto: '🏷️', hpide: '🕐', haut: '🕐', hesp: '⭐', tpide: '🔄', tjefa: '🔄', taut: '🔄', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
 function bellLine(x) {
   const nm = `<b>${x.from === 'rosita' ? 'Rosita' : esc(dirP(x.from).n || 'Alguien')}</b>`;
   if (x.k === 'p') {
@@ -701,7 +703,7 @@ function bellLine(x) {
     return `${nm} ${w}${t ? `: “${esc(snip(t))}”` : ''}`;
   }
   if (x.type === 'rx') return `${nm} reaccionó ${esc(x.tx || '❤️')} a tu publicación`;
-  const w = { puesto: 'te asignó un puesto nuevo 🏷️', comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
+  const w = { puesto: 'te asignó un puesto nuevo 🏷️', comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', hesp: 'te asignó un día especial ⭐', tpide: 'te pide cambiar de turno 🔄', tjefa: 'aceptó un cambio de turno: falta tu aprobación 🔄', taut: x.c ? 'aceptó cambiar de turno contigo ✅' : 'no puede cambiar de turno contigo', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
   return `${nm} ${w}${x.tx ? `: “${esc(snip(x.tx))}”` : ''}`;
 }
 function bellSheet(sh) {
@@ -721,6 +723,8 @@ async function bellOpen(id) {
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
   if (x.type === 'puesto') { const n = NOVEDADES.find(v => v.id === 'puesto-' + ptoOf(S.me)); if (n) S.sheet = { kind: 'novedad', id: n.id }; else { S.sheet = null; S.tab = 'perfil'; } render(); return; }
   if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
+  if (['hesp', 'tpide', 'taut'].includes(x.type)) { S.sheet = null; S.tab = 'marcar'; render(); return; }
+  if (x.type === 'tjefa') { S.sheet = null; S.tab = 'equipo'; S.sub = 'camb'; render(); return; }
   if (x.type === 'hpide' || x.type === 'haut') { S.sheet = null; S.tab = 'equipo'; S.sub = 'asig'; render(); return; }
   if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'people'; render(); return; }
   if (x.type === 'xaut') { S.sheet = null; S.tab = 'inicio'; render(); return; }
@@ -1108,11 +1112,12 @@ function viewMarcar() {
   let h = `<div class="hwrap" style="padding-top:14px">${heroCard()}</div><div style="padding:0 16px">`;
   h += `<div class="h3">Mi día <span>${niceDate(nowParts().day)}${practica() ? ' · 🧪 práctica' : ''}</span></div><ul class="tl">${S.myMarks.length ? S.myMarks.map(m => `<li style="flex-wrap:wrap"><span class="tm">${m.hm}</span><span style="flex:1">${m.por ? `🔵 Salida · la marcó ${esc(first(dirP(m.por).n || 'Gerencia'))}` : { entrada: '🟢 Entrada', almuerzo: '🍽️ Salió a almorzar', regreso: '↩️ Regresó de almuerzo', salida: '🔵 Salida', extra: '🌙 Inició horas extra', extrafin: '✅ Terminó horas extra' }[m.type]}</span>${m.avance && m.avance.trim() ? `<small style="display:block;width:100%;color:#65676b;padding-left:52px">📝 ${esc(m.avance)}</small>` : ''}${m.type === 'extrafin' && m.extraMin != null ? `<span class="fl ok">${hmin(m.extraMin)}</span>` : ''}${m.gps && m.gps.inside === false ? '<span class="fl amb">fuera de sitio</span>' : m.late ? `<span class="fl warn">+${m.late} min</span>` : m.type === 'entrada' && fixedIn(horP(u)) ? '<span class="fl ok">a tiempo</span>' : ''}</li>`).join('') : '<li class="empty">Todavía no marcaste hoy.</li>'}</ul>`;
   h += `<div class="h3">Mi horario</div><div class="note" style="margin-top:0">${hor && hor.temporal ? '<b>Solo entrada y salida</b><br>Mientras se asignan los horarios, no tienes hora fija: marca tu entrada al llegar y tu salida al irte.' : hor && hor.asig ? miAsigTxt(u, hor) : hor && hor.flex ? `<b>${esc(hor.n)}</b> · horario flexible<br>${hor.flexIni ? `Entrada fija a las <b>${hor.ini}</b> (tolerancia ${hor.tol ?? 5} min). Salida libre y días variados.` : 'Sin hora ni días fijos: marca cuando empieces y cuando termines.'}` : hor ? `<b>${esc(hor.n)}</b> · ${hor.ini}–${hor.fin}${LUNCH_ON && hor.lunch ? ` · almuerzo ${hor.lunch} min` : ''}<br>Días: ${hor.dias.map(d => DIAS_C[d]).join(', ')}${medioTxt(u) ? `<br>${medioTxt(u)}` : ''}<br>Descanso: <b>${u.descanso >= 0 ? DIAS[u.descanso] : 'según horario'}</b>` : 'Sin horario asignado'}</div>`;
+  h += misTurnos();
   h += misCambios();
   return h + `</div>`;
 }
 function misCambios() {
-  const u = S.me, mine = S.cambios.filter(c => c.sid === u.id).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 5);
+  const u = S.me, mine = S.cambios.filter(c => c.sid === u.id && !TIPOS_DIA.includes(c.tipo)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 5);
   return `<div class="h3">Descansos y permisos</div>
   ${isFlex(u) ? '' : `<button class="act sec" data-cnew style="padding:12px;font-size:15px;width:100%;margin-bottom:8px"><span class="ic">${ico('swap')}</span><span>Cambiar un día de descanso<small>En vez de perder el día, lo mueves a otra fecha</small></span></button>`}
   <button class="act sec" data-pnew style="padding:12px;font-size:15px;width:100%"><span class="ic">${ico('cal')}</span><span>Pedir permiso<small>Día completo, medio día o por horas</small></span></button>
@@ -1120,7 +1125,9 @@ function misCambios() {
 }
 const MEDIO_L = { am: 'medio día (mañana)', pm: 'medio día (tarde)' };
 const durTxt = c => c.medio === 'horas' ? `de ${c.desde} a ${c.hasta}` : c.medio ? MEDIO_L[c.medio] : 'día completo';
-const cambioTxt = c => c.tipo === 'permiso'
+const cambioTxt = c => c.tipo === 'especial' ? `⭐ Día especial <b>${niceDate(c.rest)}</b> · ${rango(c)}`
+  : c.tipo === 'turno' ? `🔄 Cambio de turno <b>${niceDate(c.rest)}</b> con <b>${esc(first(dirP(c.con).n || ''))}</b> · ${first(dirP(c.sid).n || '')}: ${tTxt(tPara(c, c.sid))}, ${esc(first(dirP(c.con).n || ''))}: ${tTxt(tPara(c, c.con))}`
+  : c.tipo === 'permiso'
   ? `📝 Permiso <b>${niceDate(c.rest)}</b> · ${durTxt(c)}`
   : `Descansa <b>${niceDate(c.rest)}</b> · trabaja <b>${niceDate(c.work)}</b>`;
 const chipC = c => c.estado === 'pendiente' ? '<span class="st y">Pendiente</span>' : c.estado === 'aprobado' ? `<span class="st g">✓ Aprobado</span>` : c.estado === 'anulado' ? '<span class="st p" style="color:#65676b">⊘ Anulado</span>' : '<span class="st p" style="color:var(--warn)">✕ Rechazado</span>';
@@ -1822,20 +1829,37 @@ async function xDecidir(id, ok) {
 }
 
 /* ===== ASIGNAR HORARIOS: la jefa de Ventas asigna, Gerencia aprueba =====
-   - Horario de cada tienda (stores/{id}.hor): apertura y cierre, días de mercado con otra hora, turnos Mañana/Tarde/Mixto y tolerancia.
-   - Asignación de cada persona (staff.asig): un turno por día de la semana que vale mes a mes hasta que se cambie.
+   Dos modelos (ver data.js):
+   - Salcajá (todas las tiendas que no son de centro comercial): una semana fija de horas por día para todas
+     y, por persona, qué días trabaja y cuáles descansa. Además, días especiales (p. ej. domingos) con las personas que van.
+   - Centros comerciales: cada tienda tiene 3 turnos (A, B, C) con su hora y su día de descanso. Cada persona va en un turno
+     todo el mes; las horas de los turnos se pueden ajustar por semana y cada mes se rotan (A→B→C→A).
    - Cada cambio de la jefa queda en hcambios como "pendiente" y se aplica cuando Gerencia lo aprueba. Si es para una fecha futura
-     se guarda en staff.asigN / asigNDesde y se activa solo ese día. */
+     se guarda en staff.asigN / asigNDesde y se activa solo ese día.
+   - Los cambios de turno entre compañeras van en cambios (tipo 'turno'): la compañera acepta y la jefa de Ventas aprueba. */
 const canAsig = () => isAdmin() || isJefeVentas();
 const asigGente = () => teamGente().filter(p => p.store !== 'of');
 const hcPend = () => (S.hcam || []).filter(c => c.estado === 'pendiente');
 // Horario de la tienda para asignar días: el aprobado o, si aún no tiene, el que está esperando aprobación
-const horVista = sid => { const st = S.stores[sid] || {}; return st.hor || ((hcPend().find(c => c.tipo === 'tienda' && c.store === sid) || {}).despues) || null; };
+const horVista = sid => { const st = S.stores[sid] || {}; return ((hcPend().find(c => c.tipo === 'tienda' && (c.stores || [c.store]).includes(sid)) || {}).despues) || st.hor || null; };
 const hcPendCount = () => isAdmin() ? hcPend().length : 0;
 const sameArr = (a, b) => Array.isArray(a) && Array.isArray(b) && a.join() === b.join();
 const mesSig = () => { const d = nowParts().day; const [y, m] = d.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
-const fechaLarga = ds => { const d = new Date(ds + 'T12:00:00'); return `${DIAS[d.getDay()].toLowerCase()} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
-// Lo que se ve hoy en la tabla para una persona: propuesta pendiente, cambio programado o su asignación actual
+const fechaLarga = ds => { const d = new Date(ds + 'T12:00:00'); return `${DIAS[d.getDay()].toLowerCase()} ${d.getDate()} de ${MESES_L[d.getMonth()]}`; };
+const mesN = ds => MESES_L[Number(ds.slice(5, 7)) - 1];
+const hc = t => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}`; };
+const rango = t => t ? `${hc(t.ini)} – ${hc(t.fin)}` : '';
+// Grupos de tiendas: Salcajá (todas las que no son de centro comercial) o cada centro comercial por separado
+const SALC = 'salcaja';
+const grupoDe = sid => (S.stores[sid] || {}).mall ? sid : SALC;
+const ordT = (a, b) => (a.order ?? 99) - (b.order ?? 99);
+const tiendasGrupo = g => g === SALC ? Object.values(S.stores).filter(s => s.id !== 'of' && !s.mall).sort(ordT) : [S.stores[g]].filter(Boolean);
+const grupoN = g => g === SALC ? 'Salcajá' : storeN(g);
+// Semana de Salcajá: la de la primera tienda que ya la tenga (todas comparten la misma)
+const horSalc = () => { for (const s of tiendasGrupo(SALC)) { const h = horVista(s.id); if (h && h.dia) return h; } return null; };
+const SALC_INI = { modo: 'fija', tol: 5, dia: { 0: null, 1: { ini: '07:45', fin: '18:00' }, 2: { ini: '07:30', fin: '18:00' }, 3: { ini: '07:45', fin: '18:00' }, 4: { ini: '07:45', fin: '18:00' }, 5: { ini: '07:45', fin: '18:00' }, 6: { ini: '07:30', fin: '18:00' } } };
+const TURNOS_INI = { A: { ini: '09:00', fin: '17:00', desc: 1 }, B: { ini: '11:00', fin: '19:00', desc: 2 }, C: { ini: '13:00', fin: '21:00', desc: 3 } };
+// Lo que se ve hoy para una persona: propuesta pendiente, cambio programado o su asignación actual
 const asigPendDe = sid => hcPend().find(c => c.tipo === 'persona' && c.sid === sid);
 function asigBase(p) {
   const pc = asigPendDe(p.id); if (pc) return { a: pc.despues, k: 'pend', c: pc };
@@ -1849,8 +1873,13 @@ function asigSugerido(p) {
   if (!h || h.flex) return null;
   return [0, 1, 2, 3, 4, 5, 6].map(wd => (h.dias || []).includes(wd) && Number(p.descanso) !== wd ? 'c' : 'd');
 }
-const horTiendaTxt = hor => {
+// Resumen de días con las mismas horas: "Lun Mié Jue Vie 7:45 – 6:00 · Mar Sáb 7:30 – 6:00"
+const diasTxt = dia => { const g = []; for (const wd of SEMANA) { const t = dia[wd]; if (!t) continue; const k = rango(t), x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); } const cerr = SEMANA.filter(wd => !dia[wd]); return g.map(x => `${x.d.map(d => DIAS_C[d]).join(' ')} ${x.k}`).concat(cerr.length ? [`${cerr.map(d => DIAS_C[d]).join(' ')} cerrado`] : []).join(' · '); };
+const horTiendaTxt = (hor, sem) => {
   if (!hor) return '';
+  if (sem && esTurnos(hor)) return `Semana del ${niceDate(sem)}: ` + LETRAS.filter(k => (hor.tu || {})[k]).map(k => `${TURNOS[k]} ${rango(horasTurno(hor, k, sem))}`).join(' · ');
+  if (esTurnos(hor)) return LETRAS.filter(k => (hor.tu || {})[k]).map(k => `${TURNOS[k]} ${rango(hor.tu[k])} (descansa ${DIAS_C[hor.tu[k].desc]})`).join(' · ') + ` · tolerancia ${hor.tol ?? 5} min`;
+  if (hor.dia) return diasTxt(hor.dia) + ` · tolerancia ${hor.tol ?? 5} min`;
   const xs = [`Abre ${hor.ini}–${hor.fin}`];
   if ((hor.mer || []).length && hor.merIni) xs.push(`${hor.mer.map(d => DIAS_C[d]).join(' y ')} (mercado) ${hor.merIni}–${hor.merFin}`);
   ['m', 't', 'x'].forEach(k => { const t = (hor.tm || {})[k]; if (t && t.ini) xs.push(`${TURNOS[k]} ${t.ini}–${t.fin}`); });
@@ -1858,70 +1887,136 @@ const horTiendaTxt = hor => {
   return xs.join(' · ');
 };
 const chipsSem = (a, hor) => `<span class="asem">${SEMANA.map(wd => { const c = (a || [])[wd] || 'd'; return `<i class="ac-${c}" title="${DIAS[wd]}: ${TURNOS[c]}">${DIAS_C[wd][0]}<b>${TURNO_C[c]}</b></i>`; }).join('')}</span>`;
+// Cómo se ve una asignación en las listas: "Turno B" o los días de la semana
+const asigVer = (a, hor) => letraDe(a) && esTurnos(hor) ? `<b class="tchip t${letraDe(a)}">${TURNOS[letraDe(a)]}</b>` : chipsSem(a, hor);
 function hcRow(c) {
   const adm = isAdmin(), quien = dirP(c.por), st = S.stores[c.store] || {}, pend = c.estado === 'pendiente';
   let what;
-  if (c.tipo === 'tienda') what = `<b>Horario de ${esc(st.n || 'la tienda')}</b><small>Antes: ${c.antes ? esc(horTiendaTxt(c.antes)) : 'sin horario'}</small><small>Ahora: <b>${esc(horTiendaTxt(c.despues))}</b></small>`;
+  if (c.tipo === 'tienda') what = `<b>${c.sem ? 'Horas de la semana' : 'Horario'} de ${esc((c.stores || []).length > 1 ? 'Salcajá' : st.n || 'la tienda')}</b>${c.sem ? '' : `<small>Antes: ${c.antes ? esc(horTiendaTxt(c.antes)) : 'sin horario'}</small>`}<small>Ahora: <b>${esc(horTiendaTxt(c.despues, c.sem))}</b></small>`;
+  else if (c.tipo === 'especial') what = `<b>⭐ Día especial · ${fechaLarga(c.fecha)}</b><small>${rango(c)} · ${(c.sids || []).length} ${(c.sids || []).length === 1 ? 'persona' : 'personas'}</small><small>${esc((c.sids || []).map(s => first((S.staff[s] || dirP(s)).n || '')).join(', '))}</small>`;
   else {
-    const p = S.staff[c.sid] || dirP(c.sid);
-    what = `<b>${esc(p.n || 'Persona')}</b><small>${esc(st.n || '')} · desde ${fechaLarga(c.desde)}</small><div class="hcab"><span>Antes</span>${c.antes ? chipsSem(c.antes) : '<em>sin asignar</em>'}</div><div class="hcab"><span>Ahora</span>${chipsSem(c.despues)}</div>${st.hor ? `<small>${esc(asigResumen(st.hor, c.despues))}</small>` : ''}`;
+    const p = S.staff[c.sid] || dirP(c.sid), hor = horVista(c.store);
+    what = `<b>${esc(p.n || 'Persona')}</b><small>${esc(st.n || '')} · desde ${fechaLarga(c.desde)}</small><div class="hcab"><span>Antes</span>${c.antes ? asigVer(c.antes, hor) : '<em>sin asignar</em>'}</div><div class="hcab"><span>Ahora</span>${asigVer(c.despues, hor)}</div>${hor ? `<small>${esc(asigResumen(hor, c.despues))}</small>` : ''}`;
   }
   const est = pend ? '' : `<small>${c.estado === 'aprobado' ? '✅ Aprobado' : c.estado === 'rechazado' ? '✗ No aprobado' : '↩️ Reemplazado'}${c.decidedBy && c.decidedBy !== c.por ? ` por ${esc(first(dirP(c.decidedBy).n))}` : ''}${c.decEn ? ' · ' + ago(tsMs(c.decEn)) : ''}</small>`;
   return `<div class="crowc hcrow">${av(quien)}<div style="flex:1;min-width:0">${what}<small style="color:#9a9a9a">Envió ${esc(first(quien.n || ''))}${c.en ? ' · ' + ago(tsMs(c.en)) : ''}</small>${est}
     ${pend && adm ? `<div class="hcbtn"><button class="st g" data-hcok="${c.id}" ${S.busy ? 'disabled' : ''}>Aprobar</button><button class="st p" data-hcno="${c.id}" ${S.busy ? 'disabled' : ''}>No aprobar</button></div>` : ''}</div></div>`;
 }
+const sinAsig = p => !Array.isArray(asigHoy(p)) && !asigPendDe(p.id) && !Array.isArray(p.asigN);
 function viewAsig() {
   const adm = isAdmin(), gente = asigGente(), pend = hcPend();
   let h = '';
   if (adm && pend.length) h += `<div class="h3" style="margin-top:0">Por aprobar <span>${pend.length}</span></div><button class="wide" data-hcall style="margin:0 0 8px" ${S.busy ? 'disabled' : ''}>Aprobar todo (${pend.length})</button><div class="lcard" style="margin-bottom:14px">${pend.map(hcRow).join('')}</div>`;
   const mine = pend.filter(c => c.por === S.me.id);
   if (!adm && mine.length) h += `<div class="h3" style="margin-top:0">Esperando aprobación de Gerencia <span>${mine.length}</span></div><div class="lcard" style="margin-bottom:14px">${mine.map(hcRow).join('')}</div>`;
-  const stores = Object.values(S.stores).filter(s => s.id !== 'of' && gente.some(p => p.store === s.id)).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-  if (!stores.length) return `<div>${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
-  if (!S.asigStore || !stores.some(s => s.id === S.asigStore)) S.asigStore = stores[0].id;
-  if (!pend.length || !adm) h += `<div class="note" style="margin:0 0 10px">${adm ? 'Aquí ves los días y turnos de cada tienda. Lo que envíe la jefa de Ventas aparece arriba para que lo apruebes.' : 'Elige una tienda, pon su horario y toca los días de cada persona para cambiar su turno. Los cambios se aplican cuando Gerencia los aprueba.'}</div>`;
-  h += `<div class="achips">${stores.map(s => { const n = gente.filter(p => p.store === s.id).length, sin = gente.filter(p => p.store === s.id && !Array.isArray(asigHoy(p)) && !asigPendDe(p.id) && !Array.isArray(p.asigN)).length; return `<button data-astore="${s.id}" class="${S.asigStore === s.id ? 'on' : ''}">${esc(s.n)} <small>${n}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
-  h += asigStoreCard(S.stores[S.asigStore], gente.filter(p => p.store === S.asigStore).sort((a, b) => a.n.localeCompare(b.n)));
+  const grupos = [...new Set(gente.map(p => grupoDe(p.store)))].sort((a, b) => a === SALC ? -1 : b === SALC ? 1 : ordT(S.stores[a], S.stores[b]));
+  if (!grupos.length) return `<div>${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
+  if (!S.asigStore || !grupos.includes(S.asigStore)) S.asigStore = grupos[0];
+  const tPend = S.cambios.filter(c => c.tipo === 'turno' && c.estado === 'pendiente' && canDecide(c)).length;
+  if (tPend) h += `<button class="wide ghost" data-sub="camb" style="margin:0 0 10px">🔄 ${tPend} ${tPend === 1 ? 'cambio de turno' : 'cambios de turno'} por aprobar</button>`;
+  h += `<div class="achips">${grupos.map(g => { const xs = gente.filter(p => grupoDe(p.store) === g), sin = xs.filter(sinAsig).length; return `<button data-astore="${g}" class="${S.asigStore === g ? 'on' : ''}">${esc(grupoN(g))} <small>${xs.length}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
+  const team = gente.filter(p => grupoDe(p.store) === S.asigStore).sort((a, b) => ordT(S.stores[a.store] || {}, S.stores[b.store] || {}) || a.n.localeCompare(b.n));
+  h += S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team);
   const hist = (S.hcam || []).filter(c => c.estado !== 'pendiente' && (adm || c.por === S.me.id)).slice(0, 15);
   if (hist.length) h += `<div class="h3">Últimos cambios</div><div class="lcard">${hist.map(hcRow).join('')}</div>`;
   return `<div>${h}</div>`;
 }
-function asigStoreCard(st, team) {
-  const hor = horVista(st.id), adm = isAdmin(), pendT = hcPend().find(c => c.tipo === 'tienda' && c.store === st.id);
-  let h = `<div class="lcard" style="padding:12px;margin:10px 0"><b>🕐 Horario de ${esc(st.n)}</b><div class="rsmall" style="margin:4px 0 8px">${st.hor ? esc(horTiendaTxt(st.hor)) : pendT ? 'Aún no tiene horario aprobado. Ya puedes asignar los días con el horario enviado.' : 'Todavía no tiene horario. Ponlo primero para poder asignar los días.'}</div>
-    ${pendT ? `<div class="rsmall" style="margin:0 0 8px">⏳ Hay un cambio de horario esperando aprobación: ${esc(horTiendaTxt(pendT.despues))}</div>` : ''}
-    <button class="wide ghost" data-asthor="${st.id}" style="margin:0">${st.hor ? 'Cambiar horario de la tienda' : 'Poner horario de la tienda'}</button></div>`;
-  if (!hor) return h;
-  const draft = (S.asigDraft || {})[st.id] || {}, tds = turnosDe(hor);
-  const vals = team.map(p => { const b = asigBase(p); return { p, b, a: draft[p.id] || b.a, chg: !!draft[p.id] && !sameArr(draft[p.id], b.a) }; });
-  h += `<div class="aleg">${tds.map(k => { const t = k === 'd' ? null : k === 'c' ? { ini: hor.ini, fin: hor.fin } : hor.tm[k]; return `<span><i class="ac-${k}">${TURNO_C[k]}</i>${TURNOS[k]}${t ? ` ${t.ini}–${t.fin}` : ''}${k === 'c' && (hor.mer || []).length && hor.merIni ? ` (${hor.mer.map(d => DIAS_C[d]).join(' y ')} ${hor.merIni}–${hor.merFin})` : ''}</span>`; }).join('')}</div>
-  <div class="rsmall" style="margin:0 2px 6px">Toca un día para cambiar el turno. La semana se repite todo el mes y los siguientes, hasta que la cambies.</div>
-  <div class="atab"><table><thead><tr><th></th>${SEMANA.map(wd => `<th>${DIAS_C[wd]}</th>`).join('')}</tr></thead><tbody>`;
+// Borrador de cambios de la jefa (por grupo) y lo que se ve para cada persona
+const draftDe = g => (S.asigDraft || {})[g] || {};
+const valsDe = (team, g) => { const dr = draftDe(g); return team.map(p => { const b = asigBase(p); return { p, b, a: dr[p.id] || b.a, chg: !!dr[p.id] && !sameArr(dr[p.id], b.a) }; }); };
+const estTxt = v => v.chg ? '✏️ sin enviar' : v.b.k === 'pend' ? '⏳ por aprobar' : v.b.k === 'prox' ? `desde ${niceDate(v.p.asigNDesde)}` : v.b.k === 'nada' ? 'sin asignar' : '';
+function envioCard(nchg) {
+  if (!nchg) return '';
+  const ds = S.asigDesde || 'mes', hoy = nowParts().day, adm = isAdmin();
+  return `<div class="lcard" style="padding:12px;margin-top:10px"><label class="lbl" style="margin-top:0">¿Desde cuándo?</label><select id="as_desde" class="fin">${opt('hoy', `Desde hoy (${niceDate(hoy)})`, ds)}${opt('mes', `Desde el 1 de ${mesN(mesSig())}`, ds)}${opt('otra', 'Otra fecha', ds)}</select>
+    ${ds === 'otra' ? `<input id="as_fecha" class="fin" type="date" min="${hoy}" value="${S.asigFecha || addDays(hoy, 1)}">` : ''}
+    ${S.asigErr ? `<div class="err">${esc(S.asigErr)}</div>` : ''}
+    <button class="wide" data-asend ${S.busy ? 'disabled' : ''}>${adm ? `Guardar ${nchg} ${nchg === 1 ? 'cambio' : 'cambios'}` : `Enviar ${nchg} ${nchg === 1 ? 'cambio' : 'cambios'} a Gerencia`}</button><button class="wide ghost" data-asdrop>Descartar cambios</button></div>`;
+}
+// ---- Salcajá: semana fija + días por persona + días especiales ----
+function asigSalcaja(team) {
+  const hor = horSalc(), pendT = hcPend().find(c => c.tipo === 'tienda' && tiendasGrupo(SALC).some(s => (c.stores || [c.store]).includes(s.id)));
+  let h = `<div class="lcard" style="padding:12px;margin:10px 0"><div class="ahd"><b>🕐 Semana de Salcajá</b><button class="lnk" data-asfija>${hor ? 'Editar' : 'Poner horas'}</button></div>`;
+  if (!hor) return h + `<div class="rsmall" style="margin:4px 0 0">Pon la hora de entrada y salida de cada día. Vale para todas las tiendas de Salcajá.</div></div>`;
+  h += `<div class="awk">${SEMANA.map(wd => { const t = hor.dia[wd]; return `<div class="${t ? '' : 'off'}">${DIAS_C[wd]}<b>${t ? hc(t.ini) : '—'}</b>${t ? `<small>${hc(t.fin)}</small>` : ''}</div>`; }).join('')}</div>`;
+  if (pendT) h += `<div class="rsmall" style="margin:8px 0 0">⏳ Hay un cambio esperando aprobación de Gerencia.</div>`;
+  h += `</div>`;
+  // Días especiales (domingos u otros): los que vienen y los que esperan aprobación
+  const hoy = nowParts().day, esp = {};
+  S.cambios.filter(c => c.tipo === 'especial' && c.estado === 'aprobado' && c.rest >= hoy && S.staff[c.sid] && grupoDe(S.staff[c.sid].store) === SALC).forEach(c => { const k = `${c.rest}|${c.ini}|${c.fin}`; (esp[k] = esp[k] || { fecha: c.rest, ini: c.ini, fin: c.fin, sids: [], cs: [] }).sids.push(c.sid); esp[k].cs.push(c.id); });
+  const espP = hcPend().filter(c => c.tipo === 'especial' && c.grupo === SALC);
+  const filas = [...Object.values(esp).map(x => ({ ...x, ok: true })), ...espP.map(c => ({ fecha: c.fecha, ini: c.ini, fin: c.fin, sids: c.sids || [], pend: true }))].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  h += `<div class="lcard" style="padding:12px;margin:0 0 10px"><div class="ahd"><b>⭐ Días especiales</b><button class="lnk" data-esnew>＋ Agregar</button></div>`;
+  h += filas.length ? filas.map(x => `<div class="aesp ${x.pend ? 'pend' : ''}"><div class="ahd"><b>${fechaLarga(x.fecha).replace(/^./, m => m.toUpperCase())}</b>${x.pend ? '<span class="st y">Por aprobar</span>' : ''}</div><small>${rango(x)} · ${x.sids.length} ${x.sids.length === 1 ? 'persona' : 'personas'}</small><div class="appl">${x.sids.map(s => `<span>${av(dirP(s))}${esc(first((S.staff[s] || dirP(s)).n || ''))}</span>`).join('')}</div></div>`).join('') : `<div class="rsmall" style="margin:4px 0 0">Para cuando se abre un domingo u otro día fuera de lo normal. Eliges la fecha, las horas y quiénes trabajan; a ellas les aparece en su horario.</div>`;
+  h += `</div>`;
+  // Días por persona
+  const vals = valsDe(team, SALC);
+  h += `<div class="rsmall" style="margin:0 2px 6px">Toca un día para cambiar entre <b>trabaja</b> y <b>descansa</b>. La semana se repite hasta que la cambies.</div><div class="atab"><table><thead><tr><th></th>${SEMANA.map(wd => `<th>${DIAS_C[wd]}</th>`).join('')}</tr></thead><tbody>`;
+  let tcur = null;
   for (const v of vals) {
-    const est = v.chg ? '✏️ sin enviar' : v.b.k === 'pend' ? '⏳ por aprobar' : v.b.k === 'prox' ? `desde ${niceDate(v.p.asigNDesde)}` : v.b.k === 'nada' ? (v.a ? 'sin asignar · sugerido' : 'sin asignar') : '';
-    h += `<tr class="${v.chg ? 'chg' : ''} ${v.b.k === 'nada' && !draft[v.p.id] ? 'sug' : ''}"><td class="an">${esc(v.p.n)}${est ? `<small>${est}</small>` : ''}</td>${SEMANA.map(wd => { const c = (v.a || [])[wd]; return `<td><button class="ac ac-${c || 'n'}" data-acell="${v.p.id}|${wd}">${c ? TURNO_C[c] : '–'}</button></td>`; }).join('')}</tr>`;
+    if (v.p.store !== tcur) { tcur = v.p.store; h += `<tr class="agrp"><td colspan="8">${esc(storeN(tcur))}</td></tr>`; }
+    const est = estTxt(v);
+    h += `<tr class="${v.chg ? 'chg' : ''} ${v.b.k === 'nada' && !draftDe(SALC)[v.p.id] ? 'sug' : ''}"><td class="an">${esc(v.p.n)}${est ? `<small>${est}</small>` : ''}</td>${SEMANA.map(wd => { const c = (v.a || [])[wd], t = c && turnoHoras(hor, c === 'd' ? 'd' : 'c', wd); if (!hor.dia[wd]) return `<td><span class="ac ac-n">—</span></td>`; return `<td><button class="ac ${t ? 'ac-c' : c ? 'ac-d' : 'ac-n'}" data-acell="${v.p.id}|${wd}">${t ? hc(t.ini) : c ? 'Desc' : '–'}</button></td>`; }).join('')}</tr>`;
   }
-  const cuenta = wd => vals.filter(v => v.a && v.a[wd] && v.a[wd] !== 'd').length;
-  h += `</tbody><tfoot><tr><td class="an">Trabajan</td>${SEMANA.map(wd => `<td>${cuenta(wd)}</td>`).join('')}</tr></tfoot></table></div>`;
-  const nchg = vals.filter(v => v.chg).length;
-  if (nchg) {
-    const ds = S.asigDesde || 'mes', hoy = nowParts().day;
-    h += `<div class="lcard" style="padding:12px;margin-top:10px"><label class="lbl" style="margin-top:0">¿Desde cuándo?</label><select id="as_desde" class="fin">${opt('hoy', `Desde hoy (${niceDate(hoy)})`, ds)}${opt('mes', `Desde el 1 de ${fechaLarga(mesSig()).split(' de ')[1]}`, ds)}${opt('otra', 'Otra fecha', ds)}</select>
-      ${ds === 'otra' ? `<input id="as_fecha" class="fin" type="date" min="${hoy}" value="${S.asigFecha || addDays(hoy, 1)}">` : ''}
-      ${S.asigErr ? `<div class="err">${esc(S.asigErr)}</div>` : ''}
-      <button class="wide" data-asend ${S.busy ? 'disabled' : ''}>${adm ? `Guardar ${nchg} ${nchg === 1 ? 'cambio' : 'cambios'}` : `Enviar ${nchg} ${nchg === 1 ? 'cambio' : 'cambios'} a Gerencia`}</button><button class="wide ghost" data-asdrop>Descartar cambios</button></div>`;
+  const cuenta = wd => vals.filter(v => v.a && v.a[wd] && v.a[wd] !== 'd' && hor.dia[wd]).length;
+  h += `</tbody><tfoot><tr><td class="an">Trabajan</td>${SEMANA.map(wd => `<td>${hor.dia[wd] ? cuenta(wd) : ''}</td>`).join('')}</tr></tfoot></table></div>`;
+  return h + envioCard(vals.filter(v => v.chg).length);
+}
+// ---- Centro comercial: 3 turnos ----
+function asigMall(st, team) {
+  const hor = horVista(st.id), pendT = hcPend().find(c => c.tipo === 'tienda' && c.store === st.id);
+  if (!esTurnos(hor)) return `<div class="lcard" style="padding:12px;margin:10px 0"><b>🕐 Turnos de ${esc(st.n)}</b><div class="rsmall" style="margin:4px 0 8px">Pon los 3 turnos de la tienda, cada uno con su hora y su día de descanso. Después solo pasas a cada persona a su turno.${hor ? ' Mientras tanto siguen con el horario que tienen.' : ''}</div>${pendT ? `<div class="rsmall" style="margin:0 0 8px">⏳ Hay un cambio esperando aprobación de Gerencia.</div>` : ''}<button class="wide" data-asturnos="${st.id}" style="margin:0">Poner los 3 turnos</button></div>`;
+  const hoy = nowParts().day, lun0 = lunesDe(hoy), lun = S.asigSem && S.asigSem >= lun0 ? S.asigSem : lun0, dom = addDays(lun, 6);
+  const vals = valsDe(team, st.id), ks = LETRAS.filter(k => hor.tu[k]);
+  let h = `<div class="lcard asemana"><div class="ahd"><button class="lnk" data-assemmv="-1" ${lun <= lun0 ? 'disabled' : ''}>‹</button><div style="flex:1;text-align:center"><b>Semana ${Number(lun.slice(8))}${lun.slice(5, 7) !== dom.slice(5, 7) ? ' ' + MESES[Number(lun.slice(5, 7)) - 1] : ''} – ${Number(dom.slice(8))} ${MESES[Number(dom.slice(5, 7)) - 1]}</b><small>${lun === lun0 ? 'Esta semana' : lun === addDays(lun0, 7) ? 'La próxima semana' : ''}</small></div><button class="lnk" data-assemmv="1" ${lun >= addDays(lun0, 28) ? 'disabled' : ''}>›</button></div>
+    <div class="two"><button class="wide ghost" data-assem="${st.id}" style="margin:0">Cambiar horas de esta semana</button><button class="wide ghost" data-asturnos="${st.id}" style="margin:0">Editar turnos</button></div>${pendT ? `<div class="rsmall" style="margin:8px 0 0">⏳ Hay un cambio de horas esperando aprobación de Gerencia.</div>` : ''}</div>`;
+  const nDr = vals.filter(v => v.chg).length;
+  if (nDr) h += `<div class="rsmall" style="margin:0 4px 8px">✏️ Estás viendo ${nDr} ${nDr === 1 ? 'cambio' : 'cambios'} sin enviar (marcados en rosa). Envíalos abajo.</div>`;
+  for (const k of ks) {
+    const t = horasTurno(hor, k, lun), base = hor.tu[k], dif = t && (t.ini !== base.ini || t.fin !== base.fin);
+    const xs = vals.filter(v => letraDe(v.a) === k);
+    h += `<div class="aturno t${k}"><div class="ahd"><b>${TURNOS[k]}</b><small>${rango(t)}${dif ? ' (esta semana)' : ''} · descansa ${DIAS[base.desc].toLowerCase()}</small></div><div class="appl">${xs.length ? xs.map(v => `<button data-aturno="${v.p.id}" class="${v.chg ? 'chg' : v.b.k === 'pend' ? 'pend' : ''}">${av(dirP(v.p.id))}${esc(first(v.p.n))}${v.chg ? ' ✏️' : v.b.k === 'pend' ? ' ⏳' : v.b.k === 'prox' ? ' 📅' : ''}</button>`).join('') : '<small class="rsmall">Nadie en este turno</small>'}</div></div>`;
   }
-  return h;
+  const sin = vals.filter(v => !letraDe(v.a));
+  if (sin.length) h += `<div class="aturno tn"><div class="ahd"><b>Sin turno</b><small>Toca a cada una para elegir su turno</small></div><div class="appl">${sin.map(v => `<button data-aturno="${v.p.id}">${av(dirP(v.p.id))}${esc(first(v.p.n))}</button>`).join('')}</div></div>`;
+  h += `<div class="rsmall" style="margin:2px 4px 10px">Toca a una persona para pasarla a otro turno. 📅 = ya tiene un cambio programado.</div>`;
+  if (ks.length > 1 && !nDr && vals.some(v => letraDe(asigHoy(v.p) || v.b.a))) {
+    const orden = ks.map((k, i) => `${k} pasa a ${ks[(i + 1) % ks.length]}`).join(', ');
+    h += `<div class="lcard" style="padding:12px;margin:0 0 10px"><b>🔄 Rotación de ${mesN(mesSig())}</b><div class="rsmall" style="margin:4px 0 8px">${orden}. Después puedes mover a quien quieras antes de enviarlo.</div><button class="wide" data-asrota="${st.id}" style="margin:0">Preparar ${mesN(mesSig())}</button></div>`;
+  }
+  return h + envioCard(vals.filter(v => v.chg).length);
 }
 function asigCell(sid, wd) {
   const p = S.staff[sid], hor = p && horVista(p.store); if (!hor) return;
-  const tds = turnosDe(hor), dr = (S.asigDraft = S.asigDraft || {})[p.store] = (S.asigDraft[p.store] || {});
+  if (hor.dia && !hor.dia[wd]) return;
+  const g = grupoDe(p.store), tds = turnosDe(hor), dr = (S.asigDraft = S.asigDraft || {})[g] = (S.asigDraft[g] || {});
   const base = asigBase(p).a;
-  const cur = dr[sid] ? [...dr[sid]] : base ? [...base] : Array(7).fill('d');
-  // Si la persona no tenía nada, el primer toque solo toma la sugerencia (o todo en descanso) y cambia ese día
-  const i = tds.indexOf(cur[wd]); cur[wd] = tds[(i + 1) % tds.length];
+  // Si la persona no tenía nada: todos los días abiertos como trabajo y el día tocado cambia
+  const cur = dr[sid] ? [...dr[sid]] : base ? [...base] : [0, 1, 2, 3, 4, 5, 6].map(d => hor.dia ? (hor.dia[d] ? 'c' : 'd') : 'd');
+  if (hor.dia) cur[wd] = turnoHoras(hor, cur[wd], wd) ? 'd' : 'c';
+  else { const i = tds.indexOf(cur[wd]); cur[wd] = tds[(i + 1) % tds.length]; }
   if (base && sameArr(cur, base)) delete dr[sid]; else dr[sid] = cur;
   S.asigErr = null; S._keepScroll = true; render();
+}
+// Pasar a una persona a un turno (borrador)
+function asigTurno(sid, k) {
+  const p = S.staff[sid]; if (!p) return;
+  const g = grupoDe(p.store), dr = (S.asigDraft = S.asigDraft || {})[g] = (S.asigDraft[g] || {}), base = asigBase(p).a, cur = Array(7).fill(k);
+  if (base && sameArr(cur, base)) delete dr[sid]; else dr[sid] = cur;
+  S.asigErr = null; S.sheet = null; S._keepScroll = true; render();
+}
+// Rotación del mes: cada quien pasa al turno siguiente (A→B→C→A) desde el 1 del mes que viene
+function asigRotar(store) {
+  const hor = horVista(store); if (!esTurnos(hor)) return;
+  const ks = LETRAS.filter(k => hor.tu[k]), dr = (S.asigDraft = S.asigDraft || {})[store] = {};
+  let n = 0;
+  for (const p of asigGente().filter(x => x.store === store)) {
+    const k = letraDe(asigHoy(p)) || letraDe(asigBase(p).a); if (!k || !ks.includes(k)) continue;
+    const nk = ks[(ks.indexOf(k) + 1) % ks.length], cur = Array(7).fill(nk);
+    if (!sameArr(cur, asigBase(p).a)) { dr[p.id] = cur; n++; }
+  }
+  S.asigDesde = 'mes'; S.asigErr = null; render();
+  toast(n ? `Listo: revisa los turnos de ${mesN(mesSig())} y envíalos` : 'Ya está preparada la rotación');
 }
 // Cambios de horario: crea el registro (pendiente o, si es Gerencia, ya aprobado y aplicado)
 function aplicarPersona(b, c) {
@@ -1935,12 +2030,22 @@ function aplicarPersona(b, c) {
   return () => { Object.entries(upd).forEach(([k, v]) => { if (k === 'asigN' && c.desde <= hoy || k === 'asigNDesde' && c.desde <= hoy) delete p[k]; else p[k] = v; }); };
 }
 function aplicarTienda(b, c) {
-  b.update(D('stores', c.store), { hor: c.despues });
-  return () => { if (S.stores[c.store]) S.stores[c.store].hor = c.despues; };
+  const ids = c.stores || [c.store];
+  ids.forEach(id => b.update(D('stores', id), { hor: c.despues }));
+  return () => ids.forEach(id => { if (S.stores[id]) S.stores[id].hor = c.despues; });
+}
+// Día especial aprobado: un registro en cambios por persona (trabaja ese día con esas horas) y un aviso a cada una
+function aplicarEspecial(b, c) {
+  for (const sid of c.sids || []) {
+    const p = S.staff[sid]; if (!p) continue;
+    b.set(doc(C('cambios')), { tipo: 'especial', sid, dept: p.dept || null, store: p.store, rest: c.fecha, work: c.fecha, ini: c.ini, fin: c.fin, mot: '', estado: 'aprobado', by: c.por, at: serverTimestamp(), decidedBy: S.me.id });
+    if (sid !== S.me.id) b.set(doc(C('avisos')), { to: sid, from: S.me.id, type: 'hesp', post: null, c: true, tx: `${fechaLarga(c.fecha)}, ${rango(c)}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
+  }
+  return null;
 }
 const avisarGer = (b, tx) => Object.values(S.staff).filter(p => p.role === 'admin' && p.active !== false && p.id !== S.me.id).forEach(p => b.set(doc(C('avisos')), { to: p.id, from: S.me.id, type: 'hpide', post: null, c: false, tx: tx.slice(0, 140), at: serverTimestamp(), read: false, sent: false }));
 async function asigEnviar() {
-  const st = S.stores[S.asigStore], dr = (S.asigDraft || {})[S.asigStore] || {}, hoy = nowParts().day, adm = isAdmin();
+  const g = S.asigStore, dr = draftDe(g), hoy = nowParts().day, adm = isAdmin();
   const sel = $('#as_desde') ? $('#as_desde').value : 'mes', fecha = $('#as_fecha') ? $('#as_fecha').value : '';
   const desde = sel === 'hoy' ? hoy : sel === 'mes' ? mesSig() : fecha;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(desde || '') || desde < hoy) { S.asigErr = 'Elige una fecha de hoy en adelante'; return render(); }
@@ -1956,68 +2061,150 @@ async function asigEnviar() {
       if (adm) { c.decidedBy = S.me.id; c.decEn = serverTimestamp(); after.push(aplicarPersona(b, c)); }
       b.set(doc(C('hcambios')), c);
     }
-    if (!adm) avisarGer(b, `${ids.length} ${ids.length === 1 ? 'cambio' : 'cambios'} de días en ${st.n} · desde ${niceDate(desde)}`);
+    if (!adm) avisarGer(b, `${ids.length} ${ids.length === 1 ? 'cambio' : 'cambios'} de horario en ${grupoN(g)} · desde ${niceDate(desde)}`);
     await b.commit(); after.forEach(f => f && f());
-    delete S.asigDraft[S.asigStore]; S.busy = false; S.asigErr = null; render();
+    delete S.asigDraft[g]; S.busy = false; S.asigErr = null; render();
     toast(adm ? 'Horarios guardados' : 'Enviado a Gerencia para aprobación');
   } catch (e) { console.error(e); S.busy = false; S.asigErr = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 async function hcDecidir(ids, ok) {
   const cs = ids.map(id => (S.hcam || []).find(c => c.id === id)).filter(c => c && c.estado === 'pendiente'); if (!cs.length) return;
   // Los días de una persona necesitan el horario de su tienda: si aún no está aprobado, hay que aprobarlo junto (o antes)
-  const falta = ok && cs.find(c => c.tipo === 'persona' && !(S.stores[c.store] || {}).hor && !cs.some(x => x.tipo === 'tienda' && x.store === c.store));
+  const falta = ok && cs.find(c => c.tipo === 'persona' && !(S.stores[c.store] || {}).hor && !cs.some(x => x.tipo === 'tienda' && (x.stores || [x.store]).includes(c.store)));
   if (falta) return toast(`Primero aprueba el horario de ${storeN(falta.store)}`);
+  // Primero las tiendas, para que los turnos de las personas ya existan
+  cs.sort((a, b) => (a.tipo === 'tienda' ? 0 : 1) - (b.tipo === 'tienda' ? 0 : 1));
   S.busy = true; render();
   try {
     const b = writeBatch(db), after = [], quien = {};
     for (const c of cs) {
       b.update(D('hcambios', c.id), { estado: ok ? 'aprobado' : 'rechazado', decidedBy: S.me.id, decEn: serverTimestamp() });
-      if (ok) after.push(c.tipo === 'tienda' ? aplicarTienda(b, c) : aplicarPersona(b, c));
+      if (ok) after.push(c.tipo === 'tienda' ? aplicarTienda(b, c) : c.tipo === 'especial' ? aplicarEspecial(b, c) : aplicarPersona(b, c));
       if (c.por !== S.me.id) (quien[c.por] = quien[c.por] || []).push(c);
     }
-    Object.entries(quien).forEach(([to, xs]) => b.set(doc(C('avisos')), { to, from: S.me.id, type: 'haut', post: null, c: ok, tx: `${xs.length === 1 ? (xs[0].tipo === 'tienda' ? 'Horario de ' + storeN(xs[0].store) : first((S.staff[xs[0].sid] || {}).n || '')) : xs.length + ' cambios de horario'}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false }));
+    const nom = c => c.tipo === 'tienda' ? 'Horario de ' + ((c.stores || []).length > 1 ? 'Salcajá' : storeN(c.store)) : c.tipo === 'especial' ? 'Día especial ' + niceDate(c.fecha) : first((S.staff[c.sid] || {}).n || '');
+    Object.entries(quien).forEach(([to, xs]) => b.set(doc(C('avisos')), { to, from: S.me.id, type: 'haut', post: null, c: ok, tx: `${xs.length === 1 ? nom(xs[0]) : xs.length + ' cambios de horario'}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false }));
     await b.commit(); after.forEach(f => f && f());
     S.busy = false; render(); toast(ok ? (cs.length === 1 ? 'Cambio aprobado' : `${cs.length} cambios aprobados`) : 'Cambio no aprobado');
   } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
-// Hoja: horario de la tienda
-function asthorSheet(sh) {
-  const st = S.stores[sh.store] || {}, x = sh.h || horVista(sh.store) || { ini: st.mall ? '10:00' : '08:00', fin: st.mall ? '20:00' : '17:30', tol: 5, mer: [], tm: {} }, tm = x.tm || {};
-  const par = (id, lbl, t) => `<div style="display:flex;gap:8px;align-items:flex-end"><div style="flex:1"><label class="lbl">${lbl} · entra</label><input id="${id}i" class="fin" type="time" value="${(t || {}).ini || ''}"></div><div style="flex:1"><label class="lbl">sale</label><input id="${id}f" class="fin" type="time" value="${(t || {}).fin || ''}"></div></div>`;
-  return sheetWrap(`<h4>Horario de ${esc(st.n || '')}</h4><div class="sub">${isAdmin() ? 'Se aplica al guardar' : 'Gerencia lo aprueba antes de aplicarse'}</div>
-  ${par('ah_', 'Jornada completa', x)}
-  <label class="lbl">Días de mercado (otra hora)</label><div class="daypick" id="ah_mer">${DIAS_C.map((d, i) => `<label><input type="checkbox" value="${i}" ${(x.mer || []).includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div>
-  ${par('ah_m', 'Días de mercado', { ini: x.merIni, fin: x.merFin })}
-  <div class="rsmall" style="margin:4px 0 6px">Déjalo vacío si en días de mercado se trabaja igual.</div>
-  <div class="h3" style="margin:14px 0 2px;font-size:14px">Turnos (opcional)</div><div class="rsmall" style="margin:0 0 4px">Para quienes no hacen jornada completa, como en centros comerciales. Vacío = la tienda no usa ese turno.</div>
-  ${par('ah_tm', 'Mañana', tm.m)}${par('ah_tt', 'Tarde', tm.t)}${par('ah_tx', 'Mixto', tm.x)}
-  <label class="lbl">Tolerancia (min)</label><input id="ah_tol" class="fin" type="number" min="0" max="60" value="${x.tol ?? 5}">
-  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-asthsave ${S.busy ? 'disabled' : ''}>${isAdmin() ? 'Guardar' : 'Enviar a Gerencia'}</button><button class="wide ghost" data-close>Cancelar</button>`);
+// Guarda un cambio de horario de tienda(s): pendiente para la jefa, aplicado si es Gerencia
+async function hcTienda(ids, hor, extra, txt) {
+  const adm = isAdmin(), b = writeBatch(db), after = [];
+  hcPend().filter(c => c.tipo === 'tienda' && (c.stores || [c.store]).some(id => ids.includes(id)) && (adm || c.por === S.me.id)).forEach(prev => b.update(D('hcambios', prev.id), { estado: 'reemplazado', decidedBy: S.me.id, decEn: serverTimestamp() }));
+  const c = { tipo: 'tienda', store: ids[0], ...(ids.length > 1 ? { stores: ids } : {}), ...extra, antes: (S.stores[ids[0]] || {}).hor || null, despues: hor, desde: nowParts().day, por: S.me.id, en: serverTimestamp(), estado: adm ? 'aprobado' : 'pendiente' };
+  if (adm) { c.decidedBy = S.me.id; c.decEn = serverTimestamp(); after.push(aplicarTienda(b, c)); } else avisarGer(b, txt);
+  b.set(doc(C('hcambios')), c);
+  await b.commit(); after.forEach(f => f && f());
+  return adm;
 }
-async function asthorGuardar() {
-  const sh = S.sheet, st = S.stores[sh.store], v = id => ($('#' + id) || {}).value || '';
-  const pair = (a, lbl) => { const i = v(a + 'i'), f = v(a + 'f'); if (!i && !f) return null; if (!i || !f) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); if (toMin(f) <= toMin(i)) throw new Error(`${lbl}: la salida debe ser después de la entrada`); return { ini: i, fin: f }; };
-  let hor;
+const tPar = (id, lbl, t) => `<div class="tpar"><span>${lbl}</span><input id="${id}i" class="fin" type="time" value="${(t || {}).ini || ''}"><em>a</em><input id="${id}f" class="fin" type="time" value="${(t || {}).fin || ''}"></div>`;
+const vIn = id => ($('#' + id) || {}).value || '';
+function leePar(a, lbl, req) { const i = vIn(a + 'i'), f = vIn(a + 'f'); if (!i && !f) { if (req) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); return null; } if (!i || !f) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); if (toMin(f) <= toMin(i)) throw new Error(`${lbl}: la salida debe ser después de la entrada`); return { ini: i, fin: f }; }
+const subApr = () => isAdmin() ? 'Se aplica al guardar' : 'Gerencia lo aprueba antes de aplicarse';
+const btnApr = (attr, l) => `<button class="wide" ${attr} ${S.busy ? 'disabled' : ''}>${isAdmin() ? 'Guardar' : l || 'Enviar a Gerencia'}</button><button class="wide ghost" data-close>Cancelar</button>`;
+// Hoja: semana de Salcajá (horas de cada día; vacío = cerrado)
+function asfijaSheet(sh) {
+  const x = horSalc() || SALC_INI;
+  return sheetWrap(`<h4>Semana de Salcajá</h4><div class="sub">${subApr()} · vale para todas las tiendas de Salcajá</div>
+  <div class="rsmall" style="margin:0 0 6px">Deja vacío el día en que no se abre. Los domingos que sí se abren se ponen como día especial.</div>
+  ${SEMANA.map(wd => tPar('af' + wd, DIAS[wd], x.dia[wd])).join('')}
+  <label class="lbl">Tolerancia (min)</label><input id="af_tol" class="fin" type="number" min="0" max="60" value="${x.tol ?? 5}">
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}${btnApr('data-asfijasave')}`);
+}
+async function asfijaGuardar() {
+  const sh = S.sheet; let hor;
   try {
-    const j = pair('ah_', 'Jornada completa'); if (!j) throw new Error('Pon la hora de jornada completa');
-    const mer = [...document.querySelectorAll('#ah_mer input:checked')].map(x => Number(x.value)), mh = pair('ah_m', 'Días de mercado');
-    const tm = {}; [['m', 'ah_tm', 'Mañana'], ['t', 'ah_tt', 'Tarde'], ['x', 'ah_tx', 'Mixto']].forEach(([k, id, l]) => { const t = pair(id, l); if (t) tm[k] = t; });
-    const tol = Math.max(0, Math.min(60, Number(v('ah_tol')) || 0));
-    hor = { ini: j.ini, fin: j.fin, tol, mer: mh ? mer : [], merIni: mh && mer.length ? mh.ini : null, merFin: mh && mer.length ? mh.fin : null, tm };
-    // No dejar sin turno a quien ya lo usa
-    const usan = k => Object.values(S.staff).filter(p => p.store === sh.store && p.active !== false && [p.asig, p.asigN, (asigPendDe(p.id) || {}).despues].some(a => Array.isArray(a) && a.includes(k)));
-    for (const k of ['m', 't', 'x']) if (!tm[k] && usan(k).length) throw new Error(`${usan(k).map(p => first(p.n)).join(', ')} ${usan(k).length === 1 ? 'tiene' : 'tienen'} turno ${TURNOS[k]}: cámbialo antes de quitarlo`);
+    const dia = {}; SEMANA.forEach(wd => { dia[wd] = leePar('af' + wd, DIAS[wd]); });
+    if (!SEMANA.some(wd => dia[wd])) throw new Error('Pon al menos un día');
+    hor = { modo: 'fija', dia, tol: Math.max(0, Math.min(60, Number(vIn('af_tol')) || 0)) };
   } catch (e) { sh.err = e.message; return render(); }
-  if (st.hor && JSON.stringify(st.hor) === JSON.stringify(hor)) { S.sheet = null; return render(); }
+  const ids = tiendasGrupo(SALC).map(s => s.id), old = horSalc();
+  if (old && JSON.stringify(old.dia) === JSON.stringify(hor.dia) && old.tol === hor.tol && ids.every(id => (S.stores[id] || {}).hor && S.stores[id].hor.dia)) { S.sheet = null; return render(); }
+  S.busy = true; sh.err = null; render();
+  try { const adm = await hcTienda(ids, hor, {}, `Semana de Salcajá: ${diasTxt(hor.dia)}`); S.busy = false; S.sheet = null; render(); toast(adm ? 'Semana de Salcajá guardada' : 'Enviado a Gerencia para aprobación'); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+// Hoja: los 3 turnos de un centro comercial
+function asturnosSheet(sh) {
+  const st = S.stores[sh.store] || {}, x = horVista(sh.store), tu = esTurnos(x) ? x.tu : TURNOS_INI;
+  return sheetWrap(`<h4>Turnos de ${esc(st.n || '')}</h4><div class="sub">${subApr()}</div>
+  <div class="rsmall" style="margin:0 0 6px">Cada turno con su hora y su día de descanso. Si la tienda solo usa 2, deja vacío el tercero.</div>
+  ${LETRAS.map(k => `<div class="aturno t${k}" style="margin:8px 0">${tPar('at' + k, TURNOS[k], tu[k])}<div class="tpar"><span>Descansa</span><select id="at${k}d" class="fin">${SEMANA.map(wd => opt(wd, DIAS[wd], (tu[k] || {}).desc ?? -1)).join('')}</select></div></div>`).join('')}
+  <label class="lbl">Tolerancia (min)</label><input id="at_tol" class="fin" type="number" min="0" max="60" value="${(x || {}).tol ?? 5}">
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}${btnApr('data-asturnossave')}`);
+}
+async function asturnosGuardar() {
+  const sh = S.sheet, st = S.stores[sh.store], old = horVista(sh.store); let hor;
+  try {
+    const tu = {}; LETRAS.forEach(k => { const t = leePar('at' + k, TURNOS[k]); if (t) tu[k] = { ...t, desc: Number(vIn(`at${k}d`)) }; });
+    if (!Object.keys(tu).length) throw new Error('Pon al menos un turno');
+    // No dejar sin turno a quien ya lo usa
+    const usan = k => Object.values(S.staff).filter(p => p.store === sh.store && p.active !== false && [p.asig, p.asigN, (asigPendDe(p.id) || {}).despues].some(a => letraDe(a) === k));
+    for (const k of LETRAS) if (!tu[k] && usan(k).length) throw new Error(`${usan(k).map(p => first(p.n)).join(', ')} ${usan(k).length === 1 ? 'está' : 'están'} en el ${TURNOS[k]}: pásalas a otro turno antes de quitarlo`);
+    // Se guarda junto con lo anterior para que quien aún tiene el horario viejo siga igual hasta que la pasen a un turno
+    hor = { ...(old || {}), modo: 'turnos', tu, sem: (old || {}).sem || {}, tol: Math.max(0, Math.min(60, Number(vIn('at_tol')) || 0)) };
+  } catch (e) { sh.err = e.message; return render(); }
+  if (old && JSON.stringify(old) === JSON.stringify(hor)) { S.sheet = null; return render(); }
+  S.busy = true; sh.err = null; render();
+  try { const adm = await hcTienda([sh.store], hor, {}, `Turnos de ${st.n}: ${horTiendaTxt(hor)}`); S.busy = false; S.sheet = null; render(); toast(adm ? 'Turnos guardados' : 'Enviado a Gerencia para aprobación'); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+// Hoja: horas de los turnos para una semana
+function assemSheet(sh) {
+  const st = S.stores[sh.store] || {}, x = horVista(sh.store), lun = sh.lun, ks = LETRAS.filter(k => x.tu[k]);
+  return sheetWrap(`<h4>Horas de la semana</h4><div class="sub">${esc(st.n || '')} · del ${niceDate(lun)} al ${niceDate(addDays(lun, 6))} · ${subApr()}</div>
+  <div class="rsmall" style="margin:0 0 6px">Solo para esta semana. Las demás semanas siguen con las horas de cada turno.</div>
+  ${ks.map(k => `<div class="aturno t${k}" style="margin:8px 0">${tPar('as' + k, TURNOS[k], horasTurno(x, k, lun))}<small class="rsmall">Normal: ${rango(x.tu[k])}</small></div>`).join('')}
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}${btnApr('data-assemsave')}`);
+}
+async function assemGuardar() {
+  const sh = S.sheet, st = S.stores[sh.store], old = horVista(sh.store), lun = sh.lun; let hor;
+  try {
+    const w = {}; LETRAS.filter(k => old.tu[k]).forEach(k => { const t = leePar('as' + k, TURNOS[k], true); if (t.ini !== old.tu[k].ini || t.fin !== old.tu[k].fin) w[k] = t; });
+    // Solo se guardan las semanas de hoy en adelante
+    const sem = Object.fromEntries(Object.entries(old.sem || {}).filter(([d]) => d >= lunesDe(nowParts().day) && d !== lun));
+    if (Object.keys(w).length) sem[lun] = w;
+    hor = { ...old, sem };
+  } catch (e) { sh.err = e.message; return render(); }
+  if (JSON.stringify(old) === JSON.stringify(hor)) { S.sheet = null; return render(); }
+  S.busy = true; sh.err = null; render();
+  try { const adm = await hcTienda([sh.store], hor, { sem: lun }, `${st.n}, ${horTiendaTxt(hor, lun)}`); S.busy = false; S.sheet = null; render(); toast(adm ? 'Horas de la semana guardadas' : 'Enviado a Gerencia para aprobación'); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
+}
+// Hoja: elegir el turno de una persona
+function aturnoSheet(sh) {
+  const p = S.staff[sh.sid] || {}, hor = horVista(p.store), cur = letraDe(draftDe(grupoDe(p.store))[p.id] || asigBase(p).a);
+  return sheetWrap(`<h4>${esc(p.n || '')}</h4><div class="sub">${esc(storeN(p.store))} · ¿en qué turno va?</div>
+  ${LETRAS.filter(k => hor.tu[k]).map(k => `<button class="aopc t${k} ${cur === k ? 'on' : ''}" data-aturnok="${p.id}|${k}"><b>${TURNOS[k]}</b><small>${rango(hor.tu[k])} · descansa ${DIAS[hor.tu[k].desc].toLowerCase()}</small>${cur === k ? '<i>✓</i>' : ''}</button>`).join('')}
+  <div class="rsmall" style="margin:8px 2px">El cambio queda en la lista para enviar${isAdmin() ? '' : ' a Gerencia'}, con la fecha desde la que vale.</div><button class="wide ghost" data-close>Cancelar</button>`);
+}
+// Hoja: nuevo día especial en Salcajá
+function esnewSheet(sh) {
+  const hoy = nowParts().day, gente = asigGente().filter(p => grupoDe(p.store) === SALC).sort((a, b) => ordT(S.stores[a.store] || {}, S.stores[b.store] || {}) || a.n.localeCompare(b.n));
+  let dom = hoy; while (new Date(dom + 'T12:00:00').getDay() !== 0) dom = addDays(dom, 1);
+  const sel = new Set(sh.sids || []);
+  let tcur = null, lista = '';
+  for (const p of gente) { if (p.store !== tcur) { tcur = p.store; lista += `<div class="gh" style="margin:10px 2px 2px">${esc(storeN(tcur))}</div>`; } lista += `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(p.n)}</b></div><input type="checkbox" data-espick="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></label>`; }
+  return sheetWrap(`<h4>⭐ Día especial</h4><div class="sub">${subApr()}</div>
+  <label class="lbl">Fecha</label><input id="es_fecha" class="fin" type="date" min="${hoy}" value="${sh.fecha || dom}">
+  ${tPar('es_', 'Horas', { ini: sh.ini || '08:00', fin: sh.fin || '14:00' })}
+  <label class="lbl">¿Quiénes trabajan? <span id="es_n">${sel.size}</span></label><div class="placc">${lista}</div>
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}${btnApr('data-essave')}`, 'tall');
+}
+async function esGuardar() {
+  const sh = S.sheet, fecha = vIn('es_fecha'), sids = [...document.querySelectorAll('[data-espick]:checked')].map(x => x.dataset.espick);
+  Object.assign(sh, { fecha, sids, ini: vIn('es_i'), fin: vIn('es_f') });
+  let t; try { t = leePar('es_', 'Horas', true); } catch (e) { sh.err = e.message; return render(); }
+  Object.assign(sh, t);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha < nowParts().day) { sh.err = 'Elige una fecha de hoy en adelante'; return render(); }
+  if (!sids.length) { sh.err = 'Elige al menos una persona'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
-    const adm = isAdmin(), b = writeBatch(db), prev = hcPend().find(c => c.tipo === 'tienda' && c.store === sh.store), after = [];
-    if (prev) b.update(D('hcambios', prev.id), { estado: 'reemplazado', decidedBy: S.me.id, decEn: serverTimestamp() });
-    const c = { tipo: 'tienda', store: sh.store, antes: st.hor || null, despues: hor, desde: nowParts().day, por: S.me.id, en: serverTimestamp(), estado: adm ? 'aprobado' : 'pendiente' };
-    if (adm) { c.decidedBy = S.me.id; c.decEn = serverTimestamp(); after.push(aplicarTienda(b, c)); } else avisarGer(b, `Horario de ${st.n}: ${horTiendaTxt(hor)}`);
+    const adm = isAdmin(), b = writeBatch(db), c = { tipo: 'especial', grupo: SALC, store: S.staff[sids[0]].store, fecha, ini: t.ini, fin: t.fin, sids, desde: fecha, por: S.me.id, en: serverTimestamp(), estado: adm ? 'aprobado' : 'pendiente' };
+    if (adm) { c.decidedBy = S.me.id; c.decEn = serverTimestamp(); aplicarEspecial(b, c); } else avisarGer(b, `Día especial ${niceDate(fecha)}, ${rango(t)} · ${sids.length} ${sids.length === 1 ? 'persona' : 'personas'}`);
     b.set(doc(C('hcambios')), c);
-    await b.commit(); after.forEach(f => f && f());
-    S.busy = false; S.sheet = null; render(); toast(adm ? 'Horario de la tienda guardado' : 'Enviado a Gerencia para aprobación');
+    await b.commit(); S.busy = false; S.sheet = null; render(); toast(adm ? 'Día especial guardado' : 'Enviado a Gerencia para aprobación');
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 // Cambios programados que ya llegaron a su fecha: los activa Gerencia o Sistemas al abrir la app (el servidor también lo hace)
@@ -2030,12 +2217,75 @@ async function promoverAsig() {
     await b.commit(); after.forEach(f => f && f()); render();
   } catch (e) { console.error('promoverAsig', e); }
 }
-// "Mi horario" de quien tiene asignación
+
+/* ===== MI HORARIO: la semana de cada quien y los cambios de turno con una compañera ===== */
+// Lo que le toca a una persona en una fecha: { t: {ini, fin} | null, k: 'especial' | 'turno' | 'permiso' | 'descanso' }
+function diaDe(p, d) {
+  const hor = horP(p);
+  if (!worksOn(p, hor, d, S.cambios)) { const r = restReason(p, hor, d, S.cambios); return { t: null, k: r.k === 'permiso' ? 'permiso' : r.k === 'cambio' && r.c && r.c.tipo === 'turno' ? 'turno' : 'descanso' }; }
+  const h = horDe(p, d); return { t: h && !h.flex ? { ini: h.ini, fin: h.fin } : null, k: h && h.dcam || (h && h.perm ? 'permiso' : '') };
+}
+// Cambios de turno: la compañera debe aceptar (espera), luego la jefa de Ventas aprueba (pendiente → aprobado)
+const usaTurnos = p => !!p && esTurnos((S.stores[p.store] || {}).hor) && !!letraDe(asigHoy(p));
+const tPara = (c, sid) => (c.para || {})[sid];
+const tTxt = t => t ? rango(t) : 'descansa';
 function miAsigTxt(u, hor) {
-  const st = S.stores[u.store] || {}, a = hor.asig;
-  let h = `<b>${esc(hor.n)}</b><div class="mias">${SEMANA.map(wd => { const t = turnoHoras(st.hor, a[wd], wd); return `<div><span>${DIAS[wd]}</span><b>${t ? `${a[wd] === 'c' ? '' : TURNOS[a[wd]] + ' · '}${t.ini}–${t.fin}` : 'Descansa 🌷'}</b></div>`; }).join('')}</div>`;
-  if (Array.isArray(u.asigN) && u.asigNDesde > nowParts().day) h += `<div style="margin-top:8px">📅 Desde el <b>${fechaLarga(u.asigNDesde)}</b>: ${esc(asigResumen(st.hor, u.asigN))}</div>`;
+  const st = S.stores[u.store] || {}, hoy = nowParts().day, tu = hor.turno && (st.hor || {}).tu && st.hor.tu[hor.turno];
+  let h = tu ? `<b>${TURNOS[hor.turno]}</b> · ${rango(tu)} · descansas el ${DIAS[tu.desc].toLowerCase()}` : `<b>${esc(hor.n)}</b>`;
+  h += `<div class="mias">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(hoy, i), x = diaDe(u, d); const ic = x.k === 'especial' ? '⭐ ' : x.k === 'turno' ? '🔄 ' : x.k === 'permiso' ? '📝 ' : ''; return `<div class="${i === 0 ? 'hoy' : ''} ${x.k === 'especial' || x.k === 'turno' ? 'esp' : ''}"><span>${ic}${i === 0 ? '<b>Hoy</b> · ' : ''}${niceDate(d)}${x.k === 'especial' ? ' · especial' : x.k === 'turno' ? ' · cambio de turno' : ''}</span><b>${x.t ? rango(x.t) : x.k === 'permiso' ? 'Permiso' : 'Descansas 🌷'}</b></div>`; }).join('')}</div>`;
+  if (Array.isArray(u.asigN) && u.asigNDesde > hoy) h += `<div style="margin-top:8px">📅 Desde el <b>${fechaLarga(u.asigNDesde)}</b>: ${esc(asigResumen(st.hor, u.asigN))}</div>`;
   return h;
+}
+function misTurnos() {
+  const u = S.me; if (!usaTurnos(u)) return '';
+  const hoy = nowParts().day, xs = S.cambios.filter(c => c.tipo === 'turno' && (c.sid === u.id || c.con === u.id) && c.rest >= hoy).sort((a, b) => a.rest.localeCompare(b.rest));
+  let h = `<div class="h3">Cambios de turno</div><button class="act sec" data-tswap style="padding:12px;font-size:15px;width:100%;margin-bottom:8px"><span class="ic">${ico('swap')}</span><span>Cambiar turno con una compañera<small>Ella acepta y la jefa de Ventas lo aprueba</small></span></button>`;
+  for (const c of xs) {
+    const yo = c.sid === u.id, otra = dirP(yo ? c.con : c.sid), paso = c.estado === 'espera' ? 1 : c.estado === 'pendiente' ? 2 : 3;
+    h += `<div class="lcard tswap"><div class="ahd"><b>${niceDate(c.rest)}</b>${chipT(c)}</div><div class="rsmall">${yo ? 'Le pediste a' : 'Te pide'} <b>${esc(first(otra.n || ''))}</b> cambiar: tú ${tTxt(tPara(c, u.id))}, ${esc(first(otra.n || ''))} ${tTxt(tPara(c, otra.id))}</div>
+      ${['rechazado', 'anulado'].includes(c.estado) ? '' : `<div class="tsteps"><span class="dn">✓ ${yo ? 'Pediste' : `${esc(first(otra.n || ''))} pidió`}</span><span class="${paso > 1 ? 'dn' : 'nw'}">${paso > 1 ? '✓ ' : ''}${yo ? esc(first(otra.n || '')) : 'Tú'} ${paso > 1 ? 'aceptó' : 'acepta'}</span><span class="${paso > 2 ? 'dn' : paso === 2 ? 'nw' : ''}">${paso > 2 ? '✓ Aprobado' : 'Jefa de Ventas'}</span></div>`}
+      ${!yo && c.estado === 'espera' ? `<div class="two"><button class="wide" data-tacepta="${c.id}" style="margin:0" ${S.busy ? 'disabled' : ''}>Aceptar</button><button class="wide ghost" data-tno="${c.id}" style="margin:0" ${S.busy ? 'disabled' : ''}>No puedo</button></div>` : ''}</div>`;
+  }
+  return h;
+}
+const chipT = c => c.estado === 'espera' ? '<span class="st y">Espera a la compañera</span>' : chipC(c);
+function tswapSheet(sh) {
+  const u = S.me, hoy = nowParts().day, days = []; for (let i = 0; i < 21; i++) days.push(addDays(hoy, i));
+  const d = sh.dia || days[0], mio = diaDe(u, d);
+  const comp = Object.values(S.staff).filter(p => p.id !== u.id && p.active !== false && p.store === u.store && !isSup(p) && horP(p)).map(p => ({ p, x: diaDe(p, d) })).filter(o => o.x.k !== 'permiso' && (!!o.x.t !== !!mio.t || (o.x.t && mio.t && (o.x.t.ini !== mio.t.ini || o.x.t.fin !== mio.t.fin))));
+  return sheetWrap(`<h4>🔄 Cambiar turno</h4><div class="sub">Tu compañera acepta y luego la jefa de Ventas lo aprueba</div>
+  <label class="lbl">¿Qué día?</label><select id="ts_d" class="fin">${days.map(x => { const m = diaDe(u, x); return opt(x, `${niceDate(x)}${x === hoy ? ' · hoy' : ''} · tú: ${tTxt(m.t)}`, d); }).join('')}</select>
+  <label class="lbl">¿Con quién? (ese día tiene otro horario)</label>
+  ${comp.length ? comp.map(o => `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(o.p.n)}</b><small>${o.x.t ? rango(o.x.t) : 'descansa ese día'}</small></div><input type="radio" name="ts_con" value="${o.p.id}" ${sh.con === o.p.id ? 'checked' : ''}></label>`).join('') : '<div class="note">Nadie de tu tienda tiene otro horario ese día.</div>'}
+  <div class="rsmall" style="margin:6px 2px">${mio.t ? `Ese día tú entras a las <b>${hc(mio.t.ini)}</b>. Si cambian, tomas el horario de ella y ella el tuyo.` : 'Ese día descansas: si cambian, trabajas en el horario de ella y ella descansa.'}</div>
+  <label class="lbl">Motivo (opcional)</label><input id="ts_mot" class="fin" value="${esc(sh.mot || '')}" placeholder="Ej.: cita médica en la mañana">
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tsave ${S.busy || !comp.length ? 'disabled' : ''}>Enviar a mi compañera</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function tswapGuardar() {
+  const sh = S.sheet, u = S.me, d = vIn('ts_d'), con = (document.querySelector('input[name="ts_con"]:checked') || {}).value, mot = vIn('ts_mot').trim();
+  Object.assign(sh, { dia: d, con, mot });
+  if (!con) { sh.err = 'Elige a tu compañera'; return render(); }
+  const p = S.staff[con], mio = diaDe(u, d), suyo = diaDe(p, d);
+  if (S.cambios.some(c => c.tipo === 'turno' && c.rest === d && ['espera', 'pendiente'].includes(c.estado) && [c.sid, c.con].some(x => x === u.id || x === con))) { sh.err = 'Ya hay un cambio pedido para ese día'; return render(); }
+  S.busy = true; sh.err = null; render();
+  try {
+    const b = writeBatch(db);
+    b.set(doc(C('cambios')), { tipo: 'turno', sid: u.id, con, dept: u.dept || null, store: u.store, rest: d, para: { [u.id]: suyo.t || null, [con]: mio.t || null }, mot, estado: 'espera', by: u.id, at: serverTimestamp() });
+    b.set(doc(C('avisos')), { to: con, from: u.id, type: 'tpide', post: null, c: false, tx: `${niceDate(d)}: tú ${tTxt(mio.t)} ⇄ ${tTxt(suyo.t)}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
+    await b.commit(); S.busy = false; S.sheet = null; render(); toast(`Enviado a ${first(p.n)}`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo enviar: ' + (e.code || e.message); render(); }
+}
+// La compañera responde. Si acepta, le llega a la jefa de Ventas (y a quien pueda aprobar a quien pidió)
+async function tResponder(id, ok) {
+  const c = S.cambios.find(x => x.id === id); if (!c || c.con !== S.me.id || c.estado !== 'espera') return;
+  S.busy = true; render();
+  try {
+    const b = writeBatch(db), quien = dirP(c.sid);
+    b.update(D('cambios', id), { estado: ok ? 'pendiente' : 'rechazado', aceptoEn: serverTimestamp() });
+    if (ok) Object.values(S.staff).filter(p => p.active !== false && p.role === 'jefe' && p.dept === c.dept && p.id !== S.me.id).forEach(p => b.set(doc(C('avisos')), { to: p.id, from: S.me.id, type: 'tjefa', post: null, c: false, tx: `${first(quien.n || '')} y ${first(S.me.n)} · ${niceDate(c.rest)}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false }));
+    b.set(doc(C('avisos')), { to: c.sid, from: S.me.id, type: 'taut', post: null, c: ok, tx: niceDate(c.rest), at: serverTimestamp(), read: false, sent: false });
+    await b.commit(); S.busy = false; render(); toast(ok ? 'Aceptado: ahora lo aprueba la jefa de Ventas' : 'Le avisamos que no puedes');
+  } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
 /* ===== GESTIÓN ===== */
@@ -2302,7 +2552,7 @@ const canSalTo = sid => canGrant(sid) || (role() === 'sistemas' && !!S.me && sid
 const canGrant = sid => { const p = S.staff[sid] || {}; if (!S.me || sid === S.me.id) return false; if (isAdmin()) return true; return role() === 'jefe' && p.dept === S.me.dept && !['jefe', 'admin', 'fundador'].includes(p.role); };
 const canDecide = c => canGrant(c.sid);
 function viewCambios() {
-  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)), rest = S.cambios.filter(c => c.estado !== 'pendiente').sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 40);
+  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)), rest = S.cambios.filter(c => !['pendiente', 'espera'].includes(c.estado)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 40);
   let h = `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="wide" data-cnew2 style="margin:0;flex:1">${ico('swap')} Mover descanso</button><button class="wide ghost" data-pnew2 style="margin:0;flex:1">${ico('cal')} Dar permiso</button></div><div class="note" style="margin:0 0 12px">Cuando alguien necesita faltar, hay dos caminos: <b>mover su descanso</b> (descansa ese día y trabaja otro, sin descuento) o darle un <b>permiso</b> de día completo, medio día o por horas.</div>`;
   h += `<div class="h3" style="margin-top:0">Por aprobar <span>${pend.length}</span></div>` + (pend.length ? pend.map(c => cambioRow(c, true)).join('') : '<div class="empty">Sin solicitudes pendientes.</div>');
   // Registro de ausencias: lo que viene (aprobado) agrupado por día, y el historial de lo que ya pasó
@@ -2353,7 +2603,12 @@ function sheetHtml() {
   if (sh.kind === 'xpedir') return xPedirSheet(sh);
   if (sh.kind === 'bulk') return bulkSheet(sh);
   if (sh.kind === 'team') return teamSheet(sh);
-  if (sh.kind === 'asthor') return asthorSheet(sh);
+  if (sh.kind === 'asfija') return asfijaSheet(sh);
+  if (sh.kind === 'asturnos') return asturnosSheet(sh);
+  if (sh.kind === 'assem') return assemSheet(sh);
+  if (sh.kind === 'aturno') return aturnoSheet(sh);
+  if (sh.kind === 'esnew') return esnewSheet(sh);
+  if (sh.kind === 'tswap') return tswapSheet(sh);
   if (sh.kind === 'teamhor') return teamHorSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
   if (sh.kind === 'plcod') return plCodSheet(sh);
@@ -3437,8 +3692,22 @@ document.addEventListener('click', async e => {
   if (d.acell) { const [sid, wd] = d.acell.split('|'); asigCell(sid, Number(wd)); return; }
   if (d.asend !== undefined) return asigEnviar();
   if (d.asdrop !== undefined) { if (S.asigDraft) delete S.asigDraft[S.asigStore]; S.asigErr = null; render(); return; }
-  if (d.asthor) { S.sheet = { kind: 'asthor', store: d.asthor }; render(); return; }
-  if (d.asthsave !== undefined) return asthorGuardar();
+  if (d.asfija !== undefined) { S.sheet = { kind: 'asfija' }; render(); return; }
+  if (d.asfijasave !== undefined) return asfijaGuardar();
+  if (d.asturnos) { S.sheet = { kind: 'asturnos', store: d.asturnos }; render(); return; }
+  if (d.asturnossave !== undefined) return asturnosGuardar();
+  if (d.assem) { const l0 = lunesDe(nowParts().day); S.sheet = { kind: 'assem', store: d.assem, lun: S.asigSem && S.asigSem >= l0 ? S.asigSem : l0 }; render(); return; }
+  if (d.assemsave !== undefined) return assemGuardar();
+  if (d.assemmv) { const l0 = lunesDe(nowParts().day), cur = S.asigSem && S.asigSem >= l0 ? S.asigSem : l0, nx = addDays(cur, 7 * Number(d.assemmv)); if (nx >= l0 && nx <= addDays(l0, 28)) S.asigSem = nx; S._keepScroll = true; render(); return; }
+  if (d.aturno) { S.sheet = { kind: 'aturno', sid: d.aturno }; render(); return; }
+  if (d.aturnok) { const [sid, k] = d.aturnok.split('|'); asigTurno(sid, k); return; }
+  if (d.asrota) return asigRotar(d.asrota);
+  if (d.esnew !== undefined) { S.sheet = { kind: 'esnew' }; render(); return; }
+  if (d.essave !== undefined) return esGuardar();
+  if (d.tswap !== undefined) { S.sheet = { kind: 'tswap' }; render(); return; }
+  if (d.tsave !== undefined) return tswapGuardar();
+  if (d.tacepta) return tResponder(d.tacepta, true);
+  if (d.tno) return tResponder(d.tno, false);
   if (d.hcok) return hcDecidir([d.hcok], true);
   if (d.hcno) return hcDecidir([d.hcno], false);
   if (d.hcall !== undefined) return hcDecidir(hcPend().map(c => c.id), true);
@@ -3656,6 +3925,8 @@ document.addEventListener('change', async e => {
   if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) guardaPtos([[p.id, t.value]]); return; }
   if (t.id === 'as_desde') { S.asigDesde = t.value; S.asigErr = null; S._keepScroll = true; render(); }
   if (t.id === 'as_fecha') S.asigFecha = t.value;
+  if (t.id === 'ts_d' && S.sheet) { S.sheet.dia = t.value; S.sheet.con = null; render(); }
+  if (t.dataset && t.dataset.espick && $('#es_n')) $('#es_n').textContent = document.querySelectorAll('[data-espick]:checked').length;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }

@@ -37,14 +37,15 @@ async function crear() {
   // Hora de entrada de hoy (null si hoy tiene permiso o algo especial: mejor no molestar)
   function entradaHoy(p, h, day, cambios) {
     if (!D.worksOn(p, h, day, cambios)) return null;
-    if (cambios.some(c => c.sid === p.id && c.estado === "aprobado" && c.rest === day)) return null;
+    const dc = D.diaCambio(p, day, cambios); if (dc && !dc.libre) return dc.ini;
+    if (cambios.some(c => c.sid === p.id && c.estado === "aprobado" && c.rest === day && !D.TIPOS_DIA.includes(c.tipo))) return null;
     return entradaBase(p, h, day);
   }
 
   // Hora de entrada base (horario + medio día de la tarde), sin leer permisos: sirve para el filtro rápido
   function entradaBase(p, h, day) {
     const wd = new Date(day + "T12:00:00Z").getUTCDay();
-    if (h && h.porDia) { const t = h.porDia(wd); if (t) h = { ...h, ini: t.ini, fin: t.fin }; }
+    if (h && h.porDia) { const t = h.porDia(wd, day); if (t) h = { ...h, ini: t.ini, fin: t.fin }; }
     if ((p.medios || []).includes(wd) && (p.medioT || "am") === "pm") return p.medioH || fmtMin(Math.round((toMin(h.ini) + toMin(h.fin)) / 2 / 30) * 30);
     return h.ini;
   }
