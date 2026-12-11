@@ -36,8 +36,9 @@ export async function resolveTikTok(v) {
   } catch (e) { return v; }
 }
 
-export function vidSrc(v, auto) {
-  if (v.p === 'tt') return `https://www.tiktok.com/player/v1/${v.id}?autoplay=${auto ? 1 : 0}&rel=0&music_info=1&description=1`;
+// solo = arranca solo al bajar por el muro: en silencio (los celulares no dejan sonar sin un toque) y en bucle
+export function vidSrc(v, auto, solo) {
+  if (v.p === 'tt') return `https://www.tiktok.com/player/v1/${v.id}?autoplay=${auto ? 1 : 0}&rel=0&music_info=1&description=1${solo ? '&muted=1&loop=1' : ''}`;
   return `https://www.instagram.com/${/^(reel|p|tv)$/.test(v.k) ? v.k : 'reel'}/${v.id}/embed/captioned/`;
 }
 // Solo enlaces https de TikTok o Instagram (el documento lo podría escribir cualquiera del equipo)

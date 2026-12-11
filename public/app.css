@@ -727,3 +727,4 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 #m_s::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:26px;margin-top:-8px;border-radius:50%;background:#fff;border:3px solid #ff1f8e;box-shadow:0 2px 6px #0003}
 #m_s::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,#ff1f8e 0,#ff1f8e var(--v),#f1e4ee var(--v))}
 #m_s::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #ff1f8e}
+.wide.danger{background:var(--warn,#d93025)!important;color:#fff!important}

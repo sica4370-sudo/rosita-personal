@@ -887,7 +887,7 @@ async function pubTexto() {
 }
 // ---- Videos de TikTok / Instagram en el muro: el reproductor oficial se carga solo al tocar ----
 const VID_ON = new Set(); let VID_IO = null;
-const vidFrame = (v, auto) => `<iframe src="${esc(vidSrc(v, auto))}" title="Video de ${VID_NAME[v.p]}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+const vidFrame = (v, auto, solo) => `<iframe src="${esc(vidSrc(v, auto, solo))}" title="Video de ${VID_NAME[v.p]}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
 const vidCover = (id, v) => `<button type="button" class="pvplay" data-vplay="${id}"><span class="pvlogo">${v.p === 'tt' ? '♪ TikTok' : '◎ Instagram'}</span><span class="pvbtn">▶</span><small>Toca para ver el video</small></button>`;
 function vidBox(it) {
   const v = it.vid, u = vidUrl(v);
@@ -901,11 +901,24 @@ function vidStop(id) {
   VID_ON.delete(id); const box = vidEl(id), it = S.posts.find(x => x.id === id);
   if (box && it) { box.classList.remove('on'); box.innerHTML = vidCover(id, it.vid); }
   if (!VID_ON.size && S._vidPend) { S._vidPend = false; S._keepScroll = true; rerender(); }
+  setTimeout(vidAuto, 50);
 }
-function vidPlay(id, btn) {
+function vidPlay(id, btn, solo) {
   const it = S.posts.find(x => x.id === id), box = btn.closest('.pvid'); if (!it || !box || !vidOk(it.vid)) return;
   [...VID_ON].filter(x => x !== id).forEach(vidStop); // uno a la vez
-  VID_ON.add(id); box.classList.add('on'); box.innerHTML = vidFrame(it.vid, true); vidWatch();
+  VID_ON.add(id); box.classList.add('on'); box.innerHTML = vidFrame(it.vid, true, solo); vidWatch();
+}
+// Al bajar por el muro, el video que queda a la vista se carga y arranca solo (TikTok en silencio, como en las redes;
+// Instagram no deja que su video arranque solo, pero queda cargado y basta un toque)
+let VID_AUTO = null, VID_AUTO_T = null;
+function vidAuto() {
+  if (!('IntersectionObserver' in window) || S.tab !== 'inicio' || S.sheet) return;
+  VID_AUTO = VID_AUTO || new IntersectionObserver(es => es.forEach(e => {
+    const id = e.target.dataset.vbox; if (!e.isIntersecting) { if (VID_AUTO_T && VID_AUTO_T.id === id) { clearTimeout(VID_AUTO_T.t); VID_AUTO_T = null; } return; }
+    if (VID_ON.has(id)) return; if (VID_AUTO_T) clearTimeout(VID_AUTO_T.t);
+    VID_AUTO_T = { id, t: setTimeout(() => { VID_AUTO_T = null; const b = e.target.querySelector('[data-vplay]'); if (b && !S.sheet && e.target.isConnected) vidPlay(id, b, true); }, 450) };
+  }), { threshold: 0.65 });
+  VID_AUTO.disconnect(); document.querySelectorAll('.pvid[data-vbox]:not(.on)').forEach(el => VID_AUTO.observe(el));
 }
 // Al salir de la pantalla el video se detiene (vuelve la portada) y el muro se pone al día
 function vidWatch() {
@@ -2368,6 +2381,12 @@ function sheetHtml() {
     <div class="ideas" style="margin:10px 0">${FTAGS.map(t => `<button data-ftag="${t}" class="${sh.tag === t ? 'on' : ''}">${t}</button>`).join('')}<button data-ftag="otro" class="${sh.tag === 'otro' ? 'on' : ''}">✏️ Otro</button></div>
     ${sh.tag === 'otro' ? `<input id="f_tagx" class="fin" maxlength="24" value="${esc(sh.tagx || '')}" placeholder="Escribe la etiqueta. Ej.: Capacitación">` : ''}
     <textarea id="f_cap" class="fin" rows="2" placeholder="Escribe una descripción…">${esc(sh.cap || '')}</textarea>${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-fpub ${S.busy ? 'disabled' : ''}>Compartir</button><button class="wide ghost" data-close>Cancelar</button>`);
+  // Menú ••• de una publicación: borrar pide confirmar en el mismo menú (antes bastaban dos toques en ••• y se borraba sin querer)
+  if (sh.kind === 'pmenu') {
+    const it = S.posts.find(x => x.id === sh.id); if (!it) return '';
+    return sheetWrap(sh.seguro ? `<div style="text-align:center"><div style="font-size:40px">🗑️</div><h4>¿Borrar esta publicación?</h4><div class="sub">Ya no la verá nadie. No se puede deshacer.</div></div><button class="wide danger" data-pdelsi="${it.id}">Sí, borrar</button><button class="wide ghost" data-close>No, dejarla</button>`
+      : `<h4>Publicación</h4>${it.vid && vidUrl(it.vid) ? `<a class="wide ghost" style="display:block;text-align:center;text-decoration:none;box-sizing:border-box" href="${esc(vidUrl(it.vid))}" target="_blank" rel="noopener">🎬 Abrir en ${VID_NAME[it.vid.p]}</a>` : ''}<button class="wide ghost" data-pdelok="${it.id}" style="color:var(--warn)">🗑️ Borrar publicación</button><button class="wide ghost" data-close>Cancelar</button>`);
+  }
   if (sh.kind === 'reco') {
     const pool = Object.values(S.staff).filter(p => p.active !== false && p.id !== S.me.id && (role() !== 'encargada' || p.store === S.me.store));
     return sheetWrap(`<h4>Reconocer a alguien</h4><div class="sub">Se publica en Novedades y queda en su perfil</div>
@@ -2611,7 +2630,7 @@ function render() {
   root.classList.toggle('wide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
-  vidWatch();
+  vidWatch(); vidAuto();
   appBadge();
 }
 
@@ -3525,7 +3544,9 @@ document.addEventListener('click', async e => {
   if (d.rxe) { return ponerRx(d.rxp, d.rxe); }
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
   if (d.clap) { const it = S.posts.find(x => x.id === d.clap); it.claps = (it.claps || 0) + 1; S._keepScroll = true; render(); toast('👏 Aplaudiste'); try { await updateDoc(D('posts', d.clap), { claps: it.claps }); } catch (er) { } return; }
-  if (d.pdel) { if (!confirmDel()) return; try { await deleteDoc(D('posts', d.pdel)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }
+  if (d.pdel) { S.sheet = { kind: 'pmenu', id: d.pdel }; render(); return; }
+  if (d.pdelok) { const id = d.pdelok; if (S.sheet && S.sheet.kind === 'pmenu') { S.sheet = { kind: 'pmenu', id, seguro: true }; render(); return; } return; }
+  if (d.pdelsi) { const id = d.pdelsi; S.sheet = null; render(); try { await deleteDoc(D('posts', id)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }
   if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const n9 = S.notes[d.note] || {}, mm = n9.tx && Date.now() - tsMs(n9.at) < 864e5 && n9.mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); notaAlto(i); i && i.focus(); }, 50); return; }
   if (d.mbuscar !== undefined) { S.sheet.msearch = true; $('#mbox').innerHTML = musBox(); const i = $('#m_q'); i && i.focus(); return; }
   if (d.mpick !== undefined) { const m = (S.sheet.mlist || [])[+d.mpick]; if (!m) return; S.sheet.mus = m; S.sheet.msearch = false; tocarMusica(m, musRefresh); $('#mbox').innerHTML = musBox(); notaRefresh(); return; }
