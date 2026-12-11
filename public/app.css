@@ -741,3 +741,33 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 html,body{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y}
 body{position:fixed;inset:0;min-height:0;width:100%}
 .body{overscroll-behavior:contain;overflow-x:hidden}
+/* Asignar horarios v3: semana de Salcajá, días especiales, 3 turnos de centro comercial, cambios de turno */
+.ahd{display:flex;align-items:center;justify-content:space-between;gap:8px}.ahd small{color:#6f6370;font-size:12px;text-align:right}
+.lnk{border:0;background:none;color:var(--rosa,#f400a1);font-weight:700;font-size:13px;padding:4px 2px}.lnk:disabled{color:#ccc}
+.asemana .lnk{font-size:22px;padding:0 10px;line-height:1}.asemana .ahd small{display:block;text-align:center}
+.lcard.asemana{padding:12px;margin:10px 0}
+.two{display:flex;gap:8px;margin-top:10px}.two>*{flex:1}
+.awk{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
+.awk div{text-align:center;border-radius:10px;padding:6px 0;font-size:11px;background:#fff1f8;color:#6f6370}.awk b{display:block;font-size:12.5px;color:#1f1420}.awk small{display:block;font-size:10px}
+.awk .off{background:#f1eeef;color:#a39aa4}.awk .off b{color:#a39aa4}
+.aesp{background:#fff5e3;border-radius:12px;padding:9px 11px;margin-top:8px}.aesp.pend{background:#fafafa;border:1px dashed #e2c48a}.aesp small{color:#6f6370;font-size:12px}
+.appl{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.appl>span,.appl>button{display:inline-flex;align-items:center;gap:5px;background:#fff;border:0;border-radius:20px;padding:3px 10px 3px 3px;font-weight:600;font-size:12.5px;box-shadow:0 1px 2px rgba(0,0,0,.08);color:#1f1420}
+.appl .av{width:22px;height:22px;font-size:9px;flex:none}.appl button.chg{outline:2px solid #f400a1}.appl button.pend{opacity:.75}
+.atab tr.agrp td{text-align:left;font-size:11px;font-weight:700;color:#6f6370;background:#faf7f8;padding:5px 8px;text-transform:uppercase;letter-spacing:.03em}
+.atab .ac{font-size:11px}
+.aturno{border-radius:14px;padding:10px 12px;margin-bottom:8px;border-left:5px solid #ccc;background:#fafafa}
+.aturno.tA{background:#fff4fa;border-color:#f400a1}.aturno.tB{background:#eef3ff;border-color:#3563e9}.aturno.tC{background:#eaf7f0;border-color:#0f9461}.aturno.tn{background:#fff;border-color:#ddd;border-left-style:dashed}
+.tchip{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:10px;font-size:12px}.tchip.tA{background:#ffd3ec;color:#c8007f}.tchip.tB{background:#dbe5ff;color:#2346b8}.tchip.tC{background:#d3f0e1;color:#0b6e48}
+.tpar{display:flex;align-items:center;gap:6px;margin:6px 0}.tpar span{width:92px;font-size:13px;font-weight:600;flex:none}.tpar .fin{margin:0;flex:1;min-width:0}.tpar em{font-style:normal;color:#888;font-size:12px}
+.aopc{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;border-left:5px solid;border-radius:14px;padding:12px 14px;margin:8px 0;text-align:left;position:relative;font-size:15px}
+.aopc small{color:#6f6370;font-size:12.5px;margin-top:2px}.aopc i{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;color:#0f9461}
+.aopc.tA{background:#fff4fa;border-color:#f400a1}.aopc.tB{background:#eef3ff;border-color:#3563e9}.aopc.tC{background:#eaf7f0;border-color:#0f9461}.aopc.on{box-shadow:0 0 0 2px #1f1420 inset}
+.tswap{padding:12px;margin-bottom:8px}.tsteps{display:flex;gap:4px;margin:8px 0}.tsteps span{flex:1;font-size:11px;text-align:center;padding:5px 2px;border-radius:8px;background:#f1eeef;color:#6f6370;font-weight:600}
+.tsteps .dn{background:#e7f6ef;color:#0f9461}.tsteps .nw{background:#fff5e3;color:#b86e00}
+.mias div.hoy{font-weight:700}.mias div.esp{background:#fff5e3;border-radius:8px;padding:4px 6px;border:0;margin:2px 0}
+/* Gestión → Personal: el nombre abre la ficha; el puesto se elige a la derecha */
+.pwho{display:flex;align-items:center;gap:12px;flex:1;min-width:0;border:0;background:none;padding:0;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.pwho:disabled{cursor:default;opacity:1}
+.pwho .av{width:40px;height:40px;font-size:13px}
+.pwho>div>b{display:block;font-size:14px;font-weight:600}.pwho small{display:block;font-size:12px;color:#737373;line-height:1.35}

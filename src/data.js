@@ -75,40 +75,82 @@ export const NEMO = ['☕', '💪', '🎉', '🙏', '🔥', '🌷', '📦', '�
 export const COLORS = ['#f400a1', '#7b3fe4', '#11a36b', '#e2711d', '#3a6ff7', '#c2185b', '#00897b', '#6d4c41', '#8e24aa', '#d81b60', '#1e88e5'];
 
 // ---------- Horario de tienda + asignación por persona (la jefa de Ventas asigna, Gerencia aprueba) ----------
-// stores/{id}.hor = { ini, fin, tol, mer: [días de mercado], merIni, merFin, tm: { m: {ini, fin}, t: {...}, x: {...} } }
-// staff.asig = 7 códigos por día de la semana (0 = domingo): c completo, m mañana, t tarde, x mixto, d descansa
+// Dos modelos por tienda:
+//  - Semana fija (Salcajá): stores/{id}.hor = { modo: 'fija', dia: { 0..6: {ini, fin} | null }, tol }
+//    y cada persona tiene staff.asig = 7 códigos (0 = domingo): c trabaja ese día, d descansa.
+//  - Turnos (centros comerciales): stores/{id}.hor = { modo: 'turnos', tu: { A: {ini, fin, desc}, B, C }, sem: { lunes: { A: {ini, fin} } }, tol }
+//    y cada persona tiene staff.asig = 7 veces la letra de su turno; descansa el día "desc" de su turno.
+//    sem guarda las horas que se decidieron para una semana (cambian semana a semana).
+//  - Modelo anterior (se sigue leyendo): { ini, fin, mer, merIni, merFin, tm: { m, t, x } } con códigos c/m/t/x/d.
 export const H_TIENDA = 'h-tienda';
-export const TURNOS = { c: 'Completo', m: 'Mañana', t: 'Tarde', x: 'Mixto', d: 'Descansa' };
-export const TURNO_C = { c: 'C', m: 'M', t: 'T', x: 'X', d: '·' };
+export const TURNOS = { c: 'Completo', m: 'Mañana', t: 'Tarde', x: 'Mixto', d: 'Descansa', A: 'Turno A', B: 'Turno B', C: 'Turno C' };
+export const TURNO_C = { c: 'C', m: 'M', t: 'T', x: 'X', d: '·', A: 'A', B: 'B', C: 'C' };
+export const LETRAS = ['A', 'B', 'C'];
 export const SEMANA = [1, 2, 3, 4, 5, 6, 0]; // lunes primero
-// Horas de un turno en un día de la semana (null si descansa o el turno no existe en esa tienda)
-export function turnoHoras(hor, code, wd) {
+// Lunes de la semana de una fecha (AAAA-MM-DD)
+export function lunesDe(ds) {
+  const d = new Date(ds + 'T12:00:00'), k = (d.getDay() + 6) % 7; d.setDate(d.getDate() - k);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export const esTurnos = hor => !!hor && hor.modo === 'turnos';
+// Horas de un turno de la tienda (con las horas de esa semana si se decidieron)
+export function horasTurno(hor, k, day) {
+  const t = ((hor || {}).tu || {})[k]; if (!t) return null;
+  const w = day && (hor.sem || {})[lunesDe(day)], o = w && w[k];
+  const r = o && o.ini && o.fin ? o : t;
+  return r.ini && r.fin ? { ini: r.ini, fin: r.fin } : null;
+}
+// Horas de un turno en un día (null si descansa o el turno no existe en esa tienda). day es opcional (horas por semana).
+export function turnoHoras(hor, code, wd, day) {
   if (!hor || !code || code === 'd') return null;
+  if (LETRAS.includes(code)) { const t = (hor.tu || {})[code]; if (!t || Number(t.desc) === wd) return null; return horasTurno(hor, code, day); }
+  if (code === 'c' && hor.dia) { const t = hor.dia[wd]; return t && t.ini && t.fin ? { ini: t.ini, fin: t.fin } : null; }
   if (code === 'c') return (hor.mer || []).includes(wd) && hor.merIni && hor.merFin ? { ini: hor.merIni, fin: hor.merFin } : (hor.ini && hor.fin ? { ini: hor.ini, fin: hor.fin } : null);
   const t = (hor.tm || {})[code]; return t && t.ini && t.fin ? { ini: t.ini, fin: t.fin } : null;
 }
-// Turnos que se pueden asignar en una tienda (Completo siempre; Mañana, Tarde y Mixto si la tienda los tiene)
-export const turnosDe = hor => ['c', ...['m', 't', 'x'].filter(k => ((hor || {}).tm || {})[k] && hor.tm[k].ini && hor.tm[k].fin), 'd'];
+// Turnos que se pueden asignar en una tienda
+export const turnosDe = hor => esTurnos(hor) ? [...LETRAS.filter(k => (hor.tu || {})[k]), 'd'] : hor && hor.dia ? ['c', 'd'] : ['c', ...['m', 't', 'x'].filter(k => ((hor || {}).tm || {})[k] && hor.tm[k].ini && hor.tm[k].fin), 'd'];
+// Letra del turno de una asignación (la que más se repite), o null
+export const letraDe = a => Array.isArray(a) ? (LETRAS.find(k => a.includes(k)) || null) : null;
 // Resumen corto: "Lun Mié 08:00–17:30 · Mar Sáb 07:30–17:45"
 export function asigResumen(hor, a) {
+  if (esTurnos(hor) && letraDe(a)) { const k = letraDe(a), t = (hor.tu || {})[k]; if (t) return `${TURNOS[k]} · ${t.ini}–${t.fin} · descansa ${DIAS[t.desc].toLowerCase()}`; }
   const g = [];
   for (const wd of SEMANA) { const t = turnoHoras(hor, a[wd], wd); if (!t) continue; const k = `${t.ini}–${t.fin}`, x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); }
   return g.length ? g.map(x => `${x.d.map(d => DIAS_C[d]).join(' ')} ${x.k}`).join(' · ') : 'sin días asignados';
 }
 // Horario "virtual" de una persona con asignación: se comporta como una plantilla (dias, ini, fin, tol)
-// y además trae porDia(wd) con las horas de cada día
+// y además trae porDia(wd, fecha) con las horas de cada día
 export function horAsig(p, store) {
   const hor = store && store.hor, a = p && p.asig;
   if (!hor || !Array.isArray(a) || a.length !== 7) return null;
   const dias = [0, 1, 2, 3, 4, 5, 6].filter(wd => turnoHoras(hor, a[wd], wd));
   const f = dias.map(wd => turnoHoras(hor, a[wd], wd))[0] || { ini: hor.ini || '08:00', fin: hor.fin || '17:00' };
-  return { id: '@' + p.id, n: 'Horario de ' + (store.n || 'su tienda'), asig: a, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: wd => turnoHoras(hor, a[wd], wd) };
+  return { id: '@' + p.id, n: esTurnos(hor) && letraDe(a) ? `${TURNOS[letraDe(a)]} · ${store.n || 'su tienda'}` : 'Horario de ' + (store.n || 'su tienda'), asig: a, turno: esTurnos(hor) ? letraDe(a) : null, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: (wd, day) => turnoHoras(hor, a[wd], wd, day) };
+}
+
+// Días especiales y cambios de turno aprobados (en la colección cambios, con rest = la fecha):
+//  - tipo 'especial': { sid, rest: fecha, ini, fin } trabaja ese día con esas horas (p. ej. un domingo)
+//  - tipo 'turno': { sid, con, rest: fecha, para: { sid: {ini, fin} | null } } dos compañeras cambian su turno ese día
+export const TIPOS_DIA = ['especial', 'turno'];
+// Lo que cambia ese día para esta persona: { ini, fin, k } si trabaja, { libre: true, k } si descansa, o null si nada cambia
+export function diaCambio(st, dateStr, cambios) {
+  if (!st) return null;
+  for (const x of cambios || []) {
+    if (x.estado !== 'aprobado' || x.rest !== dateStr) continue;
+    if (x.tipo === 'especial' && x.sid === st.id && x.ini && x.fin) return { ini: x.ini, fin: x.fin, k: 'especial', c: x };
+    if (x.tipo === 'turno' && x.para && (x.sid === st.id || x.con === st.id) && x.para[st.id] !== undefined) {
+      const t = x.para[st.id]; return t && t.ini && t.fin ? { ini: t.ini, fin: t.fin, k: 'turno', c: x } : { libre: true, k: 'turno', c: x };
+    }
+  }
+  return null;
 }
 
 // ¿Le toca trabajar a esta persona en esta fecha? (horario + día de descanso + cambios aprobados)
 export function worksOn(st, hor, dateStr, cambios) {
   if (!st || !hor) return false;
-  const c = (cambios || []).filter(x => x.sid === st.id && x.estado === 'aprobado');
+  const dc = diaCambio(st, dateStr, cambios); if (dc) return !dc.libre;
+  const c = (cambios || []).filter(x => x.sid === st.id && x.estado === 'aprobado' && !TIPOS_DIA.includes(x.tipo));
   // Un permiso de medio día no quita el día: solo acorta el turno
   if (c.some(x => x.rest === dateStr && !x.medio)) return false;
   if (c.some(x => x.work === dateStr)) return true;
@@ -121,10 +163,12 @@ export function worksOn(st, hor, dateStr, cambios) {
 }
 // Motivo por el que hoy no trabaja (para mostrarlo bonito)
 export function restReason(st, hor, dateStr, cambios) {
-  const c = (cambios || []).find(x => x.sid === st.id && x.estado === 'aprobado' && x.rest === dateStr && !x.medio);
+  const dc = diaCambio(st, dateStr, cambios); if (dc && dc.libre) return { k: 'cambio', c: dc.c };
+  const c = (cambios || []).find(x => x.sid === st.id && x.estado === 'aprobado' && x.rest === dateStr && !x.medio && !TIPOS_DIA.includes(x.tipo));
   if (c) return { k: c.tipo === 'permiso' ? 'permiso' : 'cambio', c };
   const wd = new Date(dateStr + 'T12:00:00').getDay();
   if (st.descanso != null && Number(st.descanso) === wd) return { k: 'descanso' };
+  if (hor && hor.porDia && !hor.porDia(wd)) return { k: 'descanso' };
   return { k: 'sinturno' };
 }
 

@@ -142,9 +142,9 @@ service cloud.firestore {
     match /hcambios/{id} {
       allow read: if canAsig();
       allow create: if canAsig() && request.resource.data.por == me().sid
-        && request.resource.data.tipo in ['persona', 'tienda']
+        && request.resource.data.tipo in ['persona', 'tienda', 'especial']
         && (request.resource.data.estado == 'pendiente' || (isAdmin() && request.resource.data.estado == 'aprobado'))
-        && (request.resource.data.tipo == 'tienda' || canGrant(request.resource.data.sid));
+        && (request.resource.data.tipo != 'persona' || canGrant(request.resource.data.sid));
       allow update: if isAdmin()
         || (canAsig() && resource.data.por == me().sid && resource.data.estado == 'pendiente'
             && request.resource.data.estado == 'reemplazado' && onlyKeys(['estado', 'decidedBy', 'decEn']));
@@ -254,9 +254,15 @@ service cloud.firestore {
     match /cambios/{id} {
       allow read: if hasMe();
       // Nadie se aprueba a sí mismo; un jefe solo decide sobre gente de su área que no sea jefe.
+      // Cambio de turno entre compañeras (tipo 'turno'): quien pide lo deja en 'espera', la compañera (con) acepta o no,
+      // y luego lo aprueba quien puede aprobar a quien pidió (la jefa de Ventas)
       allow create: if hasMe() && (request.resource.data.sid == me().sid || isMgr() || role() == 'encargada')
-        && (request.resource.data.estado == 'pendiente' || canGrant(request.resource.data.sid));
-      allow update: if canGrant(resource.data.sid) && request.resource.data.decidedBy == me().sid;
+        && (request.resource.data.estado == 'pendiente' || canGrant(request.resource.data.sid)
+            || (request.resource.data.estado == 'espera' && request.resource.data.get('tipo', '') == 'turno' && request.resource.data.sid == me().sid
+                && request.resource.data.con is string && request.resource.data.con != me().sid));
+      allow update: if (canGrant(resource.data.sid) && request.resource.data.decidedBy == me().sid)
+        || (hasMe() && resource.data.get('tipo', '') == 'turno' && resource.data.get('con', '') == me().sid && resource.data.estado == 'espera'
+            && request.resource.data.estado in ['pendiente', 'rechazado'] && onlyKeys(['estado', 'aceptoEn']));
       allow delete: if isAdmin();
     }
 
@@ -301,7 +307,7 @@ service cloud.firestore {
       allow read: if hasMe() && resource.data.to == me().sid;
       allow create: if hasMe() && request.resource.data.from == me().sid && request.resource.data.to != me().sid
         && request.resource.data.keys().hasOnly(['to', 'from', 'type', 'post', 'c', 'tx', 'at', 'read', 'sent'])
-        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut', 'puesto']
+        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut', 'puesto', 'hesp', 'tpide', 'tjefa', 'taut']
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;
