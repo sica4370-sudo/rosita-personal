@@ -550,6 +550,22 @@ function notesRow() {
   const one = (p, me, n) => `<button class="inote ${me ? 'me' : ''} ${n ? '' : 'empty'}" data-note="${p.id}"><div class="nbub"><p>${n ? esc(n.tx) : 'Tu nota…'}${me && !n ? '<b>+</b>' : ''}</p>${n ? noteRxBadge(n) : ''}</div><i class="tail"></i>${av(p)}<span>${me ? 'Tu nota' : esc(first(p.n))}</span></button>`;
   return `<div class="notes">${one({ ...u, photo: S.me.photo }, true, mine)}${others.map(p => one(p, false, S.notes[p.id])).join('')}</div>`;
 }
+// Muro: una sola fila estilo historias con las notas del día y quién ya llegó (con su fueguito de racha)
+function trayRow() {
+  const u = S.me, now = Date.now(), day = nowParts().day, arr = (S.today || {}).arr || {}, sup = isSup();
+  const alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
+  const gente = Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && p.id !== u.id && (sup || p.store === u.store) && expected(p, day, arr));
+  const conNota = Object.keys(S.notes).filter(sid => sid !== u.id && P(sid) && alive(S.notes[sid]));
+  const vino = Object.keys(arr).filter(sid => sid !== u.id && P(sid) && (sup || arr[sid].st === u.store || (P(sid) || {}).store === u.store));
+  const ids = [...new Set([...conNota, ...vino, ...gente.map(p => p.id)])];
+  const sc = p => (alive(S.notes[p.id]) ? 2 : 0) + (arr[p.id] ? 1 : 0);
+  const ord = ids.map(dirP).sort((a, b) => sc(b) - sc(a) || ((arr[b.id] || {}).t || '').localeCompare((arr[a.id] || {}).t || ''));
+  const total = new Set([...gente.map(p => p.id), ...vino]).size, llegaron = vino.length;
+  const one = (p, me, n) => { const f = fuegoDe(p.id), lleg = me || arr[p.id];
+    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${esc(n.tx)}${noteRxBadge(n)}</div>` : me ? '<div class="tbub add">Tu nota…</div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
+  return `<div class="tray"><div class="trh">☀️ <b>${sup ? "D'La Rossa" : esc(storeN(u.store))} hoy</b><span>${llegaron ? `${llegaron} de ${total} ya llegaron` : 'Todavía no llega nadie'}</span></div>
+    <div class="trs">${one({ ...u, photo: S.me.photo }, true, mine)}${ord.map(p => one(p, false, alive(S.notes[p.id]) ? S.notes[p.id] : null)).join('')}</div></div>`;
+}
 function tiendaHoy() {
   const u = S.me, day = nowParts().day, arr = (S.today || {}).arr || {};
   if (isSup()) return supCard();
@@ -802,7 +818,7 @@ function textoSheet(sh) {
   const tx = sh.tx || '', big = sh.bg && tx.length <= TBG_MAX;
   return sheetWrap(`<h4>${sh.vmode ? '🎬 Compartir un video' : '✍️ Crear publicación'}</h4><div class="sub">La ve todo D'La Rossa · ${sh.vmode ? 'pega el enlace de un <b>TikTok</b> o un <b>reel de Instagram</b>' : 'escribe <b>@</b> para mencionar a alguien'}</div>
     <div class="tcomp">${av(S.me)}<div><b>${esc(S.me.n)}</b><small>🌎 Todo D'La Rossa</small></div></div>
-    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="${sh.vmode ? 'Pega aquí el enlace del video y, si quieres, escribe algo' : `¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?`}">${esc(tx)}</textarea>`)}
+    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="${sh.vmode ? 'Pega aquí el enlace del video y, si quieres, escribe algo' : `¿Qué hay de nuevo, ${esc(first(S.me.n))}?`}">${esc(tx)}</textarea>`)}
     <div id="tvid" class="tvid">${vidHint(sh)}</div>
     <div class="tbgs"><button data-tbg="0" class="${!sh.bg ? 'on' : ''}" title="Sin fondo">Aa</button>${Array.from({ length: TBG_N }, (_, i) => `<button data-tbg="${i + 1}" class="tb${i + 1} ${sh.bg === i + 1 ? 'on' : ''}"></button>`).join('')}<small id="tbgh">${sh.bg && tx.length > TBG_MAX ? 'El fondo de color es para textos cortos' : ''}</small></div>
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tpub ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publicando…' : 'Publicar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
@@ -858,7 +874,7 @@ window.addEventListener('message', e => {
   const h = j && j.type === 'MEASURE' && +((j.details || {}).height); if (!h) return;
   document.querySelectorAll('.pvid.ig iframe').forEach(f => { if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(h, 300), 1000) + 'px'; });
 });
-const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
+const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué hay de nuevo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
 
 // ---- Avisos al celular (Firebase Cloud Messaging) ----
 const PUSH_OK = () => !EMU && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -905,13 +921,24 @@ function handleDeep() {
 }
 const cleanUrl = () => { try { history.replaceState(null, '', location.pathname); } catch (e) { } };
 
+// Muro: fueguito de racha junto al nombre (solo desde 3 días, sin lecturas extra: sale de las rachas ya calculadas)
+const fuegoDe = sid => { const r = S.hist ? rachas() : null, m = r && r.per[sid]; return m && m.cur >= 3 ? m.cur : 0; };
+// "A Karla y 3 más les encanta" (primero alguien conocido; tú al final)
+function likeTx(it, n, mine) {
+  if (!n) return '';
+  const ids = Object.keys(it.likedBy || {}).filter(id => id !== S.me.id), quien = ids.map(dirP).find(p => p.n);
+  if (mine && n === 1) return '<b>Tú</b> reaccionaste';
+  if (!quien) return `<b>${n}</b> ${n === 1 ? 'reacción' : 'reacciones'}`;
+  const resto = n - 1;
+  return `<b>${esc(first(quien.n))}</b>${resto ? ` y <b>${resto === 1 && mine ? 'tú' : resto + (resto === 1 ? ' persona más' : ' más')}</b>` : ''} ${resto ? 'reaccionaron' : 'reaccionó'}`;
+}
 function postCard(it) {
   const u = S.me, p = dirP(it.by), mine = rxOf((it.likedBy || {})[u.id]), { n, top } = rxSummary(it), open = S.rxOpen === it.id;
   const nc = Math.max(0, it.nc || 0), ns = conteoVistos(it), lc = it.lastC;
   let body = '', badge = '';
   if (it.kind === 'anuncio') {
     badge = `<span class="rt ${it.aud && it.aud !== 'all' ? 'enc' : 'jef'}">📣 ${it.aud && it.aud !== 'all' ? esc(storeN(it.aud)) : 'Toda la empresa'}</span>`;
-    body = it.tx.length <= 120 ? `<div class="pimg fbstat fb${(it.id.charCodeAt(0)) % 3}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap">${richTx(it.tx, it.men)}</div>`;
+    body = `<div class="anun ${it.tx.length <= 120 ? 'big' : ''}"><div class="anic">📣</div><div class="antx">${richTx(it.tx, it.men)}</div><div class="anaud">${it.aud && it.aud !== 'all' ? 'Para ' + esc(storeN(it.aud)) : 'Para todo D\'La Rossa'}</div></div>`;
   }
   if (it.kind === 'reco') {
     const c = RCATS.find(x => x[0] === it.cat) || RCATS[0], t = dirP(it.to); badge = '<span class="rt reco">👏 Reconocimiento</span>';
@@ -959,20 +986,21 @@ function postCard(it) {
     badge = '<span class="rt reco">💪 Compromiso</span>';
     const yo = it.by === u.id, hoy = nowParts().day;
     const est = it.res === 'ok' ? `✅ ¡Cumplió! Llegó a las ${esc(it.llego || '')}` : it.para >= hoy ? (yo ? 'Tu equipo te está echando porras 🔥' : 'Dale ánimo con una reacción 🔥') : '';
-    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est ? `<div class="rcat">${est}</div>` : ''}</div>`;
+    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est && (yo || it.res === 'ok' || it.para < hoy) ? `<div class="rcat">${est}</div>` : ''}${!yo && it.res !== 'ok' && it.para >= hoy ? `<button class="porras ${mine === '🔥' ? 'on' : ''}" data-rxe="🔥" data-rxp="${it.id}">🔥 ${mine === '🔥' ? 'Le echaste porras' : 'Échale porras'}</button>` : ''}</div>`;
   }
   if (it.kind === 'texto' && it.vid) { badge = `<span class="rt auto">🎬 ${VID_NAME[it.vid.p] || 'Video'}</span>`; body = (it.tx ? `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>` : '') + vidBox(it); }
   else if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
   if (it.kind === 'foto') { badge = `<span class="rt auto">${esc(it.tag || '📷')}</span>`; body = `<div class="pfoto"><img src="${it.img}" alt="" loading="lazy"></div><div class="pcap" style="padding-top:8px"><b>${esc(first(p.n))}</b> ${nl(it.tx || '')}</div>`; }
   const sub = it.kind === 'foto' ? (it.store === 'fuera' ? `📍 ${esc(it.lugar || 'Otra actividad')}` : `${esc(storeN(it.store))} · ${esc((S.stores[it.store] || {}).city || '')}`) : `${esc(p.puesto || '')}`;
   const cuando = ago(tsMs(it.at)).replace(/^hace /, '');
-  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita</b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'} · ${cuando}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p)}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}</b><small>${sub ? sub + ' · ' : ''}${cuando}</small></div></button>`;
-  return `<article class="post" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div>${body}
-  ${n || nc || ns || it.claps ? `<div class="pstat"><span class="pml">${n ? `<b class="rxsum"><span>${top.join('')}</span> ${n === 1 && mine ? 'Tú' : mine ? `Tú y ${n - 1} más` : n}</b>` : ''}${it.claps ? `<span>${n ? ' · ' : ''}👏 ${it.claps}</span>` : ''}</span>
-    <span class="pmr">${nc ? `<button class="mlink" data-com="${it.id}">${nc} ${nc === 1 ? 'comentario' : 'comentarios'}</button>` : ''}${ns ? `<button class="mlink" data-seen="${it.id}">👁️ Visto por ${ns}</button>` : ''}</span></div>` : ''}
-  <div class="pact rxwrap fbact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
-    <button type="button" data-rx="${it.id}" class="rxbtn ${mine ? 'on' : ''}">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>${(RX.find(x => x[0] === mine) || [0, 'Reaccionaste'])[1]}` : `${ico('heart')}Reaccionar`}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn cbtn">${ico('comment')}Comentar</button></div>
-  ${lc && nc ? `<button class="cprev" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cpv">${av(dirP(lc.by))}<span class="cbub"><b>${esc(lc.by === u.id ? 'Tú' : handle(lc.by))}</b><span class="cline">${esc(lc.tx)}</span></span></span></button>` : ''}</article>`;
+  const fz = it.kind === 'auto' ? 0 : fuegoDe(it.by);
+  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita <i class="vchk">✓</i></b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'} · ${cuando}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p, fz ? 'fz' : '')}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}${fz ? `<i class="pfz">🔥${fz}</i>` : ''}</b><small>${sub ? sub + ' · ' : ''}${cuando}</small></div></button>`;
+  const dtap = !it.vid && body ? ` data-dtap="${it.id}"` : '';
+  return `<article class="post k-${it.kind2 || it.kind}" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div><div class="pbody"${dtap}>${body}</div>
+  <div class="pact rxwrap igact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
+    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>` : ico('heart')}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
+  ${n || it.claps ? `<div class="iglk"><span class="rxsum">${top.join('')}</span> ${likeTx(it, n, mine)}${it.claps ? ` · 👏 ${it.claps}` : ''}</div>` : ''}
+  ${lc && nc ? `<button class="igcom" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cl"><b>${esc(lc.by === u.id ? 'Tú' : first(dirP(lc.by).n || ''))}</b> ${esc(lc.tx)}</span></button>` : ''}</article>`;
 }
 function llegadasCard() {
   const u = S.me, arr = (S.today || {}).arr || {};
@@ -995,20 +1023,17 @@ function practicaCard() {
 }
 function viewInicio() {
   const u = S.me;
-  let h = notesRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + visitaCard() + codigoCard() + rachaCard();
+  let h = trayRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + visitaCard() + codigoCard() + rachaCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
-  h += tiendaHoy();
-  h += `<div class="sec"><div class="sech"><b>Novedades</b>${canPost() ? `<button class="pubbtn" data-crear>${ico('plus')} Crear</button>` : ''}</div>
-    <div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">${esc(storeN(u.store))}</button></div></div>`;
-  h += composerBar();
+  h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
   h += birthdayCards();
   const items = S.posts.filter(it => {
     if (it.kind === 'anuncio' && it.aud && it.aud !== 'all' && it.aud !== u.store && !isMgr() && it.by !== u.id) return false;
     if (S.scope === 'tienda') { if (it.kind === 'foto') return it.store === u.store; if (it.kind === 'reco') return (P(it.to) || {}).store === u.store; if (it.kind === 'anuncio') return it.aud === u.store; if (it.kind === 'texto' || it.kind === 'compromiso') return (P(it.by) || {}).store === u.store; if (it.kind === 'auto' && it.kind2 === 'cumplio') return (P(it.who) || {}).store === u.store; if (it.kind === 'auto') return !it.tienda || sameN(it.tienda, storeN(u.store)); }
     return true;
   });
-  const arr = llegadasCard(); let placed = false;
+  const arr = ''; let placed = false; // quién llegó ahora vive en la fila de historias de arriba
   for (const it of items) { if (arr && !placed && Date.now() - tsMs(it.at) > 3 * 3600e3) { h += arr; placed = true; } h += postCard(it); }
   if (arr && !placed) h += arr;
   if (!items.length && !arr) h += `<div class="note" style="margin:14px">Todavía no hay publicaciones. ${canPost() ? 'Toca <b>Crear</b> para publicar la primera.' : 'Pronto verás aquí anuncios, fotos y reconocimientos.'}</div>`;
@@ -3214,6 +3239,19 @@ async function ponerRx(id, e) {
   try { await updateDoc(D('posts', id), { [`likedBy.${S.me.id}`]: off ? deleteField() : e }); if (!off && !cur) avisar([{ to: it.by, type: 'rx', post: id, tx: e }]); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
 }
 const RXH = { t: null, id: null, open: false, skip: false, hov: null };
+// Doble toque en una publicación = ❤️ (como en Instagram), con corazón que salta
+const DTAP = { id: null, t: 0 };
+document.addEventListener('pointerup', e => {
+  const b = e.target.closest('[data-dtap]'); if (!b || e.target.closest('a,button,[data-men]')) return;
+  const id = b.dataset.dtap, now = Date.now();
+  if (DTAP.id === id && now - DTAP.t < 320) {
+    DTAP.id = null; const it = S.posts.find(x => x.id === id); if (!it) return;
+    b.insertAdjacentHTML('beforeend', '<i class="dheart">❤️</i>'); const hb = b.querySelector('.dheart'); setTimeout(() => hb && hb.remove(), 800);
+    if (rxOf((it.likedBy || {})[S.me.id]) !== '❤️') setTimeout(() => ponerRx(id, '❤️'), 450);
+    return;
+  }
+  DTAP.id = id; DTAP.t = now;
+});
 function rxHov(x, y) {
   const el = document.elementFromPoint(x, y), b = el && el.closest('[data-rxe]');
   document.querySelectorAll('.rxbar button.hov').forEach(z => { if (z !== b) z.classList.remove('hov'); });
