@@ -1141,10 +1141,12 @@ function viewMarcar() {
   h += misCambios();
   return h + `</div>`;
 }
+// ¿La persona puede pedir mover su descanso? Se decide por tienda en Ajustes (encendido en centros comerciales).
+const pideDesc = u => { const st = S.stores[u.store]; return !!st && (st.descPide ?? !!st.mall); };
 function misCambios() {
   const u = S.me, mine = S.cambios.filter(c => c.sid === u.id && !TIPOS_DIA.includes(c.tipo)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 5);
   return `<div class="h3">Descansos y permisos</div>
-  ${isFlex(u) ? '' : `<button class="act sec" data-cnew style="padding:12px;font-size:15px;width:100%;margin-bottom:8px"><span class="ic">${ico('swap')}</span><span>Cambiar un día de descanso<small>En vez de perder el día, lo mueves a otra fecha</small></span></button>`}
+  ${isFlex(u) ? '' : !pideDesc(u) ? '<div class="rsmall" style="margin:0 2px 8px">Si necesitas mover tu descanso, pídeselo a tu jefa o a Gerencia.</div>' : `<button class="act sec" data-cnew style="padding:12px;font-size:15px;width:100%;margin-bottom:8px"><span class="ic">${ico('swap')}</span><span>Cambiar un día de descanso<small>En vez de perder el día, lo mueves a otra fecha</small></span></button>`}
   <button class="act sec" data-pnew style="padding:12px;font-size:15px;width:100%"><span class="ic">${ico('cal')}</span><span>Pedir permiso<small>Día completo, medio día o por horas</small></span></button>
   ${mine.length ? `<ul class="tl" style="margin-top:6px">${mine.map(c => `<li style="flex-wrap:wrap"><span style="flex:1">${cambioTxt(c)}<small style="display:block;color:#65676b">${esc(c.mot || '')}</small></span>${chipC(c)}</li>`).join('')}</ul>` : ''}`;
 }
@@ -2859,6 +2861,7 @@ function storeSheet(sh) {
   return sheetWrap(`<h4>${sh.id ? esc(s.n) : 'Nueva tienda'}</h4><div class="sub">${sh.id ? esc(s.city || '') : 'Agrega una tienda'}</div>
   <label class="lbl">Nombre</label><input id="s_n" class="fin" value="${esc(s.n)}"><label class="lbl">Ciudad / lugar</label><input id="s_c" class="fin" value="${esc(s.city || '')}">
   <label class="chk"><input type="checkbox" id="s_m" ${s.mall ? 'checked' : ''}> Es tienda de centro comercial</label>
+  <label class="chk"><input type="checkbox" id="s_dp" ${(s.descPide ?? !!s.mall) ? 'checked' : ''}> El personal puede pedir mover su descanso</label>
   <label class="chk"><input type="checkbox" id="s_vg" ${s.visQr ? 'checked' : ''}> Visitas con QR impreso (bodega u otro lugar sin personal que dé el código)</label>
   ${sh.id && s.visQr ? `<button class="wide ghost" data-visfijo="${sh.id}" style="margin:0 0 8px">🖨️ Ver e imprimir el QR de visitas</button>` : ''}
   <label class="lbl">Ubicación</label><div class="note" style="margin-top:0">${s.lat ? `📍 ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : 'Sin ubicación guardada.'}</div>
@@ -3538,7 +3541,7 @@ async function saveHor() {
   catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 async function saveStore() {
-  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
+  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, descPide: !!($('#s_dp') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
   sh.s = s; if (!s.n) { sh.err = 'Ponle un nombre'; return render(); }
   try { const a = {}; SEMANA.forEach(wd => { a[wd] = leePar('sa' + wd, DIAS[wd]); }); if (SEMANA.some(wd => a[wd])) s.aten = a; else delete s.aten; } catch (e) { sh.err = e.message; return render(); }
   const todas = !!($('#s_atodas') || {}).checked;
@@ -3866,7 +3869,7 @@ document.addEventListener('click', async e => {
     if (!g.ok) { sh.err = 'No se pudo leer tu ubicación. Activa el GPS y da permiso.'; return render(); }
     sh.s.lat = g.lat; sh.s.lng = g.lng; sh.err = null; render(); toast(`Ubicación tomada (precisión ${g.acc} m). Toca Guardar.`); return;
   }
-  if (d.cnew !== undefined) { S.sheet = { kind: 'cambio' }; render(); return; }
+  if (d.cnew !== undefined) { if (!pideDesc(S.me)) return; S.sheet = { kind: 'cambio' }; render(); return; }
   if (d.cnew2 !== undefined) { S.sheet = { kind: 'cambio', other: true }; render(); return; }
   if (d.csave !== undefined) return saveCambio();
   if (d.pnew !== undefined) { S.sheet = { kind: 'permiso' }; render(); return; }
