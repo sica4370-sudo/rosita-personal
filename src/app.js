@@ -7,7 +7,7 @@ import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
 import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual, musFallo, musInicio, MUS_LARGO, MUS_MAX } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
-import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, fueraAten, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -1870,7 +1870,9 @@ function asigSugerido(p) {
   return [0, 1, 2, 3, 4, 5, 6].map(wd => (h.dias || []).includes(wd) && Number(p.descanso) !== wd ? 'c' : 'd');
 }
 // Resumen de días con las mismas horas: "Lun Mié Jue Vie 7:45 – 6:00 · Mar Sáb 7:30 – 6:00"
-const diasTxt = dia => { const g = []; for (const wd of SEMANA) { const t = dia[wd]; if (!t) continue; const k = rango(t), x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); } const cerr = SEMANA.filter(wd => !dia[wd]); return g.map(x => `${x.d.map(d => DIAS_C[d]).join(' ')} ${x.k}`).concat(cerr.length ? [`${cerr.map(d => DIAS_C[d]).join(' ')} cerrado`] : []).join(' · '); };
+// "Lun Mar Mié" seguidos → "Lun a Mié"; los 7 → "Todos los días"
+const diasCorto = d => { if (d.length === 7) return 'Todos los días'; const ix = d.map(x => SEMANA.indexOf(x)); return d.length >= 3 && ix.every((v, i) => !i || v === ix[i - 1] + 1) ? `${DIAS_C[d[0]]} a ${DIAS_C[d[d.length - 1]]}` : d.map(x => DIAS_C[x]).join(' '); };
+const diasTxt = dia => { const g = []; for (const wd of SEMANA) { const t = dia[wd]; if (!t) continue; const k = rango(t), x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); } const cerr = SEMANA.filter(wd => !dia[wd]); return g.map(x => `${diasCorto(x.d)} ${x.k}`).concat(cerr.length ? [`${cerr.map(d => DIAS_C[d]).join(' ')} cerrado`] : []).join(' · '); };
 const horTiendaTxt = (hor, sem) => {
   if (!hor) return '';
   if (sem && esTurnos(hor)) return `Semana del ${niceDate(sem)}: ` + LETRAS.filter(k => (hor.tu || {})[k]).map(k => `${TURNOS[k]} ${rango(horasTurno(hor, k, sem))}`).join(' · ');
@@ -2111,6 +2113,13 @@ async function hcTienda(ids, hor, extra, txt) {
 const tPar = (id, lbl, t) => `<div class="tpar"><span>${lbl}</span><input id="${id}i" class="fin" type="time" value="${(t || {}).ini || ''}"><em>a</em><input id="${id}f" class="fin" type="time" value="${(t || {}).fin || ''}"></div>`;
 const vIn = id => ($('#' + id) || {}).value || '';
 function leePar(a, lbl, req) { const i = vIn(a + 'i'), f = vIn(a + 'f'); if (!i && !f) { if (req) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); return null; } if (!i || !f) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); if (toMin(f) <= toMin(i)) throw new Error(`${lbl}: la salida debe ser después de la entrada`); return { ini: i, fin: f }; }
+// Horario de atención: lo que queda fuera no se guarda (Gerencia sí puede, con aviso)
+const atenTxt = st => 'Abre ' + diasTxt(st.aten).replace(/cerrado/, 'cerrada');
+function revisaAten(xs) {
+  const malos = [...new Set(xs.filter(Boolean))]; if (!malos.length) return true;
+  if (isAdmin()) { toast('Ojo: ' + malos[0] + '. Se guardó igual porque eres Gerencia.'); return true; }
+  throw new Error(malos[0] + '. Ajusta las horas o pídele a Gerencia que cambie el horario de la tienda.');
+}
 const subApr = () => isAdmin() ? 'Se aplica al guardar' : 'Gerencia lo aprueba antes de aplicarse';
 const btnApr = (attr, l) => `<button class="wide" ${attr} ${S.busy ? 'disabled' : ''}>${isAdmin() ? 'Guardar' : l || 'Enviar a Gerencia'}</button><button class="wide ghost" data-close>Cancelar</button>`;
 // Hoja: semana de Salcajá (horas de cada día; vacío = cerrado)
@@ -2128,6 +2137,7 @@ async function asfijaGuardar() {
     const dia = {}; SEMANA.forEach(wd => { dia[wd] = leePar('af' + wd, DIAS[wd]); });
     if (!SEMANA.some(wd => dia[wd])) throw new Error('Pon al menos un día');
     hor = { modo: 'fija', dia, tol: Math.max(0, Math.min(60, Number(vIn('af_tol')) || 0)) };
+    revisaAten(tiendasGrupo(SALC).flatMap(st => SEMANA.map(wd => dia[wd] && fueraAten(st, dia[wd], wd))));
   } catch (e) { sh.err = e.message; return render(); }
   const ids = tiendasGrupo(SALC).map(s => s.id), old = horSalc();
   if (old && JSON.stringify(old.dia) === JSON.stringify(hor.dia) && old.tol === hor.tol && ids.every(id => (S.stores[id] || {}).hor && S.stores[id].hor.dia)) { S.sheet = null; return render(); }
@@ -2154,6 +2164,7 @@ async function asturnosGuardar() {
     for (const k of LETRAS) if (!tu[k] && usan(k).length) throw new Error(`${usan(k).map(p => first(p.n)).join(', ')} ${usan(k).length === 1 ? 'está' : 'están'} en el ${TURNOS[k]}: pásalas a otro turno antes de quitarlo`);
     // Se guarda junto con lo anterior para que quien aún tiene el horario viejo siga igual hasta que la pasen a un turno
     hor = { ...(old || {}), modo: 'turnos', tu, sem: (old || {}).sem || {}, tol: Math.max(0, Math.min(60, Number(vIn('at_tol')) || 0)) };
+    revisaAten(Object.entries(tu).flatMap(([k, t]) => SEMANA.filter(wd => wd !== t.desc).map(wd => { const e = fueraAten(st, t, wd); return e && `${TURNOS[k]}: ${e}`; })));
   } catch (e) { sh.err = e.message; return render(); }
   if (old && JSON.stringify(old) === JSON.stringify(hor)) { S.sheet = null; return render(); }
   S.busy = true; sh.err = null; render();
@@ -2176,6 +2187,7 @@ async function assemGuardar() {
     const sem = Object.fromEntries(Object.entries(old.sem || {}).filter(([d]) => d >= lunesDe(nowParts().day) && d !== lun));
     if (Object.keys(w).length) sem[lun] = w;
     hor = { ...old, sem };
+    revisaAten(Object.entries(w).flatMap(([k, t]) => SEMANA.filter(wd => wd !== old.tu[k].desc).map(wd => { const e = fueraAten(st, t, wd); return e && `${TURNOS[k]}: ${e}`; })));
   } catch (e) { sh.err = e.message; return render(); }
   if (JSON.stringify(old) === JSON.stringify(hor)) { S.sheet = null; return render(); }
   S.busy = true; sh.err = null; render();
@@ -2213,6 +2225,7 @@ async function esGuardar() {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha < nowParts().day) { sh.err = 'Elige una fecha de hoy en adelante'; return render(); }
   if (hasta && (hasta < fecha || hasta > addDays(fecha, 30))) { sh.err = '"Hasta" debe ser después de la fecha y como máximo 31 días'; return render(); }
   if (!sids.length) { sh.err = 'Elige al menos una persona'; return render(); }
+  try { const ds = espFechas({ fecha, hasta }); revisaAten(sids.flatMap(sid => ds.map(d => fueraAten(S.stores[(S.staff[sid] || {}).store], t, new Date(d + 'T12:00:00').getDay())))); } catch (e) { sh.err = e.message; return render(); }
   S.busy = true; sh.err = null; render();
   try {
     const adm = isAdmin(), b = writeBatch(db), ref = doc(C('hcambios')), h2 = hasta && hasta !== fecha ? hasta : null;
@@ -2600,7 +2613,7 @@ async function libreGuardar() {
 function viewStores() {
   const st = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   return `<div class="note" style="margin:0 0 12px">Para verificar que la gente marque desde su tienda, guarda la <b>ubicación de cada tienda</b>: ve a la tienda, abre aquí la tienda y toca <b>Usar mi ubicación actual</b>.</div>` +
-    st.map(s => `<button class="urow" data-sedit="${s.id}"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${esc(s.city || '')}${s.mall ? ' · centro comercial' : ''} · ${s.lat ? `📍 ubicación guardada (${s.radius || 150} m)` : '<span style="color:var(--amber)">sin ubicación</span>'}</small></div>${ico('edit')}</button>`).join('') + `<button class="wide ghost" data-snew style="margin-top:12px">＋ Nueva tienda</button>`;
+    st.map(s => `<button class="urow" data-sedit="${s.id}"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${esc(s.city || '')}${s.mall ? ' · centro comercial' : ''} · ${s.lat ? `📍 ubicación guardada (${s.radius || 150} m)` : '<span style="color:var(--amber)">sin ubicación</span>'}${s.aten ? `<br>🕐 ${esc(atenTxt(s))}` : ''}</small></div>${ico('edit')}</button>`).join('') + `<button class="wide ghost" data-snew style="margin-top:12px">＋ Nueva tienda</button>`;
 }
 // Quién puede dar o aprobar permisos/descansos de una persona: Gerencia a cualquiera (menos a sí misma);
 // un jefe solo a la gente de su departamento que no sea jefe, y nunca a sí mismo.
@@ -2853,6 +2866,9 @@ function storeSheet(sh) {
   <label class="lbl">O pega coordenadas / enlace de Google Maps</label><div style="display:flex;gap:8px"><input id="s_ll" class="fin" style="flex:1;margin:0" placeholder="14.8347, -91.5181"><button class="wide ghost" data-sll style="margin:0;width:auto;padding:0 14px">Usar</button></div>
   <div class="rsmall" style="margin:4px 0 8px">En Google Maps mantén presionado el punto de la tienda y copia los números que aparecen arriba.</div>
   <label class="lbl">Radio permitido para marcar (metros)</label><input id="s_r" class="fin" type="number" min="30" step="10" value="${s.radius || 150}">
+  <div class="h3" style="margin:14px 0 2px;font-size:14px">🕐 Horario de atención</div><div class="rsmall" style="margin:0 0 4px">Es la guía de la tienda, no el horario de cada persona. Ningún horario, turno ni día especial puede quedar fuera de estas horas, y fuera de ellas no se puede marcar entrada (desde 30 min antes de abrir). Deja vacío el día en que está cerrada.</div>
+  ${SEMANA.map(wd => tPar('sa' + wd, DIAS[wd], (s.aten || {})[wd])).join('')}
+  ${!s.mall && sh.id !== 'of' ? `<label class="chk"><input type="checkbox" id="s_atodas"> Usar este horario de atención en todas las tiendas de Salcajá</label>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-ssave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
 function cambioSheet(sh) {
@@ -3387,6 +3403,11 @@ async function doMark(type, ok) {
   if (type === 'salida' && salBloq() > 0) { toast(`Acabas de marcar tu entrada. Podrás marcar tu salida en ${salBloq()} min 🔒`); return; }
   if (type === 'salida' && !ok && salTemprana(hor)) { S.sheet = { kind: 'salconf', tx: salTemprana(hor), at: Date.now() }; render(); return; }
   if (type === 'salida' && hor && hor.flex && !hor.temporal && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
+  // Tienda cerrada: no se marca entrada fuera de su horario de atención (desde 30 min antes de abrir), salvo un día especial aprobado
+  if (type === 'entrada' && !free && st.aten && !(diaCambio(u, np.day, S.cambios) || {}).ini) {
+    const x = st.aten[new Date(np.day + 'T12:00:00').getDay()];
+    if (!x || np.min < toMin(x.ini) - 30 || np.min >= toMin(x.fin)) { toast(x ? `${st.n} abre hoy de ${x.ini} a ${x.fin}: a esta hora no se puede marcar entrada` : `${st.n} está cerrada hoy. Si te toca trabajar, pídele a tu jefa que registre el día especial`); return; }
+  }
   if (type === 'entrada' && !ok && needsExtraAut(u) && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
   S.busy = true; render();
   const g = await geo();
@@ -3519,8 +3540,15 @@ async function saveHor() {
 async function saveStore() {
   const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
   sh.s = s; if (!s.n) { sh.err = 'Ponle un nombre'; return render(); }
+  try { const a = {}; SEMANA.forEach(wd => { a[wd] = leePar('sa' + wd, DIAS[wd]); }); if (SEMANA.some(wd => a[wd])) s.aten = a; else delete s.aten; } catch (e) { sh.err = e.message; return render(); }
+  const todas = !!($('#s_atodas') || {}).checked;
   S.busy = true; render();
-  try { const id = sh.id || slug(s.n); const { id: _x, ...rest } = s; if (rest.order == null) rest.order = Object.keys(S.stores).length; await setDoc(D('stores', id), rest); S.stores[id] = { id, ...rest }; S.busy = false; S.sheet = null; render(); toast('Tienda guardada'); }
+  try {
+    const id = sh.id || slug(s.n); const { id: _x, ...rest } = s; if (rest.order == null) rest.order = Object.keys(S.stores).length; await setDoc(D('stores', id), rest); S.stores[id] = { id, ...rest };
+    // Mismo horario de atención para todas las tiendas de Salcajá
+    let n = 0; if (todas) { const b = writeBatch(db), xs = tiendasGrupo(SALC).filter(t => t.id !== id); xs.forEach(t => b.update(D('stores', t.id), { aten: rest.aten || deleteField() })); await b.commit(); xs.forEach(t => { if (rest.aten) t.aten = rest.aten; else delete t.aten; }); n = xs.length; }
+    S.busy = false; S.sheet = null; render(); toast(n ? `Guardado en ${n + 1} tiendas de Salcajá` : 'Tienda guardada');
+  }
   catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 async function saveCambio() {
