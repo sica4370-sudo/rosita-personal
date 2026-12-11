@@ -214,7 +214,7 @@ service cloud.firestore {
     // Marcas: cada quien crea las suyas; las leen Gerencia, fundadores, Sistemas, encargadas, la jefa de Ventas y cada jefe las de su área
     match /marks/{id} {
       allow read: if hasMe() && (resource.data.sid == me().sid
-        || role() in ['admin', 'fundador', 'encargada', 'sistemas'] || isJefeVentas() || canGrant(resource.data.sid) || canVerPlanilla());
+        || role() in ['admin', 'fundador', 'sistemas'] || isJefeVentas() || canGrant(resource.data.sid) || canVerPlanilla());
       allow create: if hasMe() && request.resource.data.sid == me().sid && !('por' in request.resource.data);
       // Salida que da Gerencia (o el jefe del área) a quien olvidó marcarla
       allow create: if hasMe() && request.resource.data.type == 'salida' && request.resource.data.get('por', '') == me().sid
@@ -256,7 +256,8 @@ service cloud.firestore {
       // Nadie se aprueba a sí mismo; un jefe solo decide sobre gente de su área que no sea jefe.
       // Cambio de turno entre compañeras (tipo 'turno'): quien pide lo deja en 'espera', la compañera (con) acepta o no,
       // y luego lo aprueba quien puede aprobar a quien pidió (la jefa de Ventas)
-      allow create: if hasMe() && (request.resource.data.sid == me().sid || isMgr() || role() == 'encargada')
+      allow create: if hasMe() && request.resource.data.get('mot', '') == ''
+        && (request.resource.data.sid == me().sid || isMgr() || role() == 'encargada')
         && (request.resource.data.estado == 'pendiente' || canGrant(request.resource.data.sid)
             || (request.resource.data.estado == 'espera' && request.resource.data.get('tipo', '') == 'turno' && request.resource.data.sid == me().sid
                 && request.resource.data.con is string && request.resource.data.con != me().sid));
@@ -267,6 +268,19 @@ service cloud.firestore {
     }
 
     // Muro: publicaciones de texto, anuncios, reconocimientos y fotos
+    // Motivo de cada permiso, descanso o cambio de turno (dic 2026): aparte de /cambios, que todos leen para calcular
+    // descansos y rachas. Lo leen la persona, su compañera del cambio, quien lo registró, los jefes de su área y Gerencia.
+    match /cambiosMot/{id} {
+      allow read: if hasMe() && (resource.data.sid == me().sid || resource.data.get('con', '') == me().sid
+        || resource.data.get('by', '') == me().sid || isAdmin()
+        || (role() == 'jefe' && resource.data.get('dept', '') == me().get('dept', '')));
+      allow create: if hasMe() && request.resource.data.keys().hasOnly(['sid', 'con', 'by', 'dept', 'rest', 'mot'])
+        && request.resource.data.by == me().sid
+        && request.resource.data.mot is string && request.resource.data.mot.size() <= 200
+        && getAfter(/databases/$(db)/documents/cambios/$(id)).data.sid == request.resource.data.sid;
+      allow delete: if isAdmin();
+    }
+
     match /posts/{id} {
       allow read: if hasMe();
       // Todo el personal publica textos y fotos; anuncios y reconocimientos, quienes dirigen

@@ -260,7 +260,10 @@ function startListeners() {
   if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('visitas', e)));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
-  S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
+  S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); conMot(); rerender(); }));
+  // Motivos (privados): Gerencia escucha los de la ventana; los demás piden solo los que les toca ver (sin índices nuevos)
+  S.mots = {}; S.motPedidos = new Set();
+  if (isAdmin()) S.unsub.push(onSnapshot(query(C('cambiosMot'), where('rest', '>=', from)), s => { s.docs.forEach(d => { S.mots[d.id] = d.data().mot; }); conMot(); rerender(); }, e => console.error('motivos', e)));
   // Cambios de horario (asignación por la jefa de Ventas, aprobación de Gerencia)
   if (canAsig()) S.unsub.push(onSnapshot(query(C('hcambios'), orderBy('en', 'desc'), limit(80)), s => { S.hcam = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('hcambios', e)));
   // Novedades que ya vio esta persona
@@ -288,7 +291,7 @@ function startListeners() {
 async function loadHist() {
   try {
     // Los días ya cerrados se guardan en el celular: al abrir la app solo se leen los últimos 3 días
-    const hoy = nowParts().day, from = addDays(hoy, -VENTANA), K = 'rp_hist_v1';
+    const hoy = nowParts().day, from = addDays(hoy, -VENTANA), K = 'rp_hist_v2';
     let cache = {}; try { cache = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { cache = {}; }
     const viejos = Object.fromEntries(Object.entries(cache.d || {}).filter(([d]) => d >= from && d < addDays(hoy, -2)));
     const desde = cache.v === 1 && cache.desde && cache.desde <= from ? addDays(hoy, -2) : from;
@@ -873,7 +876,7 @@ function profSheet(sh) {
     <h3>${esc(p.n || '')}</h3><p class="pfsub">${esc(p.puesto || '')}${isSup(st) ? '' : ` · ${esc(storeN(st.store))}`}</p>
     ${bioOf(sid) ? `<div class="biov">“${esc(bioOf(sid))}”</div>` : ''}
     ${fichaHtml(sid)}
-    ${!isSup(st) && st.horario ? `<div class="pchip ${arr ? 'on' : ''}">${arr ? `☀️ Hoy llegó a las ${esc(arr.t)}` : '🌙 Hoy todavía no llega'}</div>` : ''}
+    ${!isSup(st) && st.horario ? `<div class="pchip ${arr ? 'on' : ''}">${arr ? `☀️ Hoy ya llegó${entDe(st.id, nowParts().day) ? ` a las ${esc(entDe(st.id, nowParts().day))}` : ''}` : '🌙 Hoy todavía no llega'}</div>` : ''}
     <div class="pstats">${m ? `<div><b>🔥 ${m.cur}</b><span>racha · mejor ${m.best}</span></div>` : ''}<div><b>${recos.length}</b><span>reconoci&shy;mientos</span></div><div><b>${mine.length}</b><span>publica&shy;ciones</span></div></div>
     ${canReco ? `<button class="wide" data-preco="${sid}">👏 Reconocer a ${esc(first(p.n))}</button>` : ''}
     ${me ? `<button class="wide ghost" data-tab="perfil">Editar mi perfil</button>` : ''}
@@ -1094,7 +1097,7 @@ function llegadasCard() {
   const u = S.me, arr = (S.today || {}).arr || {};
   const ids = Object.keys(arr).filter(id => id !== u.id && (S.scope !== 'tienda' || arr[id].st === u.store));
   if (!ids.length) return '';
-  const ppl = ids.map(dirP).sort((a, b) => (arr[b.id].t || '').localeCompare(arr[a.id].t || ''));
+  const ppl = ids.map(dirP).reverse();
   return `<div class="post arrivals"><div class="stack">${ppl.slice(0, 5).map(p => av(p)).join('')}</div><div style="flex:1;min-width:0"><b>☀️ ${ppl.length === 1 ? `${esc(first(ppl[0].n))} ya llegó` : `${ppl.length} del equipo ya llegaron`}</b><small>${ppl.slice(0, 3).map(p => esc(first(p.n))).join(', ')}${ppl.length > 3 ? ' y ' + (ppl.length - 3) + ' más' : ''}</small></div></div>`;
 }
 function birthdayCards() {
@@ -2263,7 +2266,9 @@ async function tswapGuardar() {
   S.busy = true; sh.err = null; render();
   try {
     const b = writeBatch(db);
-    b.set(doc(C('cambios')), { tipo: 'turno', sid: u.id, con, dept: u.dept || null, store: u.store, rest: d, para: { [u.id]: suyo.t || null, [con]: mio.t || null }, mot, estado: 'espera', by: u.id, at: serverTimestamp() });
+    const ref = doc(C('cambios'));
+    b.set(ref, { tipo: 'turno', sid: u.id, con, dept: u.dept || null, store: u.store, rest: d, para: { [u.id]: suyo.t || null, [con]: mio.t || null }, mot: '', estado: 'espera', by: u.id, at: serverTimestamp() });
+    motSet(b, ref, { sid: u.id, con, dept: u.dept, rest: d, mot });
     b.set(doc(C('avisos')), { to: con, from: u.id, type: 'tpide', post: null, c: false, tx: `${niceDate(d)}: tú ${tTxt(mio.t)} ⇄ ${tTxt(suyo.t)}`.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
     await b.commit(); S.busy = false; S.sheet = null; render(); toast(`Enviado a ${first(p.n)}`);
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo enviar: ' + (e.code || e.message); render(); }
@@ -2281,6 +2286,23 @@ async function tResponder(id, ok) {
   } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
 
+// El motivo de cada cambio vive aparte (cambiosMot/{id}) para que no lo lea todo el personal
+function motSet(b, ref, { sid, con, dept, rest, mot }) {
+  const m = String(mot || '').trim().slice(0, 200); if (!m) return;
+  b.set(D('cambiosMot', ref.id), { sid, ...(con ? { con } : {}), by: S.me.id, dept: dept || '', rest, mot: m });
+}
+function conMot() {
+  if (!S.me) return;
+  const me = S.me.id, jefe = role() === 'jefe' && S.me.dept;
+  for (const c of S.cambios || []) {
+    if (!c.mot && (S.mots || {})[c.id]) { c.mot = S.mots[c.id]; continue; }
+    if (c.mot || isAdmin() || !S.motPedidos || S.motPedidos.has(c.id)) continue;
+    // Igual que la regla de cambiosMot: la persona, su compañera, quien lo registró y los jefes de su área
+    if (!(c.sid === me || c.con === me || c.by === me || (jefe && (c.dept || '') === S.me.dept))) continue;
+    S.motPedidos.add(c.id);
+    getDoc(D('cambiosMot', c.id)).then(d => { if (d.exists()) { S.mots[c.id] = d.data().mot; conMot(); rerender(); } }).catch(() => { });
+  }
+}
 /* ===== GESTIÓN ===== */
 // Gestión ordenada (dic 2026): cada cosa se asigna en un solo lugar y lo pendiente va en una sola bandeja
 const canAprobar = () => isMgr() || canUsers();
@@ -2373,7 +2395,7 @@ function salidasPend() {
       const hor = horDe(p, day);
       if (i === 0) { if (!hor || hor.flex || np.min < toMin(hor.fin) + 30) continue; const pm = (S.liveMarks || []).filter(m => m.sid === sid); if (openExtra(pm)) continue; }
       if (i === 1 && openExtra((S.liveMarks || []).filter(m => m.sid === sid))) continue;
-      out.push({ sid, day, ent: arr[sid].t, fin: hor && !hor.flex ? hor.fin : '' });
+      out.push({ sid, day, ent: entDe(sid, day), fin: hor && !hor.flex ? hor.fin : '' });
     }
   }
   return out.sort((a, b) => b.day.localeCompare(a.day));
@@ -2383,20 +2405,20 @@ function sinSalidaHoy(sid) {
   const day = nowParts().day, T = S.today || {}, a = (T.arr || {})[sid], p = S.staff[sid];
   if (!a || (T.out || {})[sid] || !p || p.active === false || isSup(p) || !canSal() || !canSalTo(sid)) return null;
   const hor = horDe(p, day);
-  return { sid, day, ent: a.t, fin: hor && !hor.flex ? hor.fin : '', hm: nowParts().hm };
+  return { sid, day, ent: entDe(sid, day), fin: hor && !hor.flex ? hor.fin : '', hm: nowParts().hm };
 }
 // Constancia de la salida que dio otra persona (para mostrarla en En vivo)
 const salDada = (sid, day) => (S.salDadas || []).find(x => x.sid === sid && x.day === day);
 function salPendBlock() {
   const xs = salidasPend(), dadas = (S.salDadas || []).slice(0, 8);
   let h = '';
-  if (xs.length) h += `<div class="h3" style="margin-top:0">⚠️ Salidas sin marcar <span>${xs.length}</span></div><div class="lcard">` + xs.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${x.day === nowParts().day ? 'Hoy' : esc(niceDate(x.day))} · entró ${x.ent}${x.fin ? ` · salía ${x.fin}` : ''}</small></div><button class="st y" style="border:0;cursor:pointer" data-darsal="${x.sid}|${x.day}">Dar salida</button></div>`).join('') + `</div>`;
+  if (xs.length) h += `<div class="h3" style="margin-top:0">⚠️ Salidas sin marcar <span>${xs.length}</span></div><div class="lcard">` + xs.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${x.day === nowParts().day ? 'Hoy' : esc(niceDate(x.day))}${x.ent ? ` · entró ${x.ent}` : ' · marcó entrada'}${x.fin ? ` · salía ${x.fin}` : ''}</small></div><button class="st y" style="border:0;cursor:pointer" data-darsal="${x.sid}|${x.day}">Dar salida</button></div>`).join('') + `</div>`;
   if (dadas.length) h += `<div class="h3"${xs.length ? '' : ' style="margin-top:0"'}>🔵 Salidas que se dieron <span>7 días</span></div><div class="lcard">` + dadas.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${esc(niceDate(x.day))} · salida ${x.hm} · ${x.por === S.me.id ? 'la diste tú' : `la dio ${esc(first(dirP(x.por).n))}`}</small></div>${x.visto ? `<span class="st g">✓ visto ${ago(tsMs(x.visto))}</span>` : '<span class="st p">aún no lo ve</span>'}</div>`).join('') + `</div>`;
   return h;
 }
 function darSalSheet(sh) {
   const p = dirP(sh.sid), n = (S.salGer || []).length;
-  return sheetWrap(`<h4>Dar salida a ${esc(first(p.n))}</h4><div class="sub">${esc(diaLargo(sh.day))} · entró ${sh.ent}</div>
+  return sheetWrap(`<h4>Dar salida a ${esc(first(p.n))}</h4><div class="sub">${esc(diaLargo(sh.day))}${sh.ent ? ` · entró ${sh.ent}` : ''}</div>
   <label class="lbl">Hora de salida</label><input id="ds_hm" class="fin" type="time" value="${sh.hm || sh.fin || '18:00'}">
   <div class="note" style="margin-top:4px">Cuando ${esc(first(p.n))} vuelva a abrir la app le aparecerá un aviso de que su salida la marcaste tú, y tendrá que confirmarlo. Tú verás aquí cuándo lo vio.</div>
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-dssave ${S.busy ? 'disabled' : ''}>Registrar salida</button><button class="wide ghost" data-close>Cancelar</button>`);
@@ -2404,14 +2426,14 @@ function darSalSheet(sh) {
 async function saveDarSal() {
   const sh = S.sheet, hm = ($('#ds_hm') || {}).value || '';
   if (!/^\d\d:\d\d$/.test(hm)) { sh.err = 'Escoge la hora de salida'; return render(); }
-  if (toMin(hm) <= toMin(sh.ent)) { sh.err = `La salida debe ser después de su entrada (${sh.ent})`; sh.hm = hm; return render(); }
+  if (sh.ent && toMin(hm) <= toMin(sh.ent)) { sh.err = `La salida debe ser después de su entrada (${sh.ent})`; sh.hm = hm; return render(); }
   if (sh.day === nowParts().day && toMin(hm) > nowParts().min) { sh.err = `Todavía no son las ${hm}: la salida de hoy no puede ser más tarde que ahora (${nowParts().hm})`; sh.hm = hm; return render(); }
   const p = S.staff[sh.sid] || {}; S.busy = true; sh.err = null; render();
   try {
     const b = writeBatch(db);
     b.set(doc(C('marks')), { sid: sh.sid, type: 'salida', day: sh.day, hm, min: toMin(hm), at: serverTimestamp(), store: p.store || '', gps: { ok: false }, late: 0, por: S.me.id });
     b.set(D('days', sh.day), { out: { [sh.sid]: hm }, outPor: { sid: sh.sid, por: S.me.id } }, { merge: true });
-    b.set(doc(C('salidasGer')), { sid: sh.sid, day: sh.day, hm, ent: sh.ent, por: S.me.id, at: serverTimestamp(), visto: null });
+    b.set(doc(C('salidasGer')), { sid: sh.sid, day: sh.day, hm, ent: sh.ent || '', por: S.me.id, at: serverTimestamp(), visto: null });
     b.set(doc(C('avisos')), { to: sh.sid, from: S.me.id, type: 'salida', post: null, c: false, tx: `No marcaste tu salida el ${diaLargo(sh.day)}. Se registró por ti a las ${hm12(hm)}`, at: serverTimestamp(), read: false, sent: false });
     await b.commit();
     S.busy = false; S.sheet = null; render(); toast(`Salida registrada · ${first(p.n)} recibirá el aviso`);
@@ -2504,10 +2526,10 @@ function viewLive() {
       const pm = (S.liveMarks || []).filter(m => m.sid === p.id), xo = openExtra(pm), xm = extraMin(pm, day);
       let chip;
       if (!w) { const r = restReason(p, hor, day, S.cambios); chip = `<span class="st p">${r.k === 'permiso' ? '📝 permiso' : r.k === 'cambio' ? '🔁 descanso movido' : 'descansa'}</span>`; }
-      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a ? `${a.t} → ` : ''}salió ${out[p.id]}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
+      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a && entDe(p.id, day) ? `${entDe(p.id, day)} → ` : ''}salió ${out[p.id]}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
       else if (lunch[p.id] && !lunch[p.id].r) chip = `<span class="st y">almuerzo ${lunch[p.id].o}</span>`;
       else if (permFuera(pm, day)) chip = `<span class="st y">📝 permiso desde ${permFuera(pm, day).hm}</span>`;
-      else if (a) chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${a.t}${!fixedIn(hor) ? '' : a.late > 0 ? ` · +${a.late} min` : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`;
+      else if (a) { const lm = lateDe(p.id, day); chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${entDe(p.id, day) || 'llegó'}${!fixedIn(hor) ? '' : a.late > 0 ? (lm > 0 ? ` · +${lm} min` : ' · tarde') : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`; }
       else if (hor && hor.flex) chip = `<span class="st p">${hor.temporal ? 'aún no marca' : 'flexible · no ha marcado'}</span>`;
       else chip = miss.includes(p) ? '<span class="st" style="background:var(--warn-bg);color:var(--warn)">sin marcar</span>' : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
       if (xo) chip = `<span class="st b">🌙 extra desde ${xo.hm}</span>`;
@@ -2876,7 +2898,10 @@ async function savePermiso() {
   try {
     if (sh.other && !canGrant(sid)) { S.busy = false; sh.err = 'No puedes dar este permiso. Pídelo desde "Pedir permiso" para que lo apruebe tu jefe.'; return render(); }
     const auto = sh.other && canGrant(sid);
-    await addDoc(C('cambios'), { tipo: 'permiso', sid, dept: p.dept, store: p.store, rest: day, work: null, medio: sh.medio || null, ...(sh.medio === 'horas' ? { desde, hasta } : {}), mot, estado: auto ? 'aprobado' : 'pendiente', by: S.me.id, at: serverTimestamp(), ...(auto ? { decidedBy: S.me.id } : {}) });
+    const b = writeBatch(db), ref = doc(C('cambios'));
+    b.set(ref, { tipo: 'permiso', sid, dept: p.dept, store: p.store, rest: day, work: null, medio: sh.medio || null, ...(sh.medio === 'horas' ? { desde, hasta } : {}), mot: '', estado: auto ? 'aprobado' : 'pendiente', by: S.me.id, at: serverTimestamp(), ...(auto ? { decidedBy: S.me.id } : {}) });
+    motSet(b, ref, { sid, dept: p.dept, rest: day, mot });
+    await b.commit();
     S.busy = false; S.sheet = null; render(); toast(auto ? 'Permiso registrado' : 'Permiso enviado a tu jefe');
   } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
@@ -3317,12 +3342,23 @@ function healDay() {
   if (!S.me || !S.today || !S.myMarksOk) return;
   const day = nowParts().day, arr = S.today.arr || {}, out = S.today.out || {}, upd = {};
   const mine = S.myMarks.filter(x => x.sid === S.me.id && x.day === day), ent = mine.find(x => x.type === 'entrada'), sal = mine.filter(x => x.type === 'salida' && !x.por).pop();
-  if (ent && !arr[S.me.id]) upd.arr = { [S.me.id]: { t: ent.hm, st: ent.store || S.me.store, late: ent.late || 0, far: !!(ent.gps && ent.gps.inside === false) } };
+  if (ent && !arr[S.me.id]) upd.arr = { [S.me.id]: arrPub(S.me.id, day, ent.hm, ent.late || 0, ent.store || S.me.store, ent.gps && ent.gps.inside === false) };
   if (sal && !out[S.me.id]) upd.out = { [S.me.id]: sal.hm };
   const k = day + JSON.stringify(upd);
   if (!Object.keys(upd).length || healed === k) return;
   healed = k; syncDay(day, upd);
 }
+/* Lo que todos leen del día (days/{fecha}.arr) no lleva la hora ni los minutos de tardanza (Alan, 11 dic 2026):
+   late = 0 a tiempo, 1 tarde dentro del comodín, COMODIN_MAX + 1 tarde de más; e = 1 si llegó 10 min antes o más.
+   La hora y los minutos exactos quedan en /marks, que solo leen la persona, sus jefes, Gerencia, Sistemas y planilla. */
+const lateCat = l => !(l > 0) ? 0 : l <= COMODIN_MAX ? 1 : COMODIN_MAX + 1;
+function arrPub(sid, day, hm, late, st, far) {
+  const p = S.staff[sid], h = p ? horDe(p, day) : null, e = !!(h && h.ini && hm && toMin(h.ini) - toMin(hm) >= 10);
+  return { st, late: lateCat(late), far: !!far, ...(e ? { e: 1 } : {}) };
+}
+// Hora real de entrada (de /marks) para quien puede verla; si no está a la mano, la del día (registros viejos)
+const entDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === sid && x.day === day && x.type === 'entrada') || (sid === (S.me || {}).id ? (S.myMarks || []).concat(S.myMarksY || []).find(x => x.day === day && x.type === 'entrada') : null); return m ? m.hm : ((((day === nowParts().day ? S.today : (S.pendDays || {})[day]) || {}).arr || {})[sid] || {}).t || ''; };
+const lateDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === sid && x.day === day && x.type === 'entrada'); return m ? (m.late || 0) : null; };
 async function doMark(type, ok) {
   if (S.busy) return; // evita doble marcaje si tocan dos veces el botón
   const u = S.me, np = nowParts(), hor = horDe(u, np.day), st = S.stores[u.store] || {};
@@ -3347,7 +3383,7 @@ async function doMark(type, ok) {
     b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
     // La hora de llegada del día es la PRIMERA entrada: una segunda entrada no la reemplaza (no vuelve tarde a nadie)
-    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: { t: np.hm, st: u.store, late: lateReal, far: gps.inside === false } };
+    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: arrPub(u.id, np.day, np.hm, lateReal, u.store, gps.inside === false) };
     if (type === 'salida') upd.out = { [u.id]: np.hm };
     if (type === 'almuerzo') upd.lunch = { [u.id]: { o: np.hm } };
     if (type === 'regreso') upd.lunch = { [u.id]: { o: (S.myMarks.filter(x => x.type === 'almuerzo').pop() || {}).hm || '', r: np.hm } };
@@ -3475,7 +3511,10 @@ async function saveCambio() {
   const p = S.staff[sid]; S.busy = true; render();
   try {
     const auto = other && canGrant(sid);
-    await addDoc(C('cambios'), { sid, dept: p.dept, store: p.store, rest, work, mot: mot.trim(), estado: auto ? 'aprobado' : 'pendiente', by: S.me.id, at: serverTimestamp(), ...(auto ? { decidedBy: S.me.id } : {}) });
+    const b = writeBatch(db), ref = doc(C('cambios'));
+    b.set(ref, { sid, dept: p.dept, store: p.store, rest, work, mot: '', estado: auto ? 'aprobado' : 'pendiente', by: S.me.id, at: serverTimestamp(), ...(auto ? { decidedBy: S.me.id } : {}) });
+    motSet(b, ref, { sid, dept: p.dept, rest, mot });
+    await b.commit();
     S.busy = false; S.sheet = null; render(); toast(auto ? 'Descanso movido' : 'Solicitud enviada a tu jefe');
   } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
