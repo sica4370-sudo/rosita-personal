@@ -1,0 +1,32 @@
+# Manda a Conteo D'La Rossa cuántas personas del equipo hay en cada tienda (solo números, sin nombres).
+# Cada 15 minutos de 7:00 a. m. a 9:45 p. m. (Guatemala = UTC-6).
+# Necesita ROSITA_SERVICE_ACCOUNT (ya existe) y CONTEO_SERVICE_ACCOUNT (llave del proyecto conteo-dlarossa).
+name: Personal para Conteo
+on:
+  schedule:
+    - cron: '7,22,37,52 13-23 * * *'
+    - cron: '7,22,37,52 0-3 * * *'
+  workflow_dispatch:
+concurrency:
+  group: conteo-personal
+  cancel-in-progress: false
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: avisos
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: avisos/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+        working-directory: avisos
+      - run: node conteo-personal.js
+        working-directory: avisos
+        env:
+          ROSITA_SERVICE_ACCOUNT: ${{ secrets.ROSITA_SERVICE_ACCOUNT }}
+          CONTEO_SERVICE_ACCOUNT: ${{ secrets.CONTEO_SERVICE_ACCOUNT }}
