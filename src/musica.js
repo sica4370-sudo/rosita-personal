@@ -4,11 +4,29 @@
 // Condiciones de Apple: vista previa solo en streaming, con el crédito y el enlace a Apple Music.
 const API = 'https://itunes.apple.com/search';
 
+// En iPhone (Safari) la lectura directa a veces se bloquea entre sitios; por eso, si falla,
+// se pide lo mismo como <script> (JSONP, que Apple también ofrece con &callback=)
+function jsonp(url, ms = 9000) {
+  return new Promise((ok, mal) => {
+    const cb = 'rtMus' + Date.now() + Math.floor(Math.random() * 1e4), sc = document.createElement('script');
+    const fin = () => { delete window[cb]; sc.remove(); clearTimeout(to); };
+    const to = setTimeout(() => { fin(); mal(new Error('tiempo')); }, ms);
+    window[cb] = j => { fin(); ok(j); };
+    sc.onerror = () => { fin(); mal(new Error('script')); };
+    sc.src = `${url}&callback=${cb}`; document.head.appendChild(sc);
+  });
+}
+async function directo(url, ms = 7000) {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const to = setTimeout(() => ac && ac.abort(), ms);
+  try { const r = await fetch(url, ac ? { signal: ac.signal } : {}); if (!r.ok) throw new Error('itunes ' + r.status); return await r.json(); }
+  finally { clearTimeout(to); }
+}
+
 export async function buscarMusica(q) {
   q = (q || '').trim(); if (q.length < 2) return [];
   const url = `${API}?term=${encodeURIComponent(q)}&media=music&entity=song&limit=8&country=GT`;
-  const r = await fetch(url); if (!r.ok) throw new Error('itunes ' + r.status);
-  const j = await r.json();
+  let j; try { j = await directo(url); } catch (e) { j = await jsonp(url); }
   return (j.results || []).filter(x => x.previewUrl).map(x => ({
     t: (x.trackName || '').slice(0, 80), a: (x.artistName || '').slice(0, 60),
     art: (x.artworkUrl100 || x.artworkUrl60 || '').replace(/^http:/, 'https:'),
