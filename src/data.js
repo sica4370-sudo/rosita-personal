@@ -129,14 +129,29 @@ export function horAsig(p, store) {
   return { id: '@' + p.id, n: esTurnos(hor) && letraDe(a) ? `${TURNOS[letraDe(a)]} · ${store.n || 'su tienda'}` : 'Horario de ' + (store.n || 'su tienda'), asig: a, turno: esTurnos(hor) ? letraDe(a) : null, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: (wd, day) => turnoHoras(hor, a[wd], wd, day) };
 }
 
-// Horario de atención de una tienda (stores/{id}.aten = { 0..6: {ini, fin} | null }): el límite para los horarios del personal.
-// Sin aten la tienda no tiene límite. ¿Caben estas horas en el horario de la tienda ese día? Devuelve el problema o null.
+// Horario de atención de una tienda (stores/{id}.aten = { 0..6: {ini, fin} | null }). Sirve para DETECTAR lo que se
+// registra fuera de él (Alan, 11 dic 2026: no se bloquea, se señala). Sin aten guardado se usa el general que dio Alan:
+// oficina y Salcajá lunes a sábado 7:45–18:00 (domingo cerrado); centros comerciales 9:30–20:00 y viernes y sábado hasta 21:00.
+const P = (ini, fin) => ({ ini, fin });
+export const ATEN_GEN = { 0: null, 1: P('07:45', '18:00'), 2: P('07:45', '18:00'), 3: P('07:45', '18:00'), 4: P('07:45', '18:00'), 5: P('07:45', '18:00'), 6: P('07:45', '18:00') };
+export const ATEN_MALL = { 0: P('09:30', '20:00'), 1: P('09:30', '20:00'), 2: P('09:30', '20:00'), 3: P('09:30', '20:00'), 4: P('09:30', '20:00'), 5: P('09:30', '21:00'), 6: P('09:30', '21:00') };
+export const atenDe = store => !store ? null : store.aten || (store.mall ? ATEN_MALL : ATEN_GEN);
+// Margen: se puede entrar hasta 30 min antes de abrir y salir hasta 30 min después de cerrar
+export const ATEN_MARGEN = 30;
+const aMin = s => { const [h, mm] = s.split(':').map(Number); return h * 60 + mm; };
+// ¿Caben estas horas en el horario de la tienda ese día (con el margen)? Devuelve el problema o null.
 export function fueraAten(store, t, wd) {
-  const a = store && store.aten; if (!a || !t) return null;
+  const a = atenDe(store); if (!a || !t) return null;
   const x = a[wd], n = (store.n || 'La tienda'), dd = DIAS[wd].toLowerCase(), los = /s$/.test(dd) ? dd : dd + 's';
   if (!x) return `${n} está cerrada los ${los}`;
-  const m = s => { const [h, mm] = s.split(':').map(Number); return h * 60 + mm; };
-  if (m(t.ini) < m(x.ini) || m(t.fin) > m(x.fin)) return `${n} abre los ${los} de ${x.ini} a ${x.fin}`;
+  if (aMin(t.ini) < aMin(x.ini) - ATEN_MARGEN || aMin(t.fin) > aMin(x.fin) + ATEN_MARGEN) return `${n} abre los ${los} de ${x.ini} a ${x.fin}`;
+  return null;
+}
+// ¿Esta hora (en minutos) está fuera del horario de la tienda ese día? Devuelve el texto o null.
+export function fueraHora(store, wd, min) {
+  const a = atenDe(store); if (!a) return null; const x = a[wd];
+  if (!x) return 'la tienda está cerrada hoy';
+  if (min < aMin(x.ini) - ATEN_MARGEN || min > aMin(x.fin) + ATEN_MARGEN) return `la tienda abre de ${x.ini} a ${x.fin}`;
   return null;
 }
 // Días especiales y cambios de turno aprobados (en la colección cambios, con rest = la fecha):
