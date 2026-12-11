@@ -13,6 +13,8 @@ service cloud.firestore {
     function canUsers()  { return hasMe() && role() in ['admin', 'sistemas']; }
     function isMgr()     { return hasMe() && role() in ['admin', 'jefe']; }
     function canPost()   { return hasMe() && role() in ['admin', 'jefe', 'encargada', 'fundador', 'sistemas']; }
+    // Videos de TikTok/Instagram en el muro (posts.vid): solo Gerencia y jefes (Alan, 10 dic 2026)
+    function canVideo()  { return hasMe() && role() in ['admin', 'fundador', 'jefe']; }
     function setupDone() { return exists(/databases/$(db)/documents/meta/setup); }
     // Solo durante la configuración inicial (antes de que exista meta/setup)
     function firstRun()  { return signed() && !setupDone(); }
@@ -263,7 +265,7 @@ service cloud.firestore {
       allow read: if hasMe();
       // Todo el personal publica textos y fotos; anuncios y reconocimientos, quienes dirigen
       allow create: if hasMe() && request.resource.data.by == me().sid
-        && (request.resource.data.kind in ['foto', 'texto']
+        && ((request.resource.data.kind in ['foto', 'texto'] && (!('vid' in request.resource.data) || canVideo()))
           || (canPost() && request.resource.data.kind in ['anuncio', 'reco']));
       // "Me comprometo a llegar puntual": cualquiera del equipo, solo a su nombre y con el texto corto
       allow create: if hasMe() && request.resource.data.by == me().sid

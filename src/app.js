@@ -5,6 +5,7 @@ import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/me
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
+import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
 import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
 /* ================== FIREBASE ================== */
@@ -151,6 +152,7 @@ const medioTxt = p => { const h = horP(p); if (!h || !(p.medios || []).length) r
 const role = () => S.me ? S.me.role : null;
 const isAdmin = () => role() === 'admin';
 const isMgr = () => ['admin', 'jefe'].includes(role());
+const canVideo = () => ['admin', 'fundador', 'jefe'].includes(role()); // videos en el muro: solo Gerencia y jefes
 // Todo el personal publica textos y fotos; anuncios y reconocimientos solo quienes dirigen
 const canPost = () => !!S.me;
 const canLead = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].includes(role());
@@ -413,7 +415,7 @@ function badgeGrid(sid) {
   return `<div class="h3">Insignias <span>${b.size} de ${BADGES.length}</span></div><div class="bgrid">${BADGES.map(([k, e, n, d]) => `<div class="bdg ${b.has(k) ? 'on' : ''}" title="${esc(d)}"><div>${e}</div><b>${n}</b><small>${d}</small></div>`).join('')}</div>`;
 }
 let rtimer = null;
-function rerender() { if (S.phase !== 'app' || S.sheet) return; if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
+function rerender() { if (S.phase !== 'app' || S.sheet) return; if (vidBusy()) { S._vidPend = true; return; } if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
 
 /* ================== VISTAS: INGRESO ================== */
 const firma = (cls = '') => `<button class="firma ${cls}" data-about>de <img src="rosita.svg" alt=""> <img class="rlwm" src="wordmark.svg" alt="rosita labs"></button>`;
@@ -774,7 +776,7 @@ function profSheet(sh) {
   const cnt = {}; recos.forEach(x => cnt[x.cat] = (cnt[x.cat] || 0) + 1);
   const n = S.notes[sid], note = n && n.tx && Date.now() - tsMs(n.at) < 864e5 ? n.tx : '', arr = ((S.today || {}).arr || {})[sid];
   const canReco = !me && ['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) && (role() !== 'encargada' || st.store === S.me.store);
-  const thumbs = mine.slice(0, 12).map(x => `<button class="pthumb ${x.kind === 'foto' ? '' : 'tx tb' + ((x.bg || 1))}" data-gopost="${x.id}">${x.kind === 'foto' ? `<img src="${x.img}" alt="" loading="lazy">` : `<span>${esc(snip(x.kind === 'reco' ? '👏 ' + (x.tx || '') : x.tx || '', 50))}</span>`}</button>`).join('');
+  const thumbs = mine.slice(0, 12).map(x => `<button class="pthumb ${x.kind === 'foto' ? '' : 'tx tb' + ((x.bg || 1))}" data-gopost="${x.id}">${x.kind === 'foto' ? `<img src="${x.img}" alt="" loading="lazy">` : `<span>${esc(snip(x.kind === 'reco' ? '👏 ' + (x.tx || '') : x.vid ? '🎬 ' + (x.tx || 'Video') : x.tx || '', 50))}</span>`}</button>`).join('');
   return sheetWrap(`<div class="pfx"><button class="cx pfxx" data-close>✕</button>${sh.back ? '<button class="pback" data-pback>‹ Volver</button>' : ''}
     <div class="pcover"></div><div class="pfav">${av(p, 'xl')}${note ? `<div class="nbub pfnote"><p>${esc(note)}</p></div>` : ''}</div>
     <h3>${esc(p.n || '')}</h3><p class="pfsub">${esc(p.puesto || '')}${isSup(st) ? '' : ` · ${esc(storeN(st.store))}`}</p>
@@ -798,23 +800,64 @@ function openProf(sid) {
 const TBG_N = 6, TBG_MAX = 130;
 function textoSheet(sh) {
   const tx = sh.tx || '', big = sh.bg && tx.length <= TBG_MAX;
-  return sheetWrap(`<h4>✍️ Crear publicación</h4><div class="sub">La ve todo D'La Rossa · escribe <b>@</b> para mencionar a alguien</div>
+  return sheetWrap(`<h4>${sh.vmode ? '🎬 Compartir un video' : '✍️ Crear publicación'}</h4><div class="sub">La ve todo D'La Rossa · ${sh.vmode ? 'pega el enlace de un <b>TikTok</b> o un <b>reel de Instagram</b>' : 'escribe <b>@</b> para mencionar a alguien'}</div>
     <div class="tcomp">${av(S.me)}<div><b>${esc(S.me.n)}</b><small>🌎 Todo D'La Rossa</small></div></div>
-    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?">${esc(tx)}</textarea>`)}
+    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="${sh.vmode ? 'Pega aquí el enlace del video y, si quieres, escribe algo' : `¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?`}">${esc(tx)}</textarea>`)}
+    <div id="tvid" class="tvid">${vidHint(sh)}</div>
     <div class="tbgs"><button data-tbg="0" class="${!sh.bg ? 'on' : ''}" title="Sin fondo">Aa</button>${Array.from({ length: TBG_N }, (_, i) => `<button data-tbg="${i + 1}" class="tb${i + 1} ${sh.bg === i + 1 ? 'on' : ''}"></button>`).join('')}<small id="tbgh">${sh.bg && tx.length > TBG_MAX ? 'El fondo de color es para textos cortos' : ''}</small></div>
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tpub ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publicando…' : 'Publicar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
+// Un enlace de TikTok o Instagram en el texto se guarda aparte (vid) y se quita del texto
+const vidHint = sh => { const f = canVideo() && findVideo(sh.tx || ''); return f ? `🎬 Se verá el video de <b>${VID_NAME[f.v.p]}</b> en el muro. Tiene que ser público.` : sh.vmode ? 'Funciona con videos públicos de TikTok y reels o publicaciones de Instagram.' : ''; };
 async function pubTexto() {
-  const sh = S.sheet, tx = ($('#t_tx') || {}).value.trim(); sh.tx = tx;
-  if (tx.length < 2) { sh.err = 'Escribe algo para publicar'; return render(); }
-  const men = mentionsIn(tx), bg = sh.bg && tx.length <= TBG_MAX ? sh.bg : 0;
+  const sh = S.sheet, raw = ($('#t_tx') || {}).value.trim(); sh.tx = raw;
+  if (raw.length < 2) { sh.err = sh.vmode ? 'Pega el enlace del video' : 'Escribe algo para publicar'; return render(); }
+  const f = canVideo() ? findVideo(raw) : null;
+  if (sh.vmode && !f) { sh.err = 'No reconozco ese enlace. Cópialo con "Compartir → Copiar enlace" en TikTok o Instagram.'; return render(); }
   S.busy = true; render();
+  const vid = f ? await resolveTikTok(f.v) : null, tx = f ? raw.replace(f.url, '').replace(/[ \t]+\n/g, '\n').trim() : raw;
+  const men = mentionsIn(tx), bg = !vid && sh.bg && tx.length <= TBG_MAX ? sh.bg : 0;
   try {
-    const ref = await addDoc(C('posts'), { kind: 'texto', by: S.me.id, tx, men, bg, at: serverTimestamp(), likedBy: {} });
+    const ref = await addDoc(C('posts'), { kind: 'texto', by: S.me.id, tx, men, bg, ...(vid ? { vid } : {}), at: serverTimestamp(), likedBy: {} });
     S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast('Publicado ✨');
     avisar(men.map(to => ({ to, type: 'mention', post: ref.id, tx })));
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo publicar'; render(); }
 }
+// ---- Videos de TikTok / Instagram en el muro: el reproductor oficial se carga solo al tocar ----
+const VID_ON = new Set(); let VID_IO = null;
+const vidFrame = (v, auto) => `<iframe src="${esc(vidSrc(v, auto))}" title="Video de ${VID_NAME[v.p]}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+const vidCover = (id, v) => `<button type="button" class="pvplay" data-vplay="${id}"><span class="pvlogo">${v.p === 'tt' ? '♪ TikTok' : '◎ Instagram'}</span><span class="pvbtn">▶</span><small>Toca para ver el video</small></button>`;
+function vidBox(it) {
+  const v = it.vid, u = vidUrl(v);
+  if (!vidOk(v)) return u ? `<a class="pvlink" href="${esc(u)}" target="_blank" rel="noopener">🎬 Ver el video en ${VID_NAME[v.p] || 'la app'} ↗</a>` : '';
+  const on = VID_ON.has(it.id);
+  return `<div class="pvid ${v.p}${on ? ' on' : ''}" data-vbox="${it.id}">${on ? vidFrame(v, false) : vidCover(it.id, v)}</div>${u ? `<a class="pvopen" href="${esc(u)}" target="_blank" rel="noopener">Abrir en ${VID_NAME[v.p]} ↗</a>` : ''}`;
+}
+const vidEl = id => document.querySelector(`[data-vbox="${id}"]`);
+const vidBusy = () => { for (const id of [...VID_ON]) if (!vidEl(id)) VID_ON.delete(id); return VID_ON.size > 0; };
+function vidStop(id) {
+  VID_ON.delete(id); const box = vidEl(id), it = S.posts.find(x => x.id === id);
+  if (box && it) { box.classList.remove('on'); box.innerHTML = vidCover(id, it.vid); }
+  if (!VID_ON.size && S._vidPend) { S._vidPend = false; S._keepScroll = true; rerender(); }
+}
+function vidPlay(id, btn) {
+  const it = S.posts.find(x => x.id === id), box = btn.closest('.pvid'); if (!it || !box || !vidOk(it.vid)) return;
+  [...VID_ON].filter(x => x !== id).forEach(vidStop); // uno a la vez
+  VID_ON.add(id); box.classList.add('on'); box.innerHTML = vidFrame(it.vid, true); vidWatch();
+}
+// Al salir de la pantalla el video se detiene (vuelve la portada) y el muro se pone al día
+function vidWatch() {
+  if (!('IntersectionObserver' in window)) return;
+  VID_IO = VID_IO || new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && VID_ON.has(e.target.dataset.vbox)) vidStop(e.target.dataset.vbox); }), { threshold: 0 });
+  VID_IO.disconnect(); vidBusy(); VID_ON.forEach(id => { const el = vidEl(id); if (el) VID_IO.observe(el); });
+}
+// Instagram avisa la altura de su reproductor; la usamos para que no quede cortado
+window.addEventListener('message', e => {
+  if (e.origin !== 'https://www.instagram.com') return;
+  let j; try { j = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (er) { return; }
+  const h = j && j.type === 'MEASURE' && +((j.details || {}).height); if (!h) return;
+  document.querySelectorAll('.pvid.ig iframe').forEach(f => { if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(h, 300), 1000) + 'px'; });
+});
 const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
 
 // ---- Avisos al celular (Firebase Cloud Messaging) ----
@@ -918,7 +961,8 @@ function postCard(it) {
     const est = it.res === 'ok' ? `✅ ¡Cumplió! Llegó a las ${esc(it.llego || '')}` : it.para >= hoy ? (yo ? 'Tu equipo te está echando porras 🔥' : 'Dale ánimo con una reacción 🔥') : '';
     body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est ? `<div class="rcat">${est}</div>` : ''}</div>`;
   }
-  if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
+  if (it.kind === 'texto' && it.vid) { badge = `<span class="rt auto">🎬 ${VID_NAME[it.vid.p] || 'Video'}</span>`; body = (it.tx ? `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>` : '') + vidBox(it); }
+  else if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
   if (it.kind === 'foto') { badge = `<span class="rt auto">${esc(it.tag || '📷')}</span>`; body = `<div class="pfoto"><img src="${it.img}" alt="" loading="lazy"></div><div class="pcap" style="padding-top:8px"><b>${esc(first(p.n))}</b> ${nl(it.tx || '')}</div>`; }
   const sub = it.kind === 'foto' ? (it.store === 'fuera' ? `📍 ${esc(it.lugar || 'Otra actividad')}` : `${esc(storeN(it.store))} · ${esc((S.stores[it.store] || {}).city || '')}`) : `${esc(p.puesto || '')}`;
   const cuando = ago(tsMs(it.at)).replace(/^hace /, '');
@@ -2238,7 +2282,7 @@ function sheetHtml() {
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-pinsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'crear') {
     const op = (k, ic, t, s) => `<button class="crow" data-crear2="${k}"><span>${ic}</span><div><b>${t}</b><small>${s}</small></div></button>`;
-    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
+    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${canVideo() ? op('video', '🎬', 'Video de TikTok o Instagram', 'Pega el enlace y se ve aquí en el muro') : ''}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
   }
   if (sh.kind === 'anuncio') {
     const enc = role() === 'encargada';
@@ -2490,6 +2534,7 @@ function render() {
   root.classList.toggle('wide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
+  vidWatch();
   appBadge();
 }
 
@@ -3358,6 +3403,8 @@ document.addEventListener('click', async e => {
   if (d.pushno !== undefined) { try { localStorage.setItem('rp_pushno', String(Date.now() + 7 * 864e5)); } catch (er) { } S._keepScroll = true; render(); return; }
   // muro
   if (d.crear !== undefined) { S.sheet = { kind: 'crear' }; render(); return; }
+  if (d.crear2 === 'video') { S.sheet = { kind: 'texto', vmode: true }; render(); setTimeout(() => { const i = $('#t_tx'); i && i.focus(); }, 60); return; }
+  if (d.vplay) return vidPlay(d.vplay, t);
   if (d.crear2 === 'texto') { S.sheet = { kind: 'texto' }; render(); setTimeout(() => { const i = $('#t_tx'); i && i.focus(); }, 60); return; }
   if (d.crear2) { S.sheet = d.crear2 === 'anuncio' ? { kind: 'anuncio', aud: role() === 'encargada' ? S.me.store : 'all' } : d.crear2 === 'foto' ? { kind: 'foto', tag: FTAGS[0], store: S.me.store } : { kind: 'reco', cat: 'atencion' }; render(); return; }
   if (d.apub !== undefined) {
@@ -3452,7 +3499,7 @@ document.addEventListener('input', e => {
   if (t.classList.contains('pinin')) t.value = t.value.replace(/\D/g, '').slice(0, 4);
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
-  if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; }
+  if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; const tv = $('#tvid'); if (tv) tv.innerHTML = vidHint(sh); }
   if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; }
 });
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
