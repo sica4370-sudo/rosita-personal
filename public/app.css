@@ -647,3 +647,8 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .ti .tbub,.ti .tbub.add{top:auto;bottom:calc(100% - 22px)}
 .ti .tbt{-webkit-line-clamp:5}
 .ti .tbub,.ti .tbub.add{bottom:calc(100% + 2px)}
+/* Botón para elegir reacción con un toque (sirve igual en celular y PC) */
+.pact.igact .rxmore{border:none;background:none;padding:6px 6px;display:flex;align-items:center;gap:0;font-size:21px;line-height:1;color:var(--ink);border-radius:99px}
+.pact.igact .rxmore b{font-size:13px;font-weight:900;margin-left:-3px;margin-top:-12px;color:var(--rosa-dk)}
+.pact.igact .rxmore.on{background:#ffe3f3}
+.pact.igact{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
