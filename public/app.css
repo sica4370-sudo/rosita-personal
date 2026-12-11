@@ -525,7 +525,6 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .ti .tadd{position:absolute;right:0;bottom:0;width:20px;height:20px;border-radius:50%;background:var(--rosa);color:#fff;border:2px solid #fff;display:grid;place-items:center;font-size:14px;line-height:1}
 .tbub{position:absolute;top:-36px;left:50%;transform:translateX(-50%);max-width:92px;background:#fff;border-radius:14px;padding:6px 9px;font-size:11px;font-weight:500;line-height:1.2;color:var(--ink);box-shadow:0 2px 10px #8a2c6a26;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;z-index:1}
 .tbub.add{color:var(--ink-3)}
-.tbub .nrxb{font-style:normal;margin-left:3px}
 
 /* ---- Encabezado del muro: crear + filtro ---- */
 .feedh{margin:8px 0 2px!important}
@@ -619,6 +618,21 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .post>.pact.igact:last-child{margin-bottom:8px}
 .pbody .news .nbar{white-space:nowrap;overflow:hidden;font-size:10.5px;gap:6px}
 .pbody .news .nbar .nd{overflow:hidden;text-overflow:ellipsis}
-.tbub{max-height:calc(2.4em + 12px);word-break:break-word}
-.tbub{width:max-content;max-width:96px}
-.tbub{max-width:78px;padding:0 8px;border-block:6px solid #fff;max-height:calc(2.4em + 12px)}
+/* Ajuste iPhone (10 dic): burbujas de notas centradas sobre su persona, texto en 2 líneas y reacción afuera */
+.trs{padding-top:44px}
+.ti .tbub{top:-40px;left:50%;transform:translateX(-50%);width:max-content;min-width:44px;max-width:84px;padding:6px 9px;display:block;overflow:visible;text-align:center;-webkit-line-clamp:unset}
+.ti .tbub::after{content:'';position:absolute;left:50%;bottom:-4px;width:8px;height:8px;background:#fff;transform:translateX(-50%) rotate(45deg);box-shadow:2px 2px 3px #8a2c6a14}
+.ti .tbt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;position:relative;z-index:1}
+.ti .tbub .nrxb{position:absolute;right:-8px;top:-8px;bottom:auto;font-size:10px;padding:0 4px;z-index:2}
+/* Gerencia: barra corta en vez de la tarjeta grande */
+.supbar{display:flex;align-items:center;gap:10px;background:#fff;border-radius:18px;padding:10px 12px 10px 14px;box-shadow:0 2px 10px -6px #8a2c6a44;margin:10px 0 0}
+.supbar .sbt{flex:1;min-width:0}
+.supbar small{display:block;font-size:12px;color:#8b7b86}
+.supbar b{font-size:15px}
+.supbar em{font-style:normal;color:var(--rosa-dk)}
+.supbar button{border:none;background:#f6eef2;color:var(--ink);border-radius:99px;padding:8px 12px;font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+/* Cumpleaños con el mismo estilo de tarjeta */
+.pbody .g-cumple{margin:0 10px 4px;border-radius:18px;aspect-ratio:auto;min-height:0;padding:22px 18px 18px;gap:6px}
+.feedh .composer .cpic{padding:6px 4px}
+.ti .tbub{max-width:76px;padding:6px 8px;font-size:10.5px}
+.ti .tbub .nrxb{top:auto;bottom:-9px;right:-4px}
