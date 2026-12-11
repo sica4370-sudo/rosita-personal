@@ -36,7 +36,7 @@ export function streak(ctx) {
     const late = a.late || 0, m = d.slice(0, 7);
     if (late <= 0) {
       cur++; clean++; onTime++; days.push({ d, s: 'ok' });
-      const ini = ctx.iniOf(d); if (ini && a.t && toMin(ini) - toMin(a.t) >= 10) early++;
+      const ini = ctx.iniOf(d); if (a.e || (ini && a.t && toMin(ini) - toMin(a.t) >= 10)) early++; // e: llegó temprano (el día ya no guarda la hora)
     } else if (late <= COMODIN_MAX && (used[m] || 0) < COMODINES_MES) {
       used[m] = (used[m] || 0) + 1; cur++; clean = 0; days.push({ d, s: 'com' });
     } else { cur = 0; clean = 0; days.push({ d, s: 'late' }); }

@@ -67,6 +67,23 @@ async function hayTrabajo(meta, G, now, addD) {
   const [staffS, privS] = await Promise.all([db.collection("staff").get(), db.collection("privado").get()]);
   let storesP = null; const getStores = () => (storesP = storesP || db.collection("stores").get());
   const staff = Object.fromEntries(staffS.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+  // Privacidad (dic 2026): lo que todos leen del día (days/{fecha}.arr) no lleva hora ni minutos de tardanza.
+  // La primera vez limpia todo el historial; después, los últimos 3 días (por si un celular con la versión vieja escribió la hora)
+  let diasPriv = (metaS.exists && metaS.data().diasPriv) || 0;
+  try {
+    const cat = l => !(l > 0) ? 0 : l <= 15 ? 1 : 16, desde = new Date(Date.now() - 6 * 3600e3 - 3 * 864e5).toISOString().slice(0, 10);
+    const ds = diasPriv ? await db.collection("days").where(FieldPath.documentId(), ">=", desde).get() : await db.collection("days").get();
+    let n = 0;
+    for (const d of ds.docs) {
+      const arr = d.data().arr || {}, cambia = [];
+      for (const [sid, a] of Object.entries(arr)) if (a && ("t" in a || ![0, 1, 16].includes(a.late || 0))) {
+        const { t, ...resto } = a; cambia.push(new FieldPath("arr", sid), { ...resto, late: cat(a.late || 0) });
+      }
+      if (cambia.length) { await d.ref.update(...cambia); n += cambia.length / 2; }
+    }
+    if (n) console.log("días sin hora ni minutos:", n, "entradas");
+    diasPriv = 1;
+  } catch (e) { console.error("privacidad de días", e.message); }
   // Horarios asignados por la jefa de Ventas con fecha futura: se activan solos al llegar su fecha
   try {
     const listos = Object.values(staff).filter(p => Array.isArray(p.asigN) && p.asigNDesde && p.asigNDesde <= G.day);
@@ -113,11 +130,24 @@ async function hayTrabajo(meta, G, now, addD) {
     const admins = activos.filter(p => p.role === "admin").map(p => p.id);
     const quienDecide = c => { const p = staff[c.sid] || {}; return [...admins, ...(esJefe(p) ? [] : activos.filter(j => j.role === "jefe" && j.dept === p.dept).map(j => j.id))].filter(x => x !== c.sid); };
     const que = c => c.tipo === "permiso" ? `permiso ${nice(c.rest)} · ${c.medio ? MEDIO[c.medio] : "día completo"}` : `descansa ${nice(c.rest)} y trabaja ${nice(c.work)}`;
+    // Motivos viejos (de antes de dic 2026) que aún están en /cambios: pasarlos a cambiosMot, que solo leen quienes deben
+    const viejos = await db.collection("cambios").where("mot", ">", "").get();
+    for (let i = 0; i < viejos.docs.length; i += 200) {
+      const b = db.batch();
+      viejos.docs.slice(i, i + 200).forEach(d => { const c = d.data();
+        b.set(db.doc("cambiosMot/" + d.id), { sid: c.sid, ...(c.con ? { con: c.con } : {}), by: c.by || c.sid, dept: c.dept || "", rest: c.rest || "", mot: String(c.mot).slice(0, 200) });
+        b.update(d.ref, { mot: "" }); });
+      await b.commit();
+    }
+    if (viejos.size) console.log("motivos movidos a cambiosMot:", viejos.size);
     const cs = await db.collection("cambios").where("rest", ">=", addD(G.day, -3)).get();
+    // El motivo vive aparte (cambiosMot/{id}) para que no lo lea todo el personal
+    const mots = Object.fromEntries((await db.collection("cambiosMot").where("rest", ">=", addD(G.day, -3)).get()).docs.map(x => [x.id, x.data().mot]));
+    const conMot = d => { const c = d.data(); return c.mot ? c : { ...c, mot: mots[d.id] || "" }; };
 
     // Avisos según el estado (una sola vez por estado; lo viejo se marca sin avisar)
     for (const d of cs.docs) {
-      const c = d.data(); if (c.av === c.estado) continue;
+      const c = conMot(d); if (c.av === c.estado) continue;
       const fresco = now - ms(c.at) < 48 * 3600e3 || c.estado !== "pendiente";
       if (fresco) {
         const n = nombre(c.sid), link = APP;
@@ -160,7 +190,7 @@ async function hayTrabajo(meta, G, now, addD) {
         const api = async (url, method, body) => { const r = await jwt.request({ url, method, data: body, validateStatus: () => true }); if (r.status >= 300 && !(method === "DELETE" && [404, 410].includes(r.status))) throw new Error(`${r.status} ${JSON.stringify(r.data && r.data.error && r.data.error.message || r.data)}`); return r.data; };
         let n = 0;
         for (const d of cs.docs) {
-          const c = d.data(), quiero = c.estado === "aprobado" && c.rest >= G.day;
+          const c = conMot(d), quiero = c.estado === "aprobado" && c.rest >= G.day;
           if (quiero && !c.gcal) {
             const p = staff[c.sid] || {}, per = c.tipo === "permiso";
             const ev = await api(base, "POST", {
@@ -265,7 +295,9 @@ async function hayTrabajo(meta, G, now, addD) {
       if (v.res === "ok") {
         const p = staff[c.by] || {}, rx = Object.keys(c.likedBy || {});
         const notify = [...new Set([...activos.filter(x => x.store && x.store === p.store).map(x => x.id), ...rx, c.by])];
-        await db.doc("posts/cumplio-" + d.id).set({ kind: "auto", kind2: "cumplio", by: "rosita", src: "personal", who: c.by, comp: d.id, t: v.t, title: `¡${nombre(c.by)} cumplió su compromiso!`, tx: `Se comprometió a llegar puntual y llegó a las ${v.t} 🔥 ¡Así se hace!`, notify, at: FieldValue.serverTimestamp(), likedBy: {} });
+        // La hora de llegada ya no está en el día (privacidad): se toma de su marca de entrada
+        if (!v.t) { const m = await db.collection("marks").where("sid", "==", c.by).where("day", "==", v.dia).where("type", "==", "entrada").limit(1).get(); v.t = m.empty ? "" : m.docs[0].data().hm; }
+        await db.doc("posts/cumplio-" + d.id).set({ kind: "auto", kind2: "cumplio", by: "rosita", src: "personal", who: c.by, comp: d.id, t: v.t || null, title: `¡${nombre(c.by)} cumplió su compromiso!`, tx: `Se comprometió a llegar puntual y llegó${v.t ? ` a las ${v.t}` : " a tiempo"} 🔥 ¡Así se hace!`, notify, at: FieldValue.serverTimestamp(), likedBy: {} });
       }
     }
     return out;
@@ -331,7 +363,7 @@ async function hayTrabajo(meta, G, now, addD) {
   }
   // 5) Permisos y descansos
   const ausHoy = await ausencias();
-  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now }, { merge: true });
+  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now, diasPriv }, { merge: true });
 
   // 4) Limpieza
   for (const [sid, tks] of Object.entries(malos)) { try { await db.doc("privado/" + sid).update(...[...new Set(tks)].flatMap(t => [new FieldPath("tk", t), FieldValue.delete()])); } catch (e) { console.error("limpieza", e.message); } }
