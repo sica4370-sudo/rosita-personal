@@ -7,7 +7,7 @@ import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
 import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual, musFallo, musInicio, MUS_LARGO, MUS_MAX } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
-import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, fueraAten, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, fueraAten, fueraHora, atenDe, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -1133,7 +1133,7 @@ function viewInicio() {
 function viewMarcar() {
   const u = S.me, hor = myHor();
   let h = `<div class="hwrap" style="padding-top:14px">${heroCard()}</div><div style="padding:0 16px">`;
-  h += `<div class="h3">Mi día <span>${niceDate(nowParts().day)}${practica() ? ' · 🧪 práctica' : ''}</span></div><ul class="tl">${S.myMarks.length ? S.myMarks.map(m => `<li style="flex-wrap:wrap"><span class="tm">${m.hm}</span><span style="flex:1">${m.por ? `🔵 Salida · la marcó ${esc(first(dirP(m.por).n || 'Gerencia'))}` : { entrada: '🟢 Entrada', almuerzo: '🍽️ Salió a almorzar', regreso: '↩️ Regresó de almuerzo', salida: '🔵 Salida', extra: '🌙 Inició horas extra', extrafin: '✅ Terminó horas extra' }[m.type]}</span>${m.avance && m.avance.trim() ? `<small style="display:block;width:100%;color:#65676b;padding-left:52px">📝 ${esc(m.avance)}</small>` : ''}${m.type === 'extrafin' && m.extraMin != null ? `<span class="fl ok">${hmin(m.extraMin)}</span>` : ''}${m.gps && m.gps.inside === false ? '<span class="fl amb">fuera de sitio</span>' : m.late ? `<span class="fl warn">+${m.late} min</span>` : m.type === 'entrada' && fixedIn(horP(u)) ? '<span class="fl ok">a tiempo</span>' : ''}</li>`).join('') : '<li class="empty">Todavía no marcaste hoy.</li>'}</ul>`;
+  h += `<div class="h3">Mi día <span>${niceDate(nowParts().day)}${practica() ? ' · 🧪 práctica' : ''}</span></div><ul class="tl">${S.myMarks.length ? S.myMarks.map(m => `<li style="flex-wrap:wrap"><span class="tm">${m.hm}</span><span style="flex:1">${m.por ? `🔵 Salida · la marcó ${esc(first(dirP(m.por).n || 'Gerencia'))}` : { entrada: '🟢 Entrada', almuerzo: '🍽️ Salió a almorzar', regreso: '↩️ Regresó de almuerzo', salida: '🔵 Salida', extra: '🌙 Inició horas extra', extrafin: '✅ Terminó horas extra' }[m.type]}</span>${m.avance && m.avance.trim() ? `<small style="display:block;width:100%;color:#65676b;padding-left:52px">📝 ${esc(m.avance)}</small>` : ''}${m.type === 'extrafin' && m.extraMin != null ? `<span class="fl ok">${hmin(m.extraMin)}</span>` : ''}${m.fh ? '<span class="fl amb">fuera de horario</span>' : ''}${m.gps && m.gps.inside === false ? '<span class="fl amb">fuera de sitio</span>' : m.late ? `<span class="fl warn">+${m.late} min</span>` : m.type === 'entrada' && fixedIn(horP(u)) ? '<span class="fl ok">a tiempo</span>' : ''}</li>`).join('') : '<li class="empty">Todavía no marcaste hoy.</li>'}</ul>`;
   h += `<div class="h3">Mi horario</div><div class="note" style="margin-top:0">${hor && hor.temporal ? '<b>Solo entrada y salida</b><br>Mientras se asignan los horarios, no tienes hora fija: marca tu entrada al llegar y tu salida al irte.' : hor && hor.asig ? miAsigTxt(u, hor) : hor && hor.flex ? `<b>${esc(hor.n)}</b> · horario flexible<br>${hor.flexIni ? `Entrada fija a las <b>${hor.ini}</b> (tolerancia ${hor.tol ?? 5} min). Salida libre y días variados.` : 'Sin hora ni días fijos: marca cuando empieces y cuando termines.'}` : hor ? `<b>${esc(hor.n)}</b> · ${hor.ini}–${hor.fin}${LUNCH_ON && hor.lunch ? ` · almuerzo ${hor.lunch} min` : ''}<br>Días: ${hor.dias.map(d => DIAS_C[d]).join(', ')}${medioTxt(u) ? `<br>${medioTxt(u)}` : ''}<br>Descanso: <b>${u.descanso >= 0 ? DIAS[u.descanso] : 'según horario'}</b>` : 'Sin horario asignado'}</div>`;
   const mEsp = S.cambios.filter(c => c.tipo === 'especial' && c.estado === 'aprobado' && c.sid === u.id && c.rest >= nowParts().day).sort((a, b) => a.rest.localeCompare(b.rest));
   if (mEsp.length) h += `<div class="h3">⭐ Mis días especiales</div><div class="note mias" style="margin-top:0">${mEsp.map(c => `<div class="esp"><span>${niceDate(c.rest)}</span><b>${rango(c)}</b></div>`).join('')}</div>`;
@@ -2115,12 +2115,12 @@ async function hcTienda(ids, hor, extra, txt) {
 const tPar = (id, lbl, t) => `<div class="tpar"><span>${lbl}</span><input id="${id}i" class="fin" type="time" value="${(t || {}).ini || ''}"><em>a</em><input id="${id}f" class="fin" type="time" value="${(t || {}).fin || ''}"></div>`;
 const vIn = id => ($('#' + id) || {}).value || '';
 function leePar(a, lbl, req) { const i = vIn(a + 'i'), f = vIn(a + 'f'); if (!i && !f) { if (req) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); return null; } if (!i || !f) throw new Error(`${lbl}: pon la hora de entrar y la de salir`); if (toMin(f) <= toMin(i)) throw new Error(`${lbl}: la salida debe ser después de la entrada`); return { ini: i, fin: f }; }
-// Horario de atención: lo que queda fuera no se guarda (Gerencia sí puede, con aviso)
-const atenTxt = st => 'Abre ' + diasTxt(st.aten).replace(/cerrado/, 'cerrada');
+// Horario de atención: lo que queda fuera se guarda igual, con aviso
+const atenTxt = st => 'Abre ' + diasTxt(atenDe(st)).replace(/cerrado/, 'cerrada');
 function revisaAten(xs) {
-  const malos = [...new Set(xs.filter(Boolean))]; if (!malos.length) return true;
-  if (isAdmin()) { toast('Ojo: ' + malos[0] + '. Se guardó igual porque eres Gerencia.'); return true; }
-  throw new Error(malos[0] + '. Ajusta las horas o pídele a Gerencia que cambie el horario de la tienda.');
+  // Solo avisa: lo que queda fuera del horario de la tienda se guarda igual y se señala (no se bloquea)
+  const malos = [...new Set(xs.filter(Boolean))]; if (malos.length) toast('Ojo: ' + malos[0] + '. Se guardó igual y queda señalado como fuera de horario.');
+  return true;
 }
 const subApr = () => isAdmin() ? 'Se aplica al guardar' : 'Gerencia lo aprueba antes de aplicarse';
 const btnApr = (attr, l) => `<button class="wide" ${attr} ${S.busy ? 'disabled' : ''}>${isAdmin() ? 'Guardar' : l || 'Enviar a Gerencia'}</button><button class="wide ghost" data-close>Cancelar</button>`;
@@ -2560,10 +2560,10 @@ function viewLive() {
       const pm = (S.liveMarks || []).filter(m => m.sid === p.id), xo = openExtra(pm), xm = extraMin(pm, day);
       let chip;
       if (!w) { const r = restReason(p, hor, day, S.cambios); chip = `<span class="st p">${r.k === 'permiso' ? '📝 permiso' : r.k === 'cambio' ? '🔁 descanso movido' : 'descansa'}</span>`; }
-      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a && entDe(p.id, day) ? `${entDe(p.id, day)} → ` : ''}salió ${out[p.id]}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
+      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a && entDe(p.id, day) ? `${entDe(p.id, day)} → ` : ''}salió ${out[p.id]}${pm.some(m => m.day === day && m.fh) ? ' · 🕐 fuera de horario' : ''}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
       else if (lunch[p.id] && !lunch[p.id].r) chip = `<span class="st y">almuerzo ${lunch[p.id].o}</span>`;
       else if (permFuera(pm, day)) chip = `<span class="st y">📝 permiso desde ${permFuera(pm, day).hm}</span>`;
-      else if (a) { const lm = lateDe(p.id, day); chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${entDe(p.id, day) || 'llegó'}${!fixedIn(hor) ? '' : a.late > 0 ? (lm > 0 ? ` · +${lm} min` : ' · tarde') : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`; }
+      else if (a) { const lm = lateDe(p.id, day); chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${entDe(p.id, day) || 'llegó'}${!fixedIn(hor) ? '' : a.late > 0 ? (lm > 0 ? ` · +${lm} min` : ' · tarde') : ' ✓'}${a.far ? ' · 📍fuera' : ''}${a.fh || pm.some(m => m.day === day && m.fh) ? ' · 🕐 fuera de horario' : ''}</span>`; }
       else if (hor && hor.flex) chip = `<span class="st p">${hor.temporal ? 'aún no marca' : 'flexible · no ha marcado'}</span>`;
       else chip = miss.includes(p) ? '<span class="st" style="background:var(--warn-bg);color:var(--warn)">sin marcar</span>' : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
       if (xo) chip = `<span class="st b">🌙 extra desde ${xo.hm}</span>`;
@@ -2615,7 +2615,7 @@ async function libreGuardar() {
 function viewStores() {
   const st = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   return `<div class="note" style="margin:0 0 12px">Para verificar que la gente marque desde su tienda, guarda la <b>ubicación de cada tienda</b>: ve a la tienda, abre aquí la tienda y toca <b>Usar mi ubicación actual</b>.</div>` +
-    st.map(s => `<button class="urow" data-sedit="${s.id}"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${esc(s.city || '')}${s.mall ? ' · centro comercial' : ''} · ${s.lat ? `📍 ubicación guardada (${s.radius || 150} m)` : '<span style="color:var(--amber)">sin ubicación</span>'}${s.aten ? `<br>🕐 ${esc(atenTxt(s))}` : ''}</small></div>${ico('edit')}</button>`).join('') + `<button class="wide ghost" data-snew style="margin-top:12px">＋ Nueva tienda</button>`;
+    st.map(s => `<button class="urow" data-sedit="${s.id}"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${esc(s.city || '')}${s.mall ? ' · centro comercial' : ''} · ${s.lat ? `📍 ubicación guardada (${s.radius || 150} m)` : '<span style="color:var(--amber)">sin ubicación</span>'}<br>🕐 ${esc(atenTxt(s))}${s.aten ? '' : ' (general)'}</small></div>${ico('edit')}</button>`).join('') + `<button class="wide ghost" data-snew style="margin-top:12px">＋ Nueva tienda</button>`;
 }
 // Quién puede dar o aprobar permisos/descansos de una persona: Gerencia a cualquiera (menos a sí misma);
 // un jefe solo a la gente de su departamento que no sea jefe, y nunca a sí mismo.
@@ -2869,8 +2869,8 @@ function storeSheet(sh) {
   <label class="lbl">O pega coordenadas / enlace de Google Maps</label><div style="display:flex;gap:8px"><input id="s_ll" class="fin" style="flex:1;margin:0" placeholder="14.8347, -91.5181"><button class="wide ghost" data-sll style="margin:0;width:auto;padding:0 14px">Usar</button></div>
   <div class="rsmall" style="margin:4px 0 8px">En Google Maps mantén presionado el punto de la tienda y copia los números que aparecen arriba.</div>
   <label class="lbl">Radio permitido para marcar (metros)</label><input id="s_r" class="fin" type="number" min="30" step="10" value="${s.radius || 150}">
-  <div class="h3" style="margin:14px 0 2px;font-size:14px">🕐 Horario de atención</div><div class="rsmall" style="margin:0 0 4px">Es la guía de la tienda, no el horario de cada persona. Ningún horario, turno ni día especial puede quedar fuera de estas horas, y fuera de ellas no se puede marcar entrada (desde 30 min antes de abrir). Deja vacío el día en que está cerrada.</div>
-  ${SEMANA.map(wd => tPar('sa' + wd, DIAS[wd], (s.aten || {})[wd])).join('')}
+  <div class="h3" style="margin:14px 0 2px;font-size:14px">🕐 Horario de atención</div><div class="rsmall" style="margin:0 0 4px">Es la guía de la tienda, no el horario de cada persona. Lo que se marque o se asigne fuera de estas horas (con 30 min de margen antes de abrir y después de cerrar) queda señalado para Gerencia. Deja vacío el día en que está cerrada.</div>
+  ${SEMANA.map(wd => tPar('sa' + wd, DIAS[wd], (atenDe(s) || {})[wd])).join('')}
   ${!s.mall && sh.id !== 'of' ? `<label class="chk"><input type="checkbox" id="s_atodas"> Usar este horario de atención en todas las tiendas de Salcajá</label>` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-ssave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
@@ -3406,11 +3406,6 @@ async function doMark(type, ok) {
   if (type === 'salida' && salBloq() > 0) { toast(`Acabas de marcar tu entrada. Podrás marcar tu salida en ${salBloq()} min 🔒`); return; }
   if (type === 'salida' && !ok && salTemprana(hor)) { S.sheet = { kind: 'salconf', tx: salTemprana(hor), at: Date.now() }; render(); return; }
   if (type === 'salida' && hor && hor.flex && !hor.temporal && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
-  // Tienda cerrada: no se marca entrada fuera de su horario de atención (desde 30 min antes de abrir), salvo un día especial aprobado
-  if (type === 'entrada' && !free && st.aten && !(diaCambio(u, np.day, S.cambios) || {}).ini) {
-    const x = st.aten[new Date(np.day + 'T12:00:00').getDay()];
-    if (!x || np.min < toMin(x.ini) - 30 || np.min >= toMin(x.fin)) { toast(x ? `${st.n} abre hoy de ${x.ini} a ${x.fin}: a esta hora no se puede marcar entrada` : `${st.n} está cerrada hoy. Si te toca trabajar, pídele a tu jefa que registre el día especial`); return; }
-  }
   if (type === 'entrada' && !ok && needsExtraAut(u) && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
   S.busy = true; render();
   const g = await geo();
@@ -3419,14 +3414,16 @@ async function doMark(type, ok) {
   // En la semana de práctica no se bloquea por distancia fuera de oficina: se marca igual y la distancia queda registrada
   if (!free && gps.inside === false && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
+  // Fuera del horario de la tienda: se deja marcar, pero la marca queda señalada (fh) para Gerencia
+  const fh = !free && S.stores[u.store] && !(diaCambio(u, np.day, S.cambios) || {}).ini && fueraHora(S.stores[u.store], new Date(np.day + 'T12:00:00').getDay(), np.min);
   const lateReal = late > 0 ? np.min - toMin(hor.ini) : 0, avance = type === 'salida' && typeof ok === 'string' ? ok.trim().slice(0, 300) : '';
   try {
     const b = writeBatch(db);
     const xo = type === 'extrafin' ? openExtra([...(S.myMarksY || []), ...S.myMarks]) : null, xmin = xo ? (xo.day === np.day ? 0 : 1440) + np.min - xo.min : 0;
-    b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
+    b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(fh ? { fh: 1 } : {}), ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
     // La hora de llegada del día es la PRIMERA entrada: una segunda entrada no la reemplaza (no vuelve tarde a nadie)
-    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: arrPub(u.id, np.day, np.hm, lateReal, u.store, gps.inside === false) };
+    if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: { ...arrPub(u.id, np.day, np.hm, lateReal, u.store, gps.inside === false), ...(fh ? { fh: 1 } : {}) } };
     if (type === 'salida') upd.out = { [u.id]: np.hm };
     if (type === 'almuerzo') upd.lunch = { [u.id]: { o: np.hm } };
     if (type === 'regreso') upd.lunch = { [u.id]: { o: (S.myMarks.filter(x => x.type === 'almuerzo').pop() || {}).hm || '', r: np.hm } };

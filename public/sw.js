@@ -1,5 +1,5 @@
 // Rosita Talento · service worker: la app abre aunque la señal esté mala
-const CACHE = 'rosita-talento-9197681c12';
+const CACHE = 'rosita-talento-e3e40c6378';
 const SHELL = ['./', 'index.html', 'app.js', 'base.css', 'app.css', 'rosita.svg', 'wordmark.svg', 'wordmark-dark.svg', 'manifest.json', 'icon-192.png', 'rosita-labs-intro.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
