@@ -326,9 +326,9 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .placsel{border:1px solid #e3e3e8;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;background:#fff}
 /* ===== Teléfono y PC ===== */
 @media (min-width:900px){
-  #app.screen.wide{max-width:1320px}
-  #app.screen.wide .gtabs{padding-left:24px;padding-right:24px}
-  #app.screen.wide .gbody{max-width:980px;margin:0 auto;width:100%;box-sizing:border-box}
+  #app.screen.gwide{max-width:1320px}
+  #app.screen.gwide .gtabs{padding-left:24px;padding-right:24px}
+  #app.screen.gwide .gbody{max-width:980px;margin:0 auto;width:100%;box-sizing:border-box}
   #app.screen.wplan .gbody{max-width:none;padding:0}
   #app.screen.wplan .plwrap{padding:16px 24px 24px}
   .plhead{display:flex;align-items:center;gap:20px}.plhead .plmes{margin:0;min-width:280px}.plhead .plk{flex:1;grid-template-columns:repeat(4,1fr);margin:0}
@@ -716,3 +716,11 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 .ideas.nemos{justify-content:center}
 .ncomp.ver{margin-top:4px;margin-bottom:10px}
 .ncomp.ver .nthink{padding:16px 20px}
+
+/* Gestión (11 dic): fondo blanco y a lo ancho, sin el margen del muro. La clase del contenedor es gwide (antes "wide", que chocaba con el botón .wide y le metía relleno a toda la app) */
+.sbody.gest{background:#fff}
+.sbody.gest>*{margin-left:0!important;margin-right:0!important}
+.sbody.gest .urow>div{min-width:0}
+.sbody.gest .ptosel{font-size:15px;padding-right:28px}
+@media (min-width:900px){#app.screen.gwide .sbody.gest>.gbody{margin-left:auto!important;margin-right:auto!important}}
+@media (max-width:600px){.plbar{flex-wrap:wrap}.plbar>span:first-child{flex:1 1 100%}}
