@@ -636,3 +636,14 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .feedh .composer .cpic{padding:6px 4px}
 .ti .tbub{max-width:76px;padding:6px 8px;font-size:10.5px}
 .ti .tbub .nrxb{top:auto;bottom:-9px;right:-4px}
+/* Notas completas (10 dic): burbujas más anchas, hasta 4 líneas (la nota tiene máx. 60 letras); al tocarla se abre entera */
+.trs{padding-top:72px;gap:4px}
+.ti{width:88px}
+.ti>span{max-width:84px}
+.ti .tbub{top:-66px;max-width:88px;padding:6px 8px;font-size:11px;line-height:1.22}
+.ti .tbub.add{top:-40px}
+.ti .tbt{-webkit-line-clamp:4}
+.trs{padding-top:84px}
+.ti .tbub,.ti .tbub.add{top:auto;bottom:calc(100% - 22px)}
+.ti .tbt{-webkit-line-clamp:5}
+.ti .tbub,.ti .tbub.add{bottom:calc(100% + 2px)}
