@@ -5,6 +5,7 @@ import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/me
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
+import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
 import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
@@ -551,6 +552,25 @@ function notesRow() {
   return `<div class="notes">${one({ ...u, photo: S.me.photo }, true, mine)}${others.map(p => one(p, false, S.notes[p.id])).join('')}</div>`;
 }
 // Muro: una sola fila estilo historias con las notas del día y quién ya llegó (con su fueguito de racha)
+// ---- Música en las notas ----
+const musCard = (m, opts = {}) => m ? `<div class="mcard ${opts.big ? 'big' : ''}"><img src="${esc(m.art)}" alt="" loading="lazy"><div class="mct"><b>${esc(m.t)}</b><small>${esc(m.a)}</small></div><button class="mplay ${musSonando() && musActual() === m.p ? 'on' : ''}" data-mplay="${esc(opts.who || '')}" title="Escuchar">${musSonando() && musActual() === m.p ? '❚❚' : '▶'}</button>${opts.quit ? '<button class="mquit" data-mquit title="Quitar">✕</button>' : ''}</div>` : '';
+const musCredit = m => m && m.u ? `<div class="mcred"><a href="${esc(m.u)}" target="_blank" rel="noopener">Escuchar completa en Apple Music ↗</a><span>Vista previa cortesía de Apple Music</span></div>` : '';
+let MUS_T = null;
+function musRefresh() { if (S.sheet && ["nota", "vernota"].includes(S.sheet.kind)) { const el = $("#mbox"); if (el && !$("#m_q")) el.innerHTML = musBox(); } }
+function musBox() {
+  const sh = S.sheet; if (!sh) return '';
+  if (sh.kind === 'vernota') { const n = S.notes[sh.id] || {}; return n.mus ? musCard(n.mus, { big: true, who: sh.id }) + musCredit(n.mus) : ''; }
+  if (sh.mus) return musCard(sh.mus, { quit: true, who: 'yo' });
+  if (!sh.msearch) return '<button class="madd" data-mbuscar>🎵 Agregar música</button>';
+  return `<input id="m_q" class="fin" placeholder="Busca una canción o artista" autocomplete="off" value="${esc(sh.mq || '')}"><div id="mres" class="mres">${musRes()}</div>`;
+}
+const musRes = () => { const sh = S.sheet; if (!sh || !sh.msearch) return ''; if (sh.merr) return '<div class="sub" style="margin:8px 2px">No se pudo buscar. Revisa tu internet.</div>'; if (sh.mbusy) return '<div class="sub" style="margin:8px 2px">Buscando…</div>';
+  return (sh.mlist || []).map((m, i) => `<button class="mrow" data-mpick="${i}"><img src="${esc(m.art)}" alt="" loading="lazy"><span><b>${esc(m.t)}</b><small>${esc(m.a)}</small></span><i>＋</i></button>`).join('') || (sh.mq && sh.mq.length > 1 ? '<div class="sub" style="margin:8px 2px">Sin resultados</div>' : ''); };
+function musBuscar(q) {
+  const sh = S.sheet; sh.mq = q; clearTimeout(MUS_T);
+  MUS_T = setTimeout(async () => { sh.mbusy = true; sh.merr = false; const r0 = $('#mres'); if (r0) r0.innerHTML = musRes();
+    try { sh.mlist = await buscarMusica(q); } catch (e) { sh.merr = true; } sh.mbusy = false; if (S.sheet === sh) { const r = $('#mres'); if (r) r.innerHTML = musRes(); } }, 400);
+}
 function trayRow() {
   const u = S.me, now = Date.now(), day = nowParts().day, arr = (S.today || {}).arr || {}, sup = isSup();
   const alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
@@ -562,7 +582,7 @@ function trayRow() {
   const ord = ids.map(dirP).sort((a, b) => sc(b) - sc(a) || ((arr[b.id] || {}).t || '').localeCompare((arr[a.id] || {}).t || ''));
   const total = new Set([...gente.map(p => p.id), ...vino]).size, llegaron = vino.length;
   const one = (p, me, n) => { const f = fuegoDe(p.id), lleg = me || arr[p.id];
-    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub"><span class="tbt">${esc(n.tx)}</span>${noteRxBadge(n)}</div>` : me ? '<div class="tbub add"><span class="tbt">Tu nota…</span></div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
+    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${n.mus ? `<span class="tmus"><i class="eq"><b></b><b></b><b></b></i>${esc(n.mus.t)}</span>` : ''}<span class="tbt">${esc(n.tx)}</span>${noteRxBadge(n)}</div>` : me ? '<div class="tbub add"><span class="tbt">Tu nota…</span></div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
   return `<div class="tray"><div class="trh">☀️ <b>${sup ? "D'La Rossa" : esc(storeN(u.store))} hoy</b><span>${llegaron ? `${llegaron} de ${total} ya llegaron` : 'Todavía no llega nadie'}</span></div>
     <div class="trs">${one({ ...u, photo: S.me.photo }, true, mine)}${ord.map(p => one(p, false, alive(S.notes[p.id]) ? S.notes[p.id] : null)).join('')}</div></div>`;
 }
@@ -2331,10 +2351,12 @@ function sheetHtml() {
   }
   if (sh.kind === 'nota') {
     const n0 = S.notes[S.me.id], n = n0 && n0.tx ? n0 : null, v = sh.tx ?? (n && Date.now() - tsMs(n.at) < 864e5 ? n.tx : '');
+    if (sh.mus === undefined) sh.mus = n && n.mus && Date.now() - tsMs(n.at) < 864e5 ? n.mus : null;
     return sheetWrap(`<h4>Tu nota</h4><div class="sub">La ve todo D'La Rossa durante 24 horas. Máximo 60 letras.</div>
     <div class="npreview"><div class="nbub big"><p id="nprev">${v ? esc(v) : '¿Qué está pasando?'}</p></div>${av(S.me)}</div>
     <div style="position:relative"><input id="n_tx" maxlength="60" class="fin" value="${esc(v)}" placeholder="Comparte algo corto con el equipo" autocomplete="off" style="padding-right:52px"><span id="ncount" class="ncount">${v.length}/60</span></div>
-    <div class="ideas" style="margin:4px 0 12px">${NEMO.map(e => `<button data-nemo="${e}">${e}</button>`).join('')}</div>
+    <div class="ideas" style="margin:4px 0 8px">${NEMO.map(e => `<button data-nemo="${e}">${e}</button>`).join('')}</div>
+    <div id="mbox" class="mbox">${musBox()}</div>
     ${n && Object.keys(n.rx || {}).length ? `<div class="h3" style="margin:4px 0 6px">Reacciones a tu nota</div><div class="nrxlist">${noteRxList(n)}</div>` : ''}
     <button class="wide" data-nsave>Compartir nota</button>${n ? '<button class="wide ghost" data-ndel>Borrar mi nota</button>' : '<button class="wide ghost" data-close>Cancelar</button>'}`);
   }
@@ -2351,6 +2373,7 @@ function sheetHtml() {
   if (sh.kind === 'vernota') {
     const p = dirP(sh.id), n = S.notes[sh.id];
     return sheetWrap(`<div style="text-align:center"><div class="npreview"><div class="nbub big"><p>${esc(n.tx)}</p></div>${av(p)}</div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
+    <div id="mbox" class="mbox" style="text-align:left">${musBox()}</div>
     <div class="nrxbar">${RX.map(([e, l]) => `<button data-nrx="${e}" class="${(n.rx || {})[S.me.id] === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>
     ${Object.keys(n.rx || {}).length ? `<div class="sub" style="margin:2px 0 0">${Object.keys(n.rx).length} ${Object.keys(n.rx).length === 1 ? 'reacción' : 'reacciones'}</div>` : ''}
     <button class="peek" data-prof="${sh.id}">Ver perfil</button>${isAdmin() || canGrant(sh.id) ? '<button class="peek" data-nhide style="color:var(--warn)">Ocultar esta nota</button>' : ''}<button class="wide ghost" data-close>Cerrar</button></div>`);
@@ -2533,6 +2556,7 @@ async function savePermiso() {
 /* ================== RENDER ================== */
 function render() {
   const root = $('#app');
+  if (!(S.sheet && ['nota', 'vernota'].includes(S.sheet.kind))) pararMusica();
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
   if (S.phase === 'error') { root.innerHTML = `<div class="body" style="padding:40px 20px;text-align:center"><img src="rosita.svg" style="width:80px"><p>${esc(S.err)}</p><button class="wide" onclick="location.reload()">Reintentar</button></div>`; return; }
   if (S.phase === 'setup') { root.innerHTML = viewSetup() + sheetHtml(); return; }
@@ -3475,9 +3499,13 @@ document.addEventListener('click', async e => {
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
   if (d.clap) { const it = S.posts.find(x => x.id === d.clap); it.claps = (it.claps || 0) + 1; S._keepScroll = true; render(); toast('👏 Aplaudiste'); try { await updateDoc(D('posts', d.clap), { claps: it.claps }); } catch (er) { } return; }
   if (d.pdel) { if (!confirmDel()) return; try { await deleteDoc(D('posts', d.pdel)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }
-  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); i && i.focus(); }, 50); return; }
+  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const mm = d.note !== S.me.id && (S.notes[d.note] || {}).mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); i && i.focus(); }, 50); return; }
+  if (d.mbuscar !== undefined) { S.sheet.msearch = true; $('#mbox').innerHTML = musBox(); const i = $('#m_q'); i && i.focus(); return; }
+  if (d.mpick !== undefined) { const m = (S.sheet.mlist || [])[+d.mpick]; if (!m) return; S.sheet.mus = m; S.sheet.msearch = false; tocarMusica(m, musRefresh); $('#mbox').innerHTML = musBox(); return; }
+  if (d.mquit !== undefined) { pararMusica(); S.sheet.mus = null; $('#mbox').innerHTML = musBox(); return; }
+  if (d.mplay !== undefined) { const m = S.sheet && (S.sheet.kind === 'vernota' ? (S.notes[S.sheet.id] || {}).mus : S.sheet.mus); tocarMusica(m, musRefresh); return; }
   if (d.nemo) { const i = $('#n_tx'); if (i.value.length + d.nemo.length <= 60) i.value = (i.value + ' ' + d.nemo).trim(); i.dispatchEvent(new Event('input', { bubbles: true })); return; }
-  if (d.nsave !== undefined) { const v = $('#n_tx').value.trim(); if (!v) return toast('Escribe tu nota'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
+  if (d.nsave !== undefined) { const mus = S.sheet && S.sheet.mus; let v = $('#n_tx').value.trim(); if (!v && mus) v = '🎵'; if (!v) return toast('Escribe tu nota o agrega música'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); pararMusica(); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), mus: mus || deleteField(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
   if (d.nrx) { const id = S.sheet && S.sheet.id, n = id && S.notes[id]; if (!n) return;
     const off = (n.rx || {})[S.me.id] === d.nrx, rx = { ...(n.rx || {}) }; if (off) delete rx[S.me.id]; else rx[S.me.id] = d.nrx; n.rx = rx; render();
     try { await updateDoc(D('notes', id), { [`rx.${S.me.id}`]: off ? deleteField() : d.nrx }); if (!off) toast(`Reaccionaste ${d.nrx} a la nota de ${first(dirP(id).n)}`); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
@@ -3485,7 +3513,7 @@ document.addEventListener('click', async e => {
   if (d.bio !== undefined) { S.sheet = { kind: 'bio' }; render(); setTimeout(() => { const i = $('#b_tx'); i && i.focus(); }, 50); return; }
   if (d.bsave !== undefined || d.bdel !== undefined) { const v = d.bdel !== undefined ? '' : $('#b_tx').value.trim().slice(0, 80);
     try { await setDoc(D('notes', S.me.id), { bio: v || deleteField() }, { merge: true }); S.notes[S.me.id] = { ...(S.notes[S.me.id] || {}), bio: v }; S.sheet = null; render(); toast(v ? 'Frase guardada ✨' : 'Frase quitada'); } catch (er) { console.error(er); toast('No se pudo guardar'); } return; }
-  if (d.ndel !== undefined) { try { await setDoc(D('notes', S.me.id), { tx: deleteField(), at: deleteField(), rx: deleteField() }, { merge: true }); S.sheet = null; render(); } catch (er) { } return; }
+  if (d.ndel !== undefined) { try { await setDoc(D('notes', S.me.id), { tx: deleteField(), at: deleteField(), rx: deleteField(), mus: deleteField() }, { merge: true }); S.sheet = null; render(); } catch (er) { } return; }
   if (d.nhide !== undefined) { try { await deleteDoc(D('notes', S.sheet.id)); S.sheet = null; render(); toast('Nota ocultada'); } catch (er) { toast('No se pudo ocultar'); } return; }
   if (d.story) return openProf(d.story);
 });
@@ -3535,6 +3563,7 @@ let delArm = 0; function confirmDel() { if (Date.now() - delArm < 3000) return t
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'whoq') { S.q = t.value; filterWho(); }
+  if (t.id === 'm_q' && S.sheet) { musBuscar(t.value); }
   if (t.id === 'n_tx') { $('#ncount').textContent = t.value.length + '/60'; $('#nprev').textContent = t.value || '¿Qué está pasando?'; S.sheet.tx = t.value; }
   if (t.classList.contains('pinin')) t.value = t.value.replace(/\D/g, '').slice(0, 4);
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
