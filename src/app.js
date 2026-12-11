@@ -3,6 +3,7 @@ import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, si
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath, getCountFromServer } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
+import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
 import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
@@ -247,6 +248,9 @@ function startListeners() {
     : (ids => ids.length ? query(C('marks'), where('sid', 'in', ids), where('day', 'in', [yday, day])) : null)(teamGente().map(p => p.id).slice(0, 30));
   if (!liveQ) S.liveMarks = [];
   if (liveQ) S.unsub.push(onSnapshot(liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
+  // Visitas a tiendas (quien visita, Gerencia y fundadores): las de los últimos 7 días
+  S.visitas = [];
+  if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('visitas', e)));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
@@ -851,6 +855,7 @@ function pushCard(inBell) {
 function handleDeep() {
   const d = S.deep; if (!d || S.phase !== 'app') return;
   if (d.b) { S.deep = null; cleanUrl(); return openBell(); }
+  if (d.v) { S.deep = null; cleanUrl(); return visDeep(d.v); }
   if (!d.p) { S.deep = null; return; }
   if (!S.posts.find(x => x.id === d.p)) { if (S.posts.length && (d.tries = (d.tries || 0) + 1) > 3) S.deep = null; return; }
   S.deep = null; cleanUrl(); d.c ? openComs(d.p) : goPost(d.p);
@@ -946,7 +951,7 @@ function practicaCard() {
 }
 function viewInicio() {
   const u = S.me;
-  let h = notesRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + rachaCard();
+  let h = notesRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + visitaCard() + codigoCard() + rachaCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
   h += tiendaHoy();
@@ -1911,6 +1916,7 @@ function gestionTabs() {
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isAdmin()) t.push(['extras', 'Horas extra']);
   if (isMgr()) t.push(['camb', 'Descansos']);
+  if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
   return t;
@@ -1921,7 +1927,7 @@ function viewGestion() {
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
   let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}${k === 'asig' && hcPendCount() ? ` <i>${hcPendCount()}</i>` : ''}${k === 'people' && preqPend().length ? ` <i>${preqPend().length}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras, asig: viewAsig, puestos: viewPuestos })[S.sub]();
+  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras, asig: viewAsig, puestos: viewPuestos, visitas: viewVisitas })[S.sub]();
   return h + `</div>`;
 }
 function viewMiTienda() {
@@ -2021,6 +2027,14 @@ const NOVEDADES = [
   { id: 'puesto-jventas', ic: '🏷️', t: 'Nuevo: los puestos de tu equipo', para: p => p.pto === 'jventas' || (!p.pto && p.role === 'jefe' && p.dept === 'ventas'),
     tx: 'En <b>Gestión → Puestos 🏷️</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
     tx2: 'La encargada podrá publicar anuncios en su tienda y felicitar a su equipo con reconocimientos 👏, y la planilla sabrá a quién pagar por semana.' },
+  { id: 'visitas-codigo-2026-12', ic: '🔐', t: 'Nuevo: código de visita',
+    tx: 'Cuando llegue a tu tienda un <b>jefe de área</b>, alguien de <b>Sistemas</b> o de <b>Contabilidad</b>, muéstrale tu código de visita: en Inicio toca <b>Mostrar código</b>.',
+    tx2: 'Te sale un QR y 6 números que cambian cada minuto. Esa persona lo escanea o lo escribe en su app y a ti te aparece ✅ cuando registró su llegada.',
+    para: p => ['asesora', 'encargada', 'apoyo'].includes(p.role) && !esVisitante(p) && !!(S.stores[p.store] || {}).mall },
+  { id: 'visitas-registro-2026-12', ic: '🏬', t: 'Nuevo: registra tus visitas a tiendas',
+    tx: 'Cuando visites una tienda de centro comercial, registra tu llegada: en Inicio toca <b>Registrar mi llegada</b> y escanea el QR o escribe el código que te muestra el personal.',
+    tx2: 'Al irte toca <b>Marcar salida</b>, o <b>Pasar a otra tienda</b> si sigues a otra. En la bodega escanea el QR pegado en la pared, y en un evento o capacitación toca <b>Evento, capacitación u otro lugar</b>. Así Gerencia sabe dónde estás.',
+    para: p => esVisitante(p) },
 ];
 // Puestos que avisan a la persona (campana y celular) cuando se los asignan
 const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
@@ -2186,6 +2200,10 @@ const opt = (v, l, sel) => `<option value="${esc(v)}" ${String(sel) === String(v
 function sheetHtml() {
   const sh = S.sheet; if (!sh) return '';
   if (sh.kind === 'coms') return comsSheet(sh);
+  if (sh.kind === 'viscod') return visCodSheet(sh);
+  if (sh.kind === 'visnueva') return visNuevaSheet(sh);
+  if (sh.kind === 'visscan') return visScanSheet(sh);
+  if (sh.kind === 'visfijo') return visFijoSheet(sh);
   if (sh.kind === 'avisos') return bellSheet(sh);
   if (sh.kind === 'seen') return seenSheet(sh);
   if (sh.kind === 'perfil') return profSheet(sh);
@@ -2367,6 +2385,8 @@ function storeSheet(sh) {
   return sheetWrap(`<h4>${sh.id ? esc(s.n) : 'Nueva tienda'}</h4><div class="sub">${sh.id ? esc(s.city || '') : 'Agrega una tienda'}</div>
   <label class="lbl">Nombre</label><input id="s_n" class="fin" value="${esc(s.n)}"><label class="lbl">Ciudad / lugar</label><input id="s_c" class="fin" value="${esc(s.city || '')}">
   <label class="chk"><input type="checkbox" id="s_m" ${s.mall ? 'checked' : ''}> Es tienda de centro comercial</label>
+  <label class="chk"><input type="checkbox" id="s_vg" ${s.visQr ? 'checked' : ''}> Visitas con QR impreso (bodega u otro lugar sin personal que dé el código)</label>
+  ${sh.id && s.visQr ? `<button class="wide ghost" data-visfijo="${sh.id}" style="margin:0 0 8px">🖨️ Ver e imprimir el QR de visitas</button>` : ''}
   <label class="lbl">Ubicación</label><div class="note" style="margin-top:0">${s.lat ? `📍 ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : 'Sin ubicación guardada.'}</div>
   <div style="display:flex;gap:8px"><button class="wide ghost" data-smap style="margin:0;flex:1">🗺️ Elegir en el mapa</button><button class="wide ghost" data-sgeo style="margin:0;flex:1" ${S.busy ? 'disabled' : ''}>${ico('pin')} Estoy aquí</button></div>
   <label class="lbl">O pega coordenadas / enlace de Google Maps</label><div style="display:flex;gap:8px"><input id="s_ll" class="fin" style="flex:1;margin:0" placeholder="14.8347, -91.5181"><button class="wide ghost" data-sll style="margin:0;width:auto;padding:0 14px">Usar</button></div>
@@ -2472,6 +2492,261 @@ function render() {
   if (!S.sheet) observeSeen();
   appBadge();
 }
+
+/* ================== VISITAS DE GERENCIA (tiendas de centro comercial) ==================
+   Los jefes de área (Ventas, Mercadeo, Operaciones, Contabilidad), Sistemas y el auxiliar contable registran su llegada a una tienda con el código de visita
+   que muestra el personal de esa tienda: un QR y 6 números que cambian cada minuto.
+   visitaCod/{tienda} = { c, at, por, p?, pat? }  (código actual y el anterior; solo lo leen las de la tienda)
+   visitas/{id} = { sid, store, day, hmIn, in, cod, via: 'qr'|'codigo', gps, hmOut?, out?, outVia? } */
+const VIS_SEG = 60;
+// Quién visita: jefes de área, Sistemas y la gente de Contabilidad (auxiliar contable). Gerencia y fundadores solo ven dónde están
+const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad'));
+const canVisitar = () => esVisitante();
+const canVerVisitas = () => canVisitar() || isSup();
+const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+// Lugares sin nadie que dé el código (p. ej. bodega central): la visita se registra solo con la ubicación del celular
+const lugaresQr = () => Object.values(S.stores).filter(s => s.visQr).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+const lugaresVis = () => [...tiendasVis(), ...lugaresQr().filter(s => !s.mall)];
+// Nombre del lugar de una visita: la tienda, o lo que escribió quien visita si fue en otro lugar (evento, capacitación…)
+const visLugar = v => v.via === 'otro' ? (v.lugar || 'Otro lugar') : storeN(v.store);
+const mapaUrl = g => g && g.ok ? `https://maps.google.com/?q=${g.lat},${g.lng}` : '';
+const muestraCodigo = () => !!S.me && ['asesora', 'encargada', 'apoyo'].includes(role()) && !esVisitante() && !!(S.stores[S.me.store] || {}).mall;
+const visAbierta = () => (S.visitas || []).find(v => v.sid === S.me.id && !v.out && v.day === nowParts().day);
+const visMin = v => Math.max(0, Math.round(((v.out ? tsMs(v.out) : Date.now()) - tsMs(v.in)) / 60000));
+const nuevoCod = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(a[0] % 1e6).padStart(6, '0'); };
+const codTx = c => `${c.slice(0, 3)} ${c.slice(3)}`;
+const visUrl = (st, c) => `${location.origin}${location.pathname}?${EMU ? 'emu=1&' : ''}v=${st}.${c}`;
+
+// Inicio de quien visita: dónde está ahora o el botón para registrar su llegada
+function visitaCard() {
+  if (!canVisitar() || !lugaresVis().length) return '';
+  const a = visAbierta(), hoy = (S.visitas || []).filter(v => v.sid === S.me.id && v.day === nowParts().day && v.out);
+  const hist = hoy.length ? `<small style="margin-top:4px">Hoy: ${hoy.map(v => `${esc(visLugar(v))} ${v.hmIn}–${v.hmOut}`).join(' · ')}</small>` : '';
+  if (a) return `<div class="vcard on"><span>📍</span><div><b>${a.via === 'otro' ? '' : 'De visita en '}${esc(visLugar(a))}</b><small>Llegaste a las ${a.hmIn} · llevas ${hmin(visMin(a))}</small>${hist}
+    <div class="vbtns"><button class="pbtn" data-visout ${S.busy ? 'disabled' : ''}>Marcar salida</button><button class="pbtn g" data-visnew>Pasar a otro lugar</button></div></div></div>`;
+  return `<div class="vcard"><span>🏬</span><div><b>¿Visitas una tienda?</b><small>Al llegar, escanea el QR o escribe el código que te muestra el personal.</small>${hist}<div class="vbtns"><button class="pbtn" data-visnew>Registrar mi llegada</button></div></div></div>`;
+}
+// Inicio del personal de una tienda de centro comercial: mostrar el código
+function codigoCard() {
+  if (!muestraCodigo()) return '';
+  return `<div class="vcard cod"><span>🔐</span><div><b>Código de visita</b><small>Si llega un jefe de área, alguien de Sistemas o de Contabilidad, muéstrale este código para que registre su llegada.</small><div class="vbtns"><button class="pbtn" data-viscod>Mostrar código</button></div></div></div>`;
+}
+
+/* ----- Personal de la tienda: muestra el QR y el código, que cambian cada minuto ----- */
+let VC = { t: null, un: null };
+function visCodStop() { clearInterval(VC.t); VC.t = null; if (VC.un) { VC.un(); VC.un = null; } }
+async function visCodNuevo() {
+  const sh = S.sheet; if (!sh || sh.kind !== 'viscod') return;
+  const c = nuevoCod(), prev = sh.c;
+  sh.c = c; sh.exp = Date.now() + VIS_SEG * 1000; sh.err = null; render();
+  try { await setDoc(D('visitaCod', S.me.store), { c, at: serverTimestamp(), por: S.me.id, ...(prev ? { p: prev, pat: serverTimestamp() } : {}) }); }
+  catch (e) { console.error(e); if (S.sheet === sh) { sh.err = 'No se pudo activar el código. Revisa tu internet.'; render(); } }
+}
+function visCodAbrir() {
+  visCodStop();
+  S.sheet = { kind: 'viscod', store: S.me.store }; visCodNuevo();
+  VC.un = onSnapshot(D('visitaCod', S.me.store), s => {
+    const sh = S.sheet, d = s.exists() ? s.data() : null;
+    if (!sh || sh.kind !== 'viscod' || !d || !d.ok) return;
+    if (!sh.ok || sh.ok.at !== tsMs(d.ok.at)) { sh.ok = { sid: d.ok.sid, at: tsMs(d.ok.at), hm: d.ok.hm }; render(); if (navigator.vibrate) try { navigator.vibrate([30, 60, 30]); } catch (e) { } }
+  }, () => { });
+  VC.t = setInterval(() => {
+    const sh = S.sheet; if (!sh || sh.kind !== 'viscod') return visCodStop();
+    const left = Math.max(0, Math.ceil((sh.exp - Date.now()) / 1000));
+    const n = $('#vc_left'), b = $('#vc_bar'); if (n) n.textContent = left; if (b) b.style.width = (left / VIS_SEG * 100) + '%';
+    if (left <= 0) visCodNuevo();
+  }, 1000);
+}
+function visCodSheet(sh) {
+  let qr = '';
+  if (sh.c) { const q = qrcode(0, 'M'); q.addData(visUrl(sh.store, sh.c)); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); }
+  const left = sh.exp ? Math.max(0, Math.ceil((sh.exp - Date.now()) / 1000)) : VIS_SEG, ok = sh.ok && dirP(sh.ok.sid);
+  return sheetWrap(`<div class="chead"><b>🔐 Código de visita</b><button class="cx" data-close>✕</button></div>
+    <div class="vcod">
+      <div class="vst">${esc(storeN(sh.store))}</div>
+      ${ok ? `<div class="vok">✅ <b>${esc(first(ok.n || ''))}</b> registró su llegada${sh.ok.hm ? ` a las ${sh.ok.hm}` : ''}</div>` : ''}
+      <div class="vqr">${qr || '<div class="vqr0">…</div>'}</div>
+      <div class="vnum">${sh.c ? codTx(sh.c) : '··· ···'}</div>
+      <div class="vleft"><div class="vbar"><i id="vc_bar" style="width:${left / VIS_SEG * 100}%"></i></div><small>Cambia en <b id="vc_left">${left}</b> s</small></div>
+      ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+      <p class="rsmall">Quien te visita escanea el QR con su app de Rosita o escribe los 6 números. Una foto del código no sirve: cambia cada minuto.</p>
+    </div>`, 'vsheet');
+}
+
+/* ----- Quien visita: escanear el QR o escribir el código ----- */
+function visNuevaSheet(sh) {
+  const ts = tiendasVis(), a = visAbierta();
+  return sheetWrap(`<div class="chead"><b>🏬 Registrar mi llegada</b><button class="cx" data-close>✕</button></div>
+    ${a ? `<div class="note" style="margin:0 0 10px">Al registrar la nueva tienda se marca tu salida de <b>${esc(visLugar(a))}</b>.</div>` : ''}
+    <button class="wide" data-visscan>📷 Escanear el QR</button>
+    <div class="vor"><span>o escribe el código</span></div>
+    <div class="h3" style="margin:4px 0 6px">¿En qué tienda estás?</div>
+    <div class="vchips">${ts.map(s => `<button class="${sh.store === s.id ? 'on' : ''}" data-visst="${s.id}">${esc(s.n)}</button>`).join('')}</div>
+    <input id="vis_cod" class="fin vin" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" value="${esc(sh.cod || '')}">
+    ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+    <button class="wide" data-viscodok ${S.busy ? 'disabled' : ''}>${S.busy ? 'Registrando…' : 'Registrar llegada'}</button>
+    <p class="rsmall" style="text-align:center;margin-top:10px">El código lo muestra el personal de la tienda en su app (Inicio → Código de visita).</p>
+    <div class="vor"><span>¿Estás en otro lugar?</span></div>
+    ${sh.otro ? `<input id="vis_lugar" class="fin" maxlength="60" placeholder="Ej.: Capacitación en Xela, evento en Pradera" value="${esc(sh.lugar || '')}">
+    <button class="wide" data-visotrook ${S.busy ? 'disabled' : ''}>📍 Registrar con mi ubicación</button>`
+    : `<button class="wide ghost" data-visotro>📍 Evento, capacitación u otro lugar</button>`}
+    <p class="rsmall" style="text-align:center">${lugaresQr().length ? `En ${lugaresQr().map(x => esc(x.n)).join(', ')} escanea el QR pegado en la pared. ` : ''}En otro lugar se guarda tu ubicación y la hora para que Gerencia sepa dónde estás.</p>`, 'vsheet');
+}
+function visScanSheet(sh) {
+  return `<div class="sheet-bg"><div class="sheet vscan"><div class="chead"><b>📷 Escanea el QR</b><button class="cx" data-visscanx>✕</button></div>
+    <div class="vcam"><video id="vis_video" playsinline muted autoplay></video><div class="vframe"></div></div>
+    <p class="rsmall" style="text-align:center">${esc(sh.msg || 'Apunta la cámara al QR que muestra el celular de la tienda.')}</p>
+    <button class="wide ghost" data-visscanx>Escribir el código</button></div></div>`;
+}
+let VS = { stream: null, t: null, det: null };
+function visScanStop() { clearInterval(VS.t); VS.t = null; if (VS.stream) { VS.stream.getTracks().forEach(t => t.stop()); VS.stream = null; } }
+let jsqrP = null;
+const loadJsQR = () => window.jsQR ? Promise.resolve(window.jsQR) : (jsqrP = jsqrP || new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'jsqr/jsQR.js'; sc.onload = () => res(window.jsQR); sc.onerror = rej; document.head.appendChild(sc); }));
+async function visScan() {
+  visScanStop();
+  S.sheet = { kind: 'visscan', back: S.sheet }; render();
+  try { VS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+  catch (e) { console.error(e); const b = (S.sheet || {}).back || { kind: 'visnueva' }; S.sheet = { ...b, err: 'No se pudo abrir la cámara. Escribe el código.' }; render(); return; }
+  VS.det = null;
+  try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) VS.det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { }
+  const jsQR = VS.det ? null : await loadJsQR().catch(() => null);
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  let ocupado = false;
+  VS.t = setInterval(async () => {
+    if (!S.sheet || S.sheet.kind !== 'visscan') return visScanStop();
+    const v = $('#vis_video'); if (!v) return;
+    if (v.srcObject !== VS.stream) { v.srcObject = VS.stream; v.play().catch(() => { }); }
+    if (ocupado || v.readyState < 2 || !v.videoWidth) return;
+    ocupado = true;
+    try {
+      let txt = null;
+      if (VS.det) { const r = await VS.det.detect(v); txt = r[0] && r[0].rawValue; }
+      else if (jsQR) { const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth); cv.width = w; cv.height = h; cx.drawImage(v, 0, 0, w, h); const r = jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); txt = r && r.data; }
+      const m = txt && /[?&]v=([a-z0-9_-]+)\.(\d{6}|f[a-z0-9]{10})/.exec(txt);
+      if (txt && !m) { S.sheet.msg = 'Ese QR no es un código de visita de Rosita.'; const p = document.querySelector('.vscan .rsmall'); if (p) p.textContent = S.sheet.msg; }
+      if (m) { visScanStop(); if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) { } S.sheet = { kind: 'visnueva', store: m[1], cod: m[2] }; render(); await visRegistrar(m[1], m[2], 'qr'); }
+    } catch (e) { console.error(e); }
+    ocupado = false;
+  }, 250);
+}
+async function visRegistrar(store, cod, via) {
+  if (S.busy) return;
+  const sh = S.sheet && S.sheet.kind === 'visnueva' ? S.sheet : (S.sheet = { kind: 'visnueva', store, cod });
+  const fijo = /^f[a-z0-9]{10}$/.test(cod || '');
+  if (!S.stores[store] || !(fijo ? S.stores[store].visQr : S.stores[store].mall)) { sh.err = 'Elige la tienda'; render(); return; }
+  if (!fijo && !/^\d{6}$/.test(cod || '')) { sh.err = 'El código tiene 6 números'; render(); return; }
+  if (fijo) via = 'qrfijo';
+  S.busy = true; sh.err = null; render();
+  const np = nowParts(), st = S.stores[store], a = visAbierta();
+  const g = await geo(); let gps = { ok: g.ok };
+  if (g.ok) { gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc }; if (st.lat) { gps.dist = dist(g, st); gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100); } }
+  try {
+    const b = writeBatch(db), ref = doc(C('visitas'));
+    if (a && a.store !== store) b.update(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: 'otra' });
+    b.set(ref, { sid: S.me.id, store, day: np.day, hmIn: np.hm, in: serverTimestamp(), cod, via, gps });
+    if (!fijo) b.update(D('visitaCod', store), { ok: { sid: S.me.id, c: cod, at: serverTimestamp(), hm: np.hm } });
+    await b.commit();
+    S.busy = false; S.sheet = null; S.tab = 'inicio'; render();
+    toast(`📍 Llegada a ${st.n} registrada ${np.hm}${gps.inside === false ? ' · fuera de la tienda según el GPS' : ''}`);
+  } catch (e) {
+    console.error(e); S.busy = false;
+    sh.err = e && e.code === 'permission-denied' ? 'Código vencido o incorrecto. Pide que te muestren el código de ahora.' : 'No se pudo registrar. Revisa tu internet.';
+    render();
+    // Firestore deshace la visita que mostró por adelantado: se vuelve a dibujar ya sin ella
+    setTimeout(() => { if (S.sheet === sh) render(); }, 800);
+  }
+}
+async function visOtro() {
+  if (S.busy) return;
+  const sh = S.sheet, lugar = (($('#vis_lugar') || {}).value || '').trim().slice(0, 60); sh.lugar = lugar;
+  if (lugar.length < 3) { sh.err = 'Escribe dónde estás (por ejemplo: Capacitación en Xela)'; render(); return; }
+  S.busy = true; sh.err = null; render();
+  const np = nowParts(), a = visAbierta(), g = await geo();
+  const gps = g.ok ? { ok: true, lat: g.lat, lng: g.lng, acc: g.acc } : { ok: false };
+  try {
+    const b = writeBatch(db);
+    if (a) b.update(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: 'otra' });
+    b.set(doc(C('visitas')), { sid: S.me.id, store: 'otro', lugar, day: np.day, hmIn: np.hm, in: serverTimestamp(), via: 'otro', gps });
+    await b.commit();
+    S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast(`📍 ${lugar} · llegada ${np.hm}${g.ok ? '' : ' · sin ubicación'}`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo registrar. Revisa tu internet.'; render(); setTimeout(() => { if (S.sheet === sh) render(); }, 800); }
+}
+/* ----- QR fijo impreso (bodega…): la llave vive en visitaFija/{lugar} y solo la lee Gerencia ----- */
+const nuevaLlave = () => { const a = new Uint32Array(3); crypto.getRandomValues(a); return 'f' + [...a].map(x => x.toString(36).padStart(7, '0')).join('').slice(0, 10); };
+async function visFijoAbrir(id, cambiar) {
+  const back = S.sheet; S.sheet = { kind: 'visfijo', id, back }; render();
+  try {
+    let k = null; if (!cambiar) { const d = await getDoc(D('visitaFija', id)); k = d.exists() ? d.data().k : null; }
+    if (!k) { k = nuevaLlave(); await setDoc(D('visitaFija', id), { k, por: S.me.id, en: serverTimestamp() }); }
+    if (S.sheet && S.sheet.kind === 'visfijo') { S.sheet.k = k; render(); }
+  } catch (e) { console.error(e); if (S.sheet && S.sheet.kind === 'visfijo') { S.sheet.err = 'No se pudo preparar el QR. Revisa tu internet.'; render(); } }
+}
+function visFijoSheet(sh) {
+  let qr = ''; if (sh.k) { const q = qrcode(0, 'M'); q.addData(visUrl(sh.id, sh.k)); q.make(); qr = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+  return sheetWrap(`<div class="chead"><b>🖨️ QR de visitas</b><button class="cx" data-visfijox>✕</button></div>
+    <div class="vcod" id="vis_print"><div class="vst">${esc(storeN(sh.id))}</div><div class="vqr">${qr || '<div class="vqr0">…</div>'}</div>
+    <p style="font-weight:700;margin:4px 0">Registro de visitas · Rosita Talento</p><p class="rsmall">Escanéalo desde la app de Rosita: Inicio → Registrar mi llegada → Escanear el QR.</p></div>
+    ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+    <button class="wide" data-visprint ${sh.k ? '' : 'disabled'}>🖨️ Imprimir</button>
+    <button class="wide ghost" data-visfijonuevo>Cambiar el QR (el impreso deja de servir)</button>`, 'vsheet');
+}
+function visPrint() {
+  const el = $('#vis_print'); if (!el) return;
+  const w = window.open('', '_blank'); if (!w) { toast('Permite las ventanas emergentes para imprimir'); return; }
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>QR de visitas</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}.vqr svg{width:340px;height:340px}.vst{font-size:28px;font-weight:800;letter-spacing:1px}</style>${el.innerHTML}<script>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
+async function visSalida(via = 'manual') {
+  const a = visAbierta(); if (!a || S.busy) return;
+  S.busy = true; render();
+  const np = nowParts();
+  try { await updateDoc(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: via }); if (via === 'manual') toast(`Salida de ${visLugar(a)} ${np.hm} · ${hmin(visMin({ ...a, out: Date.now() }))} de visita`); }
+  catch (e) { console.error(e); if (via === 'manual') toast('No se pudo marcar la salida. Revisa tu internet.'); }
+  S.busy = false; render();
+}
+// QR leído con la cámara normal del celular: abre la app con ?v=tienda.código
+function visDeep(v) {
+  const m = /^([a-z0-9_-]+)\.(\d{6}|f[a-z0-9]{10})$/.exec(v || ''); if (!m) return;
+  if (!canVisitar()) { toast('Ese código es para los jefes de área, Sistemas y Contabilidad'); return; }
+  S.sheet = { kind: 'visnueva', store: m[1], cod: m[2] }; render(); visRegistrar(m[1], m[2], 'qr');
+}
+
+/* ----- Gestión → Visitas ----- */
+function viewVisitas() {
+  const day = nowParts().day, vs = (S.visitas || []).slice().sort((a, b) => tsMs(b.in) - tsMs(a.in));
+  const ahora = vs.filter(v => !v.out && v.day === day);
+  const row = v => { const p = dirP(v.sid) || {}; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || '?')}</b><small>${esc(visLugar(v))} · ${v.hmIn}–${v.hmOut || (v.day === day ? 'ahí sigue' : 'sin salida')} · ${v.out || v.day === day ? hmin(visMin(v)) : '—'} · ${v.via === 'qr' ? '📷 QR' : v.via === 'qrfijo' ? '📷 QR impreso' : v.via === 'otro' ? `📍 sin código${mapaUrl(v.gps) ? ` · <a href="${mapaUrl(v.gps)}" target="_blank" rel="noopener">ver en el mapa</a>` : ' · sin ubicación'}` : '🔢 código'}${v.gps && v.gps.inside === false ? ' · <span style="color:var(--amber)">GPS fuera</span>' : ''}${v.outVia === 'otra' ? ' · pasó a otra tienda' : v.outVia === 'jornada' ? ' · al terminar su jornada' : ''}</small></div>${!v.out && v.day === day ? '<span class="st g">● ahí está</span>' : ''}</div>`; };
+  let h = `<div class="note" style="margin:0 0 12px">Dónde están los jefes de área, Sistemas y Contabilidad cuando visitan las tiendas de centro comercial. Cada visita se registra con el <b>QR o el código</b> que muestra el personal de la tienda y que cambia cada minuto.</div>`;
+  h += `<div class="h3" style="margin-top:0">Ahora <span>${ahora.length ? ahora.length + ' en tienda' : 'nadie de visita'}</span></div>`;
+  h += ahora.length ? `<div class="lcard">${ahora.map(row).join('')}</div>` : '';
+  h += `<div class="h3">Por lugar hoy</div><div class="lcard">${lugaresVis().map(s => { const x = vs.filter(v => v.store === s.id && v.day === day); return `<div class="lrow"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${x.length ? x.map(v => `${esc(first((dirP(v.sid) || {}).n || '?'))} ${v.hmIn}`).join(' · ') : 'sin visitas hoy'}</small></div><span class="st ${x.length ? 'g' : 'p'}">${x.length}</span></div>`; }).join('')}</div>`;
+  const dias = [...new Set(vs.map(v => v.day))];
+  const otros = vs.filter(v => v.via === 'otro' && v.day === day);
+  if (otros.length) h += `<div class="h3">Otros lugares hoy</div><div class="lcard">${otros.map(row).join('')}</div>`;
+  h += dias.length ? dias.map(d => `<div class="h3">${d === day ? 'Hoy' : niceDate(d)} <span>${(n => `${n} ${n === 1 ? 'visita' : 'visitas'}`)(vs.filter(v => v.day === d).length)}</span></div><div class="lcard">${vs.filter(v => v.day === d).map(row).join('')}</div>`).join('') : '<div class="note">Todavía no hay visitas registradas en los últimos 7 días.</div>';
+  return h;
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || !S.me) return;
+  const d = t.dataset;
+  if (d.viscod !== undefined) return visCodAbrir();
+  if (d.visnew !== undefined) { S.sheet = { kind: 'visnueva' }; render(); return; }
+  if (d.visst) { S.sheet.store = d.visst; S.sheet.cod = ($('#vis_cod') || {}).value || ''; S.sheet.err = null; render(); return; }
+  if (d.visscan !== undefined) return visScan();
+  if (d.visscanx !== undefined) { visScanStop(); S.sheet = (S.sheet && S.sheet.back) || { kind: 'visnueva' }; render(); return; }
+  if (d.viscodok !== undefined) { const c = (($('#vis_cod') || {}).value || '').replace(/\D/g, ''); S.sheet.cod = c; return visRegistrar(S.sheet.store, c, 'codigo'); }
+  if (d.visout !== undefined) return visSalida('manual');
+  if (d.visotro !== undefined) { S.sheet.otro = true; S.sheet.err = null; render(); setTimeout(() => { const i = $('#vis_lugar'); i && i.focus(); }, 50); return; }
+  if (d.visotrook !== undefined) return visOtro();
+  if (d.visfijo) return visFijoAbrir(d.visfijo, false);
+  if (d.visfijonuevo !== undefined) return visFijoAbrir(S.sheet.id, true);
+  if (d.visfijox !== undefined) { S.sheet = S.sheet.back || null; render(); return; }
+  if (d.visprint !== undefined) return visPrint();
+});
+document.addEventListener('input', e => { if (e.target.id === 'vis_cod') { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v.length > 3 ? `${v.slice(0, 3)} ${v.slice(3)}` : v; } });
+// Si se cierra la ventana del código o del escáner, se apaga el reloj y la cámara
+setInterval(() => { if (VC.t && !(S.sheet && S.sheet.kind === 'viscod')) visCodStop(); if (VS.stream && !(S.sheet && S.sheet.kind === 'visscan')) visScanStop(); }, 500);
 
 /* ================== ACCIONES ================== */
 async function doSetup() {
@@ -2657,6 +2932,8 @@ async function doMark(type, ok) {
     // 2) El resumen del día (days/{fecha}) lo tocan todas a la vez: va aparte y con reintentos. Si aun así falla, se repara al abrir la app.
     if (Object.keys(upd).length) syncDay(np.day, upd);
     S.busy = false; if (type === 'entrada' || type === 'salida') S.tab = 'inicio'; render();
+    // Si estaba de visita en una tienda, al terminar su jornada también sale de la visita
+    if (type === 'salida' && canVisitar() && visAbierta()) visSalida('jornada');
     if (type === 'entrada') setTimeout(() => { RK = null; const m = myRacha(); if (m && m.cur > 0 && !lateReal) toast(`🔥 ¡${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha!`); checkBadges(); }, 2600);
     if (!enviada) { toast(`Marcaje guardado en tu celular (${np.hm}) · se enviará solo cuando tengas internet 📶`); return; }
     toast({ extra: `Horas extra desde las ${np.hm} 🌙`, extrafin: `Horas extra terminadas · ${hmin(xmin)}`, entrada: `Entrada registrada ${np.hm}${!g.ok ? ' · sin ubicación' : ''}`, almuerzo: 'Buen provecho 🍽️', regreso: 'Regreso registrado', permsal: `Salida con permiso ${np.hm} · ¡te esperamos!`, permreg: `Regreso registrado ${np.hm}`, salida: `Salida registrada ${np.hm} · ¡gracias!` }[type]);
@@ -2760,7 +3037,7 @@ async function saveHor() {
   catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 async function saveStore() {
-  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, radius: Math.max(30, +$('#s_r').value || 150) };
+  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
   sh.s = s; if (!s.n) { sh.err = 'Ponle un nombre'; return render(); }
   S.busy = true; render();
   try { const id = sh.id || slug(s.n); const { id: _x, ...rest } = s; if (rest.order == null) rest.order = Object.keys(S.stores).length; await setDoc(D('stores', id), rest); S.stores[id] = { id, ...rest }; S.busy = false; S.sheet = null; render(); toast('Tienda guardada'); }
@@ -3031,7 +3308,7 @@ document.addEventListener('click', async e => {
   if (d.sedit) { S.sheet = { kind: 'store', id: d.sedit, s: { ...S.stores[d.sedit] } }; render(); return; }
   if (d.ssave !== undefined) return saveStore();
   if (d.smap !== undefined || d.sll !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     if (d.sll !== undefined) { const ll = parseLL($('#s_ll').value); if (!ll) { sh.err = 'No reconozco esas coordenadas. Ej.: 14.8347, -91.5181'; return render(); } sh.s.lat = ll.lat; sh.s.lng = ll.lng; sh.err = null; render(); toast('Ubicación puesta. Toca Guardar.'); return; }
     S.sheet = { kind: 'mapa', back: sh, lat: sh.s.lat, lng: sh.s.lng }; render(); openMap().catch(() => toast('No se pudo cargar el mapa. Revisa tu internet.')); return;
   }
@@ -3043,7 +3320,7 @@ document.addEventListener('click', async e => {
     catch (er) { toast('No se pudo buscar. Mueve el mapa a mano.'); } return;
   }
   if (d.sgeo !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     S.busy = true; render(); const g = await geo(); S.busy = false;
     if (!g.ok) { sh.err = 'No se pudo leer tu ubicación. Activa el GPS y da permiso.'; return render(); }
     sh.s.lat = g.lat; sh.s.lng = g.lng; sh.err = null; render(); toast(`Ubicación tomada (precisión ${g.acc} m). Toca Guardar.`); return;
@@ -3235,7 +3512,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 setInterval(() => { rerender(); checkBadges(); }, 60000);
 if ('serviceWorker' in navigator && !EMU) navigator.serviceWorker.register('sw.js').catch(() => { });
 // Enlaces de los avisos: ?p=publicación (&c=1 abre los comentarios) o ?b=1 (campanita)
-(() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; })();
+(() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; if (q.get('v')) S.deep = { v: q.get('v') }; })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const o = e.data && e.data.open; if (o) { S.deep = { p: o.p, c: o.c === '1', b: o.b === '1' }; handleDeep(); } });
 window.__S = S;
 boot();

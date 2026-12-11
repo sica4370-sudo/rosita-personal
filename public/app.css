@@ -461,3 +461,28 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 @keyframes rxbump{0%{transform:scale(.2) translateY(6px)}55%{transform:scale(1.6) translateY(-4px)}100%{transform:none}}
 @media (hover:hover){.rxbar button:hover{transform:translateY(-8px) scale(1.45)}}
 @media (prefers-reduced-motion:reduce){.rxbar button,.pact .rxbtn .rxe.pop,.rxbar button.hov{animation:none}}
+/* Visitas de Gerencia: código de visita (QR + 6 números que cambian cada minuto) */
+.vcard{display:flex;gap:12px;align-items:flex-start;background:linear-gradient(135deg,#f3f0ff,#fff);border:1px solid #e1d8ff;border-radius:16px;padding:12px 14px;margin:10px 14px 2px}
+.vcard.on{background:linear-gradient(135deg,#eafaf1,#fff);border-color:#bfe8d1}
+.vcard.cod{background:linear-gradient(135deg,#fff1f8,#fff);border-color:var(--rosa-3)}
+.vcard>span{font-size:26px;line-height:1}.vcard>div{flex:1;min-width:0}
+.vcard b{display:block;font-size:14px}.vcard small{display:block;font-size:12.5px;color:#65676b;margin-top:2px;line-height:1.4}
+.vbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.vbtns .pbtn{margin:0}.vbtns .pbtn.g{background:#efefef;color:#0c0a0d}
+.vcod{text-align:center;padding:4px 4px 6px}
+.vst{font-size:13px;font-weight:700;color:#7b3fe4;text-transform:uppercase;letter-spacing:.6px}
+.vqr{width:230px;height:230px;margin:10px auto 6px;border-radius:16px;border:1px solid #eee;padding:8px;background:#fff}
+.vqr svg{width:100%;height:100%;display:block}.vqr0{line-height:210px;color:#bbb;font-size:30px}
+.vnum{font-size:40px;font-weight:800;letter-spacing:4px;font-variant-numeric:tabular-nums;color:#0c0a0d;margin:2px 0 6px}
+.vleft{max-width:230px;margin:0 auto 8px}.vleft small{font-size:12px;color:#737373}
+.vbar{height:6px;border-radius:6px;background:#f1f1f1;overflow:hidden;margin-bottom:4px}.vbar i{display:block;height:100%;background:var(--rosa);transition:width 1s linear}
+.vok{background:#effaf4;border:1px solid #c9ecd8;color:#1a7f37;border-radius:12px;padding:8px 10px;font-size:14px;margin:8px 0 0}
+.vor{display:flex;align-items:center;gap:10px;color:#9a9a9a;font-size:12px;margin:14px 0 6px}.vor:before,.vor:after{content:'';flex:1;height:1px;background:#eee}
+.vchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.vchips button{border:1px solid #e5e5e5;background:#fff;border-radius:20px;padding:7px 12px;font-size:13.5px;font-weight:600;color:#0c0a0d}
+.vchips button.on{background:#0c0a0d;color:#fff;border-color:#0c0a0d}
+.vin{font-size:26px!important;text-align:center;letter-spacing:4px;font-weight:700;font-variant-numeric:tabular-nums}
+.vscan{background:#111!important;color:#fff}.vscan .chead b{color:#fff}.vscan .rsmall{color:#ddd}
+.vcam{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:1/1;margin:6px 0 10px}
+.vcam video{width:100%;height:100%;object-fit:cover;display:block}
+.vframe{position:absolute;inset:18%;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 999px #0006}
