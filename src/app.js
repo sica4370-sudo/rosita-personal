@@ -542,7 +542,27 @@ function heroCard() {
   const e = S.myMarks.find(x => x.type === 'entrada'), lunchOk = LUNCH_ON && hor.lunch > 0 && !S.myMarks.some(x => x.type === 'almuerzo');
   const permOk = hor.permT === 'medio' && !S.myMarks.some(x => x.type === 'permsal');
   return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ${e.hm}${hor.temporal ? ' · marca tu salida al irte' : hor.flex ? `${hor.flexIni && !e.late ? ' · a tiempo ✓' : ''} · salida libre` : `${e.late ? '' : ' · a tiempo ✓'} · sales a las ${hor.fin}${hor.medio ? ' (medio día)' : hor.permT === 'sale' ? ' (permiso)' : ''}`}</p>${permOk ? `<p>📝 Tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
-    ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}<button class="hbtn2" data-mark="salida">${ico('out')} Marcar salida</button></div>${xtraBtn(hor, true)}</div>`;
+    ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}${salBtn()}</div>${xtraBtn(hor, true)}</div>`;
+}
+/* Evitar salidas por error: quien toca dos veces "Marcar entrada" terminaba marcando su salida, porque el botón de salida aparece en el mismo lugar.
+   1) Durante SAL_BLOQ minutos después de la entrada el botón de salida queda bloqueado.
+   2) Si la salida es antes de su hora (o muy pronto en horario sin hora fija) se pide confirmar. */
+const SAL_BLOQ = 10;
+function salBloq() {
+  const np = nowParts(), e = S.myMarks.filter(x => x.type === 'entrada' && x.day === np.day).pop();
+  return e ? Math.max(0, SAL_BLOQ - (np.min - e.min)) : 0;
+}
+function salBtn() {
+  const f = salBloq();
+  return f > 0 ? `<button class="hbtn2" data-salbloq disabled style="opacity:.55">🔒 Salida disponible en ${f} min</button>` : `<button class="hbtn2" data-mark="salida">${ico('out')} Marcar salida</button>`;
+}
+// ¿Esta salida es antes de tiempo? Devuelve el texto del aviso o null
+function salTemprana(hor) {
+  const np = nowParts(), e = S.myMarks.filter(x => x.type === 'entrada' && x.day === np.day).pop();
+  if (!hor || !e) return null;
+  if (!hor.flex && hor.fin && np.min < toMin(hor.fin)) { const f = toMin(hor.fin) - np.min; return `Tu salida es a las <b>${hm12(hor.fin)}</b> y todavía faltan <b>${f >= 60 ? hmin(f) : f + ' min'}</b>.`; }
+  if (hor.temporal && np.min - e.min < 240) return `Entraste a las <b>${hm12(e.hm)}</b>, hace apenas <b>${hmin(np.min - e.min)}</b>.`;
+  return null;
 }
 // Reacciones a notas: notes/{sid}.rx = { persona: emoji }
 // Emojis de reacción como imagen (Fluent 3D de Microsoft, licencia MIT):
@@ -2666,6 +2686,8 @@ function sheetHtml() {
   }
   if (sh.kind === 'insignia') { const bs = BADGES.filter(x => sh.keys.includes(x[0])); return sheetWrap(`<div style="text-align:center"><div class="bnew">${bs.map(x => x[1]).join(' ')}</div><h4>${bs.length > 1 ? '¡Nuevas insignias!' : '¡Nueva insignia!'}</h4>
     ${bs.map(x => `<div style="margin:6px 0"><b>${x[2]}</b><div class="sub" style="margin:0">${x[3]}</div></div>`).join('')}<button class="wide" data-close style="margin-top:12px">¡Genial!</button></div>`); }
+  if (sh.kind === 'salconf') return sheetWrap(`<div style="text-align:center"><div style="font-size:42px">⏰</div><h4>¿Ya te vas?</h4><div class="sub">${sh.tx}</div><div class="sub">Si te vas antes, marca tu salida. Si fue sin querer, toca <b>Sigo trabajando</b>.</div></div>
+    <button class="wide" data-close>Sigo trabajando</button><button class="wide ghost" data-salsi>Sí, marcar mi salida</button>`);
   if (sh.kind === 'avance') return sheetWrap(`<h4>¿Qué avanzaste hoy?</h4><div class="sub">Opcional · lo ve tu jefe</div>
     <textarea id="av_tx" class="fin" rows="3" maxlength="300" placeholder="Ej.: terminé 12 güipiles, avancé el pedido de Metroplaza"></textarea>
     <button class="wide" data-avok>Marcar salida</button><button class="wide ghost" data-close>Cancelar</button>`);
@@ -3307,6 +3329,8 @@ async function doMark(type, ok) {
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
   if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
   if (type === 'extra' && needsExtraAut(u) && !xAut()) { toast(xDeHoy('pendiente') ? 'Tu solicitud de horas extra aún no está autorizada' : 'Primero solicita tus horas extra y espera la autorización'); if (!xDeHoy('pendiente')) { S.sheet = { kind: 'xpedir' }; render(); } return; }
+  if (type === 'salida' && salBloq() > 0) { toast(`Acabas de marcar tu entrada. Podrás marcar tu salida en ${salBloq()} min 🔒`); return; }
+  if (type === 'salida' && !ok && salTemprana(hor)) { S.sheet = { kind: 'salconf', tx: salTemprana(hor), at: Date.now() }; render(); return; }
   if (type === 'salida' && hor && hor.flex && !hor.temporal && !ok) { S.sheet = { kind: 'avance' }; render(); setTimeout(() => { const i = $('#av_tx'); i && i.focus(); }, 50); return; }
   if (type === 'entrada' && !ok && needsExtraAut(u) && hor && !hor.flex && (np.min >= toMin(hor.fin) || np.min < toMin(hor.ini) - 60)) { S.sheet = { kind: 'xtra', hor }; render(); return; }
   S.busy = true; render();
@@ -3646,6 +3670,8 @@ document.addEventListener('click', async e => {
   if (d.salok !== undefined) return salGerOk();
   if (d.novok) return novOk(d.novok);
   if (d.novgo) { await novOk(d.novgo); S.tab = 'inicio'; S.sheet = { kind: 'nota', tool: 'mus' }; render(); return; }
+  // La confirmación ignora toques en el primer segundo (el segundo toque de un doble toque)
+  if (d.salsi !== undefined) { if (Date.now() - (S.sheet && S.sheet.at || 0) < 1000) return; const h = horDe(S.me, nowParts().day); S.sheet = null; return h && h.flex && !h.temporal ? (S.sheet = { kind: 'avance' }, render()) : doMark('salida', true); }
   if (d.avok !== undefined) { const v = ($('#av_tx') || {}).value || ''; S.sheet = null; return doMark('salida', v.trim() || ' '); }
   if (d.xyes !== undefined) { S.sheet = null; return doMark('extra'); }
   if (d.xno !== undefined) { S.sheet = null; return doMark('entrada', true); }
