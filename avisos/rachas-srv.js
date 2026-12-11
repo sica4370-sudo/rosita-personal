@@ -16,7 +16,7 @@ const fmtMin = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m
 const addD = (ds, n) => { const d = new Date(ds + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const SUP = ["admin", "fundador"];
 const fixedIn = h => !!h && (!h.flex || !!h.flexIni);
-const enRacha = (p, H) => !!p && p.active !== false && !SUP.includes(p.role) && !!H[p.horario] && fixedIn(H[p.horario]);
+const enRacha = (p, H) => !!p && p.active !== false && !SUP.includes(p.role) && p.pto !== "planilla" && !!H[p.horario] && fixedIn(H[p.horario]);
 const diaCreado = p => { const t = p.createdAt; const ms = t && t.toMillis ? t.toMillis() : (t && t._seconds ? t._seconds * 1000 : 0); return ms ? new Date(ms - 6 * 3600e3).toISOString().slice(0, 10) : ""; };
 const MILESTONES = [3, 7, 15, 30, 60, 90];
 

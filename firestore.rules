@@ -13,6 +13,8 @@ service cloud.firestore {
     function canUsers()  { return hasMe() && role() in ['admin', 'sistemas']; }
     function isMgr()     { return hasMe() && role() in ['admin', 'jefe']; }
     function canPost()   { return hasMe() && role() in ['admin', 'jefe', 'encargada', 'fundador', 'sistemas']; }
+    // Videos de TikTok/Instagram en el muro (posts.vid): solo Gerencia y jefes (Alan, 10 dic 2026)
+    function canVideo()  { return hasMe() && role() in ['admin', 'fundador', 'jefe']; }
     function setupDone() { return exists(/databases/$(db)/documents/meta/setup); }
     // Solo durante la configuración inicial (antes de que exista meta/setup)
     function firstRun()  { return signed() && !setupDone(); }
@@ -60,6 +62,9 @@ service cloud.firestore {
       allow create, update: if isSis() && !(staffAfter(sid).role in ['admin', 'fundador'])
         && request.resource.data.get('role', '') == staffAfter(sid).role;
       allow update: if canGrant(sid) && onlyKeys(['store']);
+      // La jefa de Ventas asigna puestos de tienda (encargada / asesora) a su gente
+      allow update: if canGrant(sid) && isJefeVentas() && onlyKeys(['puesto', 'role'])
+        && request.resource.data.role in ['asesora', 'encargada'] && request.resource.data.role == staffAfter(sid).role;
     }
 
     // Olvidé mi PIN: la persona (sin sesión) pide uno nuevo desde su celular.
@@ -103,6 +108,10 @@ service cloud.firestore {
               : !(request.resource.data.role in ['admin', 'fundador', 'jefe', 'sistemas']));
       // Jefes de área (p. ej. la jefa de Ventas): mueven de tienda a su gente. Los días y turnos se piden en /hcambios y los aprueba Gerencia
       allow update: if canGrant(sid) && onlyKeys(['store']);
+      // La jefa de Ventas asigna puestos de tienda (encargada, asesora, martes y sábado) a su gente de tienda
+      allow update: if canGrant(sid) && isJefeVentas() && onlyKeys(['pto', 'puesto', 'role'])
+        && resource.data.role in ['asesora', 'encargada'] && request.resource.data.role in ['asesora', 'encargada']
+        && request.resource.data.pto in ['encargada', 'asesora', 'marsab'] && request.resource.data.puesto is string;
       // Cada quien completa su perfil: cumpleaños y que ya creó su PIN
       allow update: if hasMe() && me().sid == sid && onlyKeys(['cumple', 'perfilOk', 'pinTemp', 'nc'])
         && request.resource.data.get('pinTemp', false) == false
@@ -118,6 +127,10 @@ service cloud.firestore {
         && request.resource.data.get('dept', '') == staffAfter(request.resource.data.sid).get('dept', '')
         && (resource == null || !(resource.data.role in ['admin', 'fundador']));
       allow delete: if isSis() && !(resource.data.role in ['admin', 'fundador']);
+      // La jefa de Ventas: al cambiar el puesto de alguien de su equipo, su cuenta lleva el mismo rol que su ficha
+      allow update: if isJefeVentas() && canGrant(resource.data.sid) && onlyKeys(['role'])
+        && resource.data.role in ['asesora', 'encargada'] && request.resource.data.role in ['asesora', 'encargada']
+        && request.resource.data.role == staffAfter(resource.data.sid).role;
     }
 
     match /stores/{id} {
@@ -135,6 +148,62 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (canAsig() && resource.data.por == me().sid && resource.data.estado == 'pendiente'
             && request.resource.data.estado == 'reemplazado' && onlyKeys(['estado', 'decidedBy', 'decEn']));
+    }
+
+    // Visitas de jefes de área, Sistemas y Contabilidad a las tiendas de centro comercial (Gerencia y fundadores las ven).
+    // visitaCod/{tienda}: el código que muestra el personal de esa tienda (cambia cada minuto). Quien visita no lo puede leer:
+    // solo lo escribe en su visita y la regla lo compara. Vale 90 s; el anterior, 20 s más después de cambiar.
+    // Visitan: jefes de área, Sistemas y el auxiliar contable (apoyo de Contabilidad). Gerencia y fundadores solo las ven
+    function visitante() { return hasMe() && (role() in ['jefe', 'sistemas'] || (role() == 'apoyo' && me().get('dept', '') == 'contabilidad')); }
+    function codDoc(st) { return /databases/$(db)/documents/visitaCod/$(st); }
+    function codVale(st, c) {
+      return exists(codDoc(st)) && (
+        (get(codDoc(st)).data.c == c && request.time < get(codDoc(st)).data.at + duration.value(90, 's'))
+        || (get(codDoc(st)).data.get('p', '') == c && request.time < get(codDoc(st)).data.get('pat', request.time) + duration.value(20, 's')));
+    }
+    function deLaTienda(st) {
+      return hasMe() && role() in ['asesora', 'encargada', 'apoyo']
+        && get(/databases/$(db)/documents/staff/$(me().sid)).data.store == st
+        && get(/databases/$(db)/documents/stores/$(st)).data.get('mall', false) == true;
+    }
+    match /visitaCod/{st} {
+      allow read: if deLaTienda(st) && !visitante();
+      allow create, update: if deLaTienda(st) && !visitante()
+        && request.resource.data.keys().hasOnly(['c', 'at', 'por', 'p', 'pat'])
+        && request.resource.data.c is string && request.resource.data.c.matches('[0-9]{6}')
+        && request.resource.data.at == request.time && request.resource.data.por == me().sid;
+      // Quien visita deja constancia de que usó el código (así la tienda ve "✅ registró su llegada")
+      allow update: if visitante() && onlyKeys(['ok'])
+        && request.resource.data.ok.sid == me().sid && request.resource.data.ok.at == request.time
+        && codVale(st, request.resource.data.ok.c);
+    }
+    match /visitaFija/{st} {
+      allow read, write: if isAdmin();
+    }
+    match /visitas/{id} {
+      allow read: if visitante() || (hasMe() && role() in ['admin', 'fundador']);
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'cod', 'via', 'gps'])
+        && request.resource.data.in == request.time
+        && request.resource.data.via in ['qr', 'codigo']
+        && codVale(request.resource.data.store, request.resource.data.cod);
+      // Bodega u otro lugar sin personal: QR impreso con una llave fija (visitaFija/{lugar}, solo la lee Gerencia)
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'day', 'hmIn', 'in', 'cod', 'via', 'gps'])
+        && request.resource.data.in == request.time && request.resource.data.via == 'qrfijo'
+        && get(/databases/$(db)/documents/stores/$(request.resource.data.store)).data.get('visQr', false) == true
+        && exists(/databases/$(db)/documents/visitaFija/$(request.resource.data.store))
+        && get(/databases/$(db)/documents/visitaFija/$(request.resource.data.store)).data.k == request.resource.data.cod;
+      // Otro lugar (evento, capacitación…): sin código; queda lo que escribió, su ubicación y la hora
+      allow create: if visitante() && request.resource.data.sid == me().sid
+        && request.resource.data.keys().hasOnly(['sid', 'store', 'lugar', 'day', 'hmIn', 'in', 'via', 'gps'])
+        && request.resource.data.in == request.time && request.resource.data.via == 'otro' && request.resource.data.store == 'otro'
+        && request.resource.data.lugar is string && request.resource.data.lugar.size() >= 3 && request.resource.data.lugar.size() <= 60;
+      // Su salida: una sola vez, con la hora del servidor
+      allow update: if visitante() && resource.data.sid == me().sid && !('out' in resource.data)
+        && onlyKeys(['out', 'hmOut', 'outVia']) && request.resource.data.out == request.time
+        && request.resource.data.outVia in ['manual', 'otra', 'jornada'];
+      allow delete: if isAdmin();
     }
 
     match /horarios/{id} {
@@ -196,7 +265,7 @@ service cloud.firestore {
       allow read: if hasMe();
       // Todo el personal publica textos y fotos; anuncios y reconocimientos, quienes dirigen
       allow create: if hasMe() && request.resource.data.by == me().sid
-        && (request.resource.data.kind in ['foto', 'texto']
+        && ((request.resource.data.kind in ['foto', 'texto'] && (!('vid' in request.resource.data) || canVideo()))
           || (canPost() && request.resource.data.kind in ['anuncio', 'reco']));
       // "Me comprometo a llegar puntual": cualquiera del equipo, solo a su nombre y con el texto corto
       allow create: if hasMe() && request.resource.data.by == me().sid
@@ -232,7 +301,7 @@ service cloud.firestore {
       allow read: if hasMe() && resource.data.to == me().sid;
       allow create: if hasMe() && request.resource.data.from == me().sid && request.resource.data.to != me().sid
         && request.resource.data.keys().hasOnly(['to', 'from', 'type', 'post', 'c', 'tx', 'at', 'read', 'sent'])
-        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut']
+        && request.resource.data.type in ['comment', 'reply', 'mention', 'reco', 'rx', 'salida', 'xpide', 'xaut', 'hpide', 'haut', 'puesto']
         && request.resource.data.tx is string && request.resource.data.tx.size() <= 140;
       allow update: if hasMe() && resource.data.to == me().sid && onlyKeys(['read']);
       allow delete: if hasMe() && resource.data.to == me().sid;
@@ -293,7 +362,8 @@ service cloud.firestore {
     // Salario mensual de cada persona: lo asigna solo Gerencia; lo ven quienes ven la planilla
     match /salarios/{doc} {
       allow read: if canVerPlanilla();
-      allow write: if isAdmin() && doc == 'base' && request.resource.data.keys().hasOnly(['s']);
+      // Salarios: Gerencia y quien llena la planilla (la administradora de planilla)
+      allow write: if canPlanilla() && doc == 'base' && request.resource.data.keys().hasOnly(['s']);
     }
     // Quién maneja la planilla: lo decide solo Gerencia; todos pueden saber si tienen acceso
     match /meta/planillaAcceso {

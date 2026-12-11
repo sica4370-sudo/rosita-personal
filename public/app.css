@@ -461,3 +461,164 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 @keyframes rxbump{0%{transform:scale(.2) translateY(6px)}55%{transform:scale(1.6) translateY(-4px)}100%{transform:none}}
 @media (hover:hover){.rxbar button:hover{transform:translateY(-8px) scale(1.45)}}
 @media (prefers-reduced-motion:reduce){.rxbar button,.pact .rxbtn .rxe.pop,.rxbar button.hov{animation:none}}
+/* Visitas de Gerencia: código de visita (QR + 6 números que cambian cada minuto) */
+.vcard{display:flex;gap:12px;align-items:flex-start;background:linear-gradient(135deg,#f3f0ff,#fff);border:1px solid #e1d8ff;border-radius:16px;padding:12px 14px;margin:10px 14px 2px}
+.vcard.on{background:linear-gradient(135deg,#eafaf1,#fff);border-color:#bfe8d1}
+.vcard.cod{background:linear-gradient(135deg,#fff1f8,#fff);border-color:var(--rosa-3)}
+.vcard>span{font-size:26px;line-height:1}.vcard>div{flex:1;min-width:0}
+.vcard b{display:block;font-size:14px}.vcard small{display:block;font-size:12.5px;color:#65676b;margin-top:2px;line-height:1.4}
+.vbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.vbtns .pbtn{margin:0}.vbtns .pbtn.g{background:#efefef;color:#0c0a0d}
+.vcod{text-align:center;padding:4px 4px 6px}
+.vst{font-size:13px;font-weight:700;color:#7b3fe4;text-transform:uppercase;letter-spacing:.6px}
+.vqr{width:230px;height:230px;margin:10px auto 6px;border-radius:16px;border:1px solid #eee;padding:8px;background:#fff}
+.vqr svg{width:100%;height:100%;display:block}.vqr0{line-height:210px;color:#bbb;font-size:30px}
+.vnum{font-size:40px;font-weight:800;letter-spacing:4px;font-variant-numeric:tabular-nums;color:#0c0a0d;margin:2px 0 6px}
+.vleft{max-width:230px;margin:0 auto 8px}.vleft small{font-size:12px;color:#737373}
+.vbar{height:6px;border-radius:6px;background:#f1f1f1;overflow:hidden;margin-bottom:4px}.vbar i{display:block;height:100%;background:var(--rosa);transition:width 1s linear}
+.vok{background:#effaf4;border:1px solid #c9ecd8;color:#1a7f37;border-radius:12px;padding:8px 10px;font-size:14px;margin:8px 0 0}
+.vor{display:flex;align-items:center;gap:10px;color:#9a9a9a;font-size:12px;margin:14px 0 6px}.vor:before,.vor:after{content:'';flex:1;height:1px;background:#eee}
+.vchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.vchips button{border:1px solid #e5e5e5;background:#fff;border-radius:20px;padding:7px 12px;font-size:13.5px;font-weight:600;color:#0c0a0d}
+.vchips button.on{background:#0c0a0d;color:#fff;border-color:#0c0a0d}
+.vin{font-size:26px!important;text-align:center;letter-spacing:4px;font-weight:700;font-variant-numeric:tabular-nums}
+.vscan{background:#111!important;color:#fff}.vscan .chead b{color:#fff}.vscan .rsmall{color:#ddd}
+.vcam{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:1/1;margin:6px 0 10px}
+.vcam video{width:100%;height:100%;object-fit:cover;display:block}
+.vframe{position:absolute;inset:18%;border:3px solid #fff;border-radius:18px;box-shadow:0 0 0 999px #0006}
+/* Videos de TikTok / Instagram en el muro (el reproductor se carga al tocar) */
+.pvid{position:relative;margin:4px 0 0;background:#111;display:flex;justify-content:center;overflow:hidden}
+.pvid.tt{height:min(78vh,680px)}
+.pvid.ig{min-height:420px;background:#fafafa}
+.pvid iframe{border:0;display:block;width:100%;height:100%}
+.pvid.ig iframe{height:640px;max-width:540px}
+.pvid.tt iframe{width:auto;aspect-ratio:9/16;max-width:100%}
+.pvplay{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;text-align:center;padding:24px}
+.pvid.tt .pvplay{background:radial-gradient(circle at 30% 25%,#25f4ee55,transparent 45%),radial-gradient(circle at 70% 75%,#fe2c5566,transparent 45%),#111}
+.pvid.ig .pvplay{min-height:420px;background:linear-gradient(135deg,#feda75,#fa7e1e 25%,#d62976 50%,#962fbf 75%,#4f5bd5)}
+.pvlogo{font-weight:800;font-size:17px;letter-spacing:.3px}
+.pvbtn{width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.92);color:#111;font-size:28px;display:flex;align-items:center;justify-content:center;padding-left:5px;box-sizing:border-box;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.pvplay small{font-size:13px;opacity:.9}
+.pvopen{display:block;text-align:right;font-size:12px;color:#65676b;padding:6px 14px 0;text-decoration:none}
+.pvlink{display:block;margin:6px 14px 4px;padding:14px;border-radius:12px;background:#f0f2f5;color:#050505;font-weight:600;text-decoration:none}
+.tvid{font-size:13px;color:#65676b;margin:6px 2px 0;min-height:0}
+.tvid:empty{display:none}
+/* ===== Muro 2 (prototipo dic 2026): más Instagram, más divertido, mismos datos ===== */
+/* Fondo suave para que cada publicación sea una tarjeta y no una lista pegada */
+.sbody{background:#f8f2f5}
+
+/* ---- Fila de historias: notas + quién ya llegó + fueguito de racha ---- */
+.tray{background:#fff;border-radius:0 0 22px 22px;box-shadow:0 6px 18px -14px #8a2c6a55;margin:0 0 6px!important;padding:8px 0 10px}
+.tray .trh{display:flex;align-items:baseline;gap:6px;padding:2px 16px 0;font-size:13px;color:var(--ink-2)}
+.tray .trh b{color:var(--ink);font-size:14px}
+.tray .trh span{margin-left:auto;font-size:12px}
+.trs{display:flex;gap:6px;overflow-x:auto;padding:40px 12px 2px;scrollbar-width:none}
+.trs::-webkit-scrollbar{display:none}
+.ti{border:none;background:none;padding:0;position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;width:74px;flex:none;font-size:11.5px;font-weight:600;color:var(--ink)}
+.ti .ring{position:relative;padding:3px;border-radius:50%;background:conic-gradient(from 210deg,#ffb347,#f400a1,#a100ff,#ffb347)}
+.ti.off .ring{background:#e7dfe3}
+.ti.off .av{filter:grayscale(.6);opacity:.75}
+.ti .av{width:60px;height:60px;font-size:17px;border:3px solid #fff}
+.ti>span{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ti.off>span{color:var(--ink-3)}
+.ti .tfz{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);background:#fff;border-radius:99px;padding:1px 6px;font-size:10.5px;font-style:normal;font-weight:800;color:#e8590c;box-shadow:0 1px 4px #0002;white-space:nowrap}
+.ti .tadd{position:absolute;right:0;bottom:0;width:20px;height:20px;border-radius:50%;background:var(--rosa);color:#fff;border:2px solid #fff;display:grid;place-items:center;font-size:14px;line-height:1}
+.tbub{position:absolute;top:-36px;left:50%;transform:translateX(-50%);max-width:92px;background:#fff;border-radius:14px;padding:6px 9px;font-size:11px;font-weight:500;line-height:1.2;color:var(--ink);box-shadow:0 2px 10px #8a2c6a26;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;z-index:1}
+.tbub.add{color:var(--ink-3)}
+.tbub .nrxb{font-style:normal;margin-left:3px}
+
+/* ---- Encabezado del muro: crear + filtro ---- */
+.feedh{margin:8px 0 2px!important}
+.feedh .composer{margin:0 12px!important;width:auto!important;border:none;border-radius:20px;box-shadow:0 2px 10px -6px #8a2c6a44;padding:8px 8px 8px 10px}
+.feedh .composer .cpin{background:#f6eef2;color:#8b7b86;font-size:14px}
+.feedh .composer .cpic{color:var(--rosa)}
+.feedh .scope{display:flex;gap:8px;padding:10px 14px 2px;margin:0!important}
+.feedh .scope button{border:none;border-radius:99px;padding:7px 14px;font-size:13px;font-weight:700;background:#fff;color:var(--ink-2);box-shadow:0 1px 4px #8a2c6a1a}
+.feedh .scope button.on{background:var(--ink);color:#fff}
+
+/* ---- Tarjetas ---- */
+.sbody>.post,.post{margin:12px 10px 0!important;border:none!important;border-radius:22px!important;background:#fff!important;box-shadow:0 2px 14px -8px #8a2c6a40!important;padding:0!important;overflow:hidden}
+.post .ph2{margin:0;padding:12px 12px 10px;gap:10px;align-items:center}
+.post .ph2 .av{width:40px;height:40px;font-size:13px;box-shadow:0 0 0 2px #fff,0 0 0 4px #f1e6ec}
+.post .ph2 .av.fz{box-shadow:0 0 0 2px #fff,0 0 0 4px #ff8a3d}
+.post .ph2 .logo{width:40px;height:40px;border-radius:50%}
+.post .phx{display:flex;align-items:center;gap:10px;min-width:0;flex:1;background:none;border:none;padding:0;text-align:left}
+.post .pw{min-width:0;flex:1}
+.post .pw b{font-size:14.5px;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.post .pw small{font-size:12px;color:#8b7b86}
+.post .pfz{font-style:normal;font-size:11.5px;font-weight:800;color:#e8590c;background:#fff1e6;border-radius:99px;padding:1px 6px}
+.post .vchk{font-style:normal;display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--rosa);color:#fff;font-size:9px}
+/* La etiqueta de tipo: sticker de color, no píldora gris */
+.post .ph2 .rt{font-size:11px;font-weight:800;padding:4px 9px;border-radius:99px;background:#f6eef2;color:#8a2c6a;letter-spacing:.1px}
+.post .ph2 .rt.reco{background:#fff4d6;color:#a06400}
+.post .ph2 .rt.jef,.post .ph2 .rt.enc{background:#ffe8f5;color:var(--rosa-dk)}
+.post .pdots{background:none;border:none;color:#8b7b86;padding:4px}
+
+.pbody{position:relative}
+.pbody .pcap,.pbody .ptx{padding:0 14px 10px;font-size:15px;line-height:1.45}
+.pbody .ptx.tpost{font-size:16px}
+
+/* Texto con fondo: menos "bloque de color", más sticker */
+.pbody .fbstat{margin:0 10px 4px;border-radius:18px;min-height:190px;aspect-ratio:auto;padding:26px 22px;font-size:21px;font-weight:800;line-height:1.25;position:relative;overflow:hidden}
+.pbody .fbstat::before,.pbody .fbstat::after{content:'';position:absolute;border-radius:50%;background:#ffffff22}
+.pbody .fbstat::before{width:150px;height:150px;right:-40px;top:-50px}
+.pbody .fbstat::after{width:90px;height:90px;left:-25px;bottom:-30px}
+.pbody .fbstat>div{position:relative;z-index:1}
+
+/* Anuncio: aviso con megáfono, claro y fácil de leer */
+.anun{margin:0 10px 4px;border-radius:18px;background:linear-gradient(160deg,#fff6fb,#ffe6f4);border:1.5px dashed #f7a8d6;padding:16px 16px 12px;position:relative}
+.anun .anic{position:absolute;right:12px;top:-4px;font-size:44px;transform:rotate(-12deg);filter:drop-shadow(0 4px 6px #c2007f33)}
+.anun .antx{font-size:15.5px;line-height:1.45;color:var(--ink);padding-right:44px}
+.anun.big .antx{font-size:19px;font-weight:800;line-height:1.3}
+.anun .anaud{margin-top:10px;font-size:11.5px;font-weight:800;color:var(--rosa-dk);text-transform:uppercase;letter-spacing:.5px}
+
+/* Reconocimiento: tarjeta de premio dorada con confeti */
+.pbody .g-reco{margin:0 10px 4px;border-radius:18px;color:var(--ink);background:
+  radial-gradient(circle at 12% 18%,#ff7ac8 0 4px,transparent 5px),radial-gradient(circle at 86% 24%,#ffc233 0 5px,transparent 6px),
+  radial-gradient(circle at 78% 80%,#a66bff 0 4px,transparent 5px),radial-gradient(circle at 20% 78%,#3fd0b6 0 3px,transparent 4px),
+  linear-gradient(170deg,#fffaf0,#fff0d6 60%,#ffe2ef);padding:22px 18px 18px;min-height:0}
+.pbody .g-reco .rav .av{box-shadow:0 0 0 4px #fff,0 0 0 7px #ffc94d}
+.pbody .g-reco .rtt{color:var(--ink)}
+.pbody .g-reco .rcat{background:#ffc94d;color:#5a3a00;font-weight:800}
+.pbody .g-reco .rq{color:#4a3b45;font-size:15px}
+
+/* Compromiso: con botón para echarle porras */
+.pbody .g-comp{margin:0 10px 4px;border-radius:18px;background:linear-gradient(170deg,#2a1730,#5b2bbf);padding:22px 18px 18px;min-height:0}
+.porras{margin-top:10px;border:none;border-radius:99px;background:#fff;color:#e8590c;font-weight:800;font-size:14px;padding:9px 18px;box-shadow:0 4px 14px #0003}
+.porras.on{background:#ff8a3d;color:#fff}
+.pbody .g-cumplio{margin:0 10px 4px;border-radius:18px}
+
+/* Noticiero: dentro de la tarjeta, con bordes */
+.pbody .news,.pbody .tabla{margin:0 10px 4px;border-radius:18px}
+
+/* Fotos: grandes, con esquinas suaves */
+.pbody .pfoto{margin:0 10px;border-radius:18px;overflow:hidden}
+.pbody .pfoto img{display:block;width:100%}
+.pbody .pfoto+.pcap{padding-top:10px!important}
+
+/* Doble toque = ❤️ */
+.pbody{touch-action:manipulation}
+.dheart{position:absolute;left:50%;top:45%;font-style:normal;font-size:96px;pointer-events:none;transform:translate(-50%,-50%) scale(0);animation:dheart .8s cubic-bezier(.2,1.6,.4,1) forwards;filter:drop-shadow(0 6px 16px #0004);z-index:3}
+@keyframes dheart{0%{transform:translate(-50%,-50%) scale(0);opacity:0}25%{transform:translate(-50%,-50%) scale(1.15);opacity:1}55%{transform:translate(-50%,-50%) scale(.95)}100%{transform:translate(-50%,-80%) scale(1);opacity:0}}
+
+/* ---- Acciones estilo Instagram: íconos, sin barra de texto ---- */
+.pact.igact{display:flex;align-items:center;gap:4px;padding:6px 8px 0!important;margin:0;border:none}
+.pact.igact .rxbtn.igb{flex:none;background:none!important;border-radius:99px!important;padding:6px 8px!important;color:var(--ink)!important;display:flex;align-items:center;gap:5px;font-size:14px;font-weight:700}
+.pact.igact .rxbtn.igb svg.i{width:26px!important;height:26px!important}
+.pact.igact .rxbtn.igb .rxe{font-size:25px}
+.pact.igact .rxbtn.igb em{font-style:normal}
+.pact.igact .rxbtn.igb:active{transform:scale(.88)}
+.pact.igact .igsp{flex:1}
+.pact.igact .igseen{border:none;background:#f6eef2;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:700;color:#8b7b86}
+.iglk{padding:2px 16px 0;font-size:13.5px;color:var(--ink)}
+.iglk .rxsum{font-size:15px;letter-spacing:-2px;margin-right:4px}
+.igcom{display:block;width:100%;text-align:left;background:none;border:none;padding:4px 16px 0;font-size:13.5px;color:var(--ink)}
+.igcom .cmore{display:block;color:#8b7b86;margin-bottom:2px}
+.igcom .cl{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.post>:last-child{margin-bottom:12px}
+.post>.pact.igact:last-child{margin-bottom:8px}
+.pbody .news .nbar{white-space:nowrap;overflow:hidden;font-size:10.5px;gap:6px}
+.pbody .news .nbar .nd{overflow:hidden;text-overflow:ellipsis}
+.tbub{max-height:calc(2.4em + 12px);word-break:break-word}
+.tbub{width:max-content;max-width:96px}
+.tbub{max-width:78px;padding:0 8px;border-block:6px solid #fff;max-height:calc(2.4em + 12px)}

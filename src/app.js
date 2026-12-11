@@ -3,8 +3,10 @@ import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, si
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath, getCountFromServer } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
+import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
-import { ROLES, ROLE_ORDER, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
+import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -150,13 +152,15 @@ const medioTxt = p => { const h = horP(p); if (!h || !(p.medios || []).length) r
 const role = () => S.me ? S.me.role : null;
 const isAdmin = () => role() === 'admin';
 const isMgr = () => ['admin', 'jefe'].includes(role());
+const canVideo = () => ['admin', 'fundador', 'jefe'].includes(role()); // videos en el muro: solo Gerencia y jefes
 // Todo el personal publica textos y fotos; anuncios y reconocimientos solo quienes dirigen
 const canPost = () => !!S.me;
 const canLead = () => ['admin', 'jefe', 'encargada', 'fundador', 'sistemas'].includes(role());
 const canUsers = () => ['admin', 'sistemas'].includes(role());
 // Gerencia y fundadores supervisan: no marcan horario ni cuentan en el equipo de ninguna tienda
 const SUP = ['admin', 'fundador'];
-const isSup = (p = S.me) => !!p && SUP.includes(p.role);
+// La administradora de planilla tampoco marca (su puesto lleva noMarca)
+const isSup = (p = S.me) => !!p && (SUP.includes(p.role) || !!(PUESTOS[p.pto] || {}).noMarca);
 const canSeeLive = () => ['admin', 'jefe', 'fundador', 'sistemas'].includes(role());
 // Quién puede dar la salida a quien olvidó marcarla: Gerencia, jefes (de su área) y Sistemas (a todo el personal)
 const canSal = () => isMgr() || role() === 'sistemas';
@@ -164,6 +168,23 @@ const canSal = () => isMgr() || role() === 'sistemas';
 const isJefeVentas = () => role() === 'jefe' && !!S.me && S.me.dept === 'ventas';
 // Roles que solo Gerencia puede dar o quitar
 const ROLES_ALTOS = ['admin', 'fundador', 'jefe', 'sistemas'];
+// Puesto en la empresa: el que asignó Gerencia (pto) o, si aún no lo asigna, uno sugerido por su rol, área y horario
+const PTO_JEFE = { ventas: 'jventas', mercadeo: 'jmercadeo', operaciones: 'joperaciones', contabilidad: 'contadora' };
+function ptoOf(p) {
+  if (!p) return 'asesora'; if (PUESTOS[p.pto]) return p.pto;
+  const r = p.role;
+  if (r === 'admin') return 'administrador'; if (r === 'fundador') return 'fundador'; if (r === 'sistemas') return 'sistemas'; if (r === 'encargada') return 'encargada';
+  if (r === 'jefe') return PTO_JEFE[p.dept] || 'jventas';
+  if (r === 'apoyo') return /planilla/i.test(p.puesto || '') ? 'planilla' : p.dept === 'contabilidad' ? 'auxiliar' : 'oficina';
+  return esSemanalHor(p) ? 'marsab' : 'asesora';
+}
+// Texto que se muestra como puesto: el de la lista; Oficina conserva su detalle si lo tiene (p. ej. "Bodega")
+const GENERICOS = new Set([...Object.values(ROLES).map(r => r.l), ...Object.values(PUESTOS).map(x => x.l)]);
+const ptoTxt = (k, detalle) => { const P = PUESTOS[k], d = String(detalle || '').trim(); return k === 'oficina' && d && !GENERICOS.has(d) ? d : P.l; };
+// Quién asigna puestos: Gerencia todos (menos el suyo); la jefa de Ventas los de tienda (encargada, asesora, martes y sábado) de su gente
+const canPtos = () => isAdmin() || isJefeVentas();
+const ptoEditable = p => isAdmin() ? p.id !== S.me.id : isJefeVentas() && canGrant(p.id) && !!PUESTOS[ptoOf(p)].ventas;
+const ptoOpciones = () => isAdmin() ? Object.keys(PUESTOS) : PUESTOS_TIENDA;
 
 /* ================== ARRANQUE ================== */
 async function boot() {
@@ -229,6 +250,9 @@ function startListeners() {
     : (ids => ids.length ? query(C('marks'), where('sid', 'in', ids), where('day', 'in', [yday, day])) : null)(teamGente().map(p => p.id).slice(0, 30));
   if (!liveQ) S.liveMarks = [];
   if (liveQ) S.unsub.push(onSnapshot(liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
+  // Visitas a tiendas (quien visita, Gerencia y fundadores): las de los últimos 7 días
+  S.visitas = [];
+  if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('visitas', e)));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }));
@@ -391,7 +415,7 @@ function badgeGrid(sid) {
   return `<div class="h3">Insignias <span>${b.size} de ${BADGES.length}</span></div><div class="bgrid">${BADGES.map(([k, e, n, d]) => `<div class="bdg ${b.has(k) ? 'on' : ''}" title="${esc(d)}"><div>${e}</div><b>${n}</b><small>${d}</small></div>`).join('')}</div>`;
 }
 let rtimer = null;
-function rerender() { if (S.phase !== 'app' || S.sheet) return; if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
+function rerender() { if (S.phase !== 'app' || S.sheet) return; if (vidBusy()) { S._vidPend = true; return; } if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
 
 /* ================== VISTAS: INGRESO ================== */
 const firma = (cls = '') => `<button class="firma ${cls}" data-about>de <img src="rosita.svg" alt=""> <img class="rlwm" src="wordmark.svg" alt="rosita labs"></button>`;
@@ -526,6 +550,22 @@ function notesRow() {
   const one = (p, me, n) => `<button class="inote ${me ? 'me' : ''} ${n ? '' : 'empty'}" data-note="${p.id}"><div class="nbub"><p>${n ? esc(n.tx) : 'Tu nota…'}${me && !n ? '<b>+</b>' : ''}</p>${n ? noteRxBadge(n) : ''}</div><i class="tail"></i>${av(p)}<span>${me ? 'Tu nota' : esc(first(p.n))}</span></button>`;
   return `<div class="notes">${one({ ...u, photo: S.me.photo }, true, mine)}${others.map(p => one(p, false, S.notes[p.id])).join('')}</div>`;
 }
+// Muro: una sola fila estilo historias con las notas del día y quién ya llegó (con su fueguito de racha)
+function trayRow() {
+  const u = S.me, now = Date.now(), day = nowParts().day, arr = (S.today || {}).arr || {}, sup = isSup();
+  const alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
+  const gente = Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && p.id !== u.id && (sup || p.store === u.store) && expected(p, day, arr));
+  const conNota = Object.keys(S.notes).filter(sid => sid !== u.id && P(sid) && alive(S.notes[sid]));
+  const vino = Object.keys(arr).filter(sid => sid !== u.id && P(sid) && (sup || arr[sid].st === u.store || (P(sid) || {}).store === u.store));
+  const ids = [...new Set([...conNota, ...vino, ...gente.map(p => p.id)])];
+  const sc = p => (alive(S.notes[p.id]) ? 2 : 0) + (arr[p.id] ? 1 : 0);
+  const ord = ids.map(dirP).sort((a, b) => sc(b) - sc(a) || ((arr[b.id] || {}).t || '').localeCompare((arr[a.id] || {}).t || ''));
+  const total = new Set([...gente.map(p => p.id), ...vino]).size, llegaron = vino.length;
+  const one = (p, me, n) => { const f = fuegoDe(p.id), lleg = me || arr[p.id];
+    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${esc(n.tx)}${noteRxBadge(n)}</div>` : me ? '<div class="tbub add">Tu nota…</div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
+  return `<div class="tray"><div class="trh">☀️ <b>${sup ? "D'La Rossa" : esc(storeN(u.store))} hoy</b><span>${llegaron ? `${llegaron} de ${total} ya llegaron` : 'Todavía no llega nadie'}</span></div>
+    <div class="trs">${one({ ...u, photo: S.me.photo }, true, mine)}${ord.map(p => one(p, false, alive(S.notes[p.id]) ? S.notes[p.id] : null)).join('')}</div></div>`;
+}
 function tiendaHoy() {
   const u = S.me, day = nowParts().day, arr = (S.today || {}).arr || {};
   if (isSup()) return supCard();
@@ -603,7 +643,7 @@ function bellItems() {
 }
 const bellCount = () => { if (!S.me) return 0; const b = bellAt(); return bellItems().filter(x => x.at > b && (x.k === 'p' || x.unread)).length; };
 function appBadge() { try { const n = bellCount(); if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (e) { } }
-const BIC = { hpide: '🕐', haut: '🕐', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
+const BIC = { puesto: '🏷️', hpide: '🕐', haut: '🕐', pinpide: '🔑', comment: '💬', reply: '💬', mention: '@', reco: '👏', post: '📣', salida: '⏰' };
 function bellLine(x) {
   const nm = `<b>${x.from === 'rosita' ? 'Rosita' : esc(dirP(x.from).n || 'Alguien')}</b>`;
   if (x.k === 'p') {
@@ -613,7 +653,7 @@ function bellLine(x) {
     return `${nm} ${w}${t ? `: “${esc(snip(t))}”` : ''}`;
   }
   if (x.type === 'rx') return `${nm} reaccionó ${esc(x.tx || '❤️')} a tu publicación`;
-  const w = { comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
+  const w = { puesto: 'te asignó un puesto nuevo 🏷️', comment: 'comentó tu publicación', reply: 'también comentó en una publicación que comentaste', mention: x.c ? 'te mencionó en un comentario' : 'te mencionó en una publicación', reco: 'te dio un reconocimiento 👏', salida: 'registró tu salida porque no la marcaste', xpide: 'pide autorización para horas extra 🌙', pinpide: 'olvidó su PIN y pide uno nuevo 🔑', xaut: x.c ? 'autorizó tus horas extra ✅' : 'respondió tu solicitud de horas extra', hpide: 'envió cambios de horario para aprobar 🕐', haut: x.c ? 'aprobó tus cambios de horario ✅' : 'no aprobó tus cambios de horario' }[x.type] || '';
   return `${nm} ${w}${x.tx ? `: “${esc(snip(x.tx))}”` : ''}`;
 }
 function bellSheet(sh) {
@@ -631,6 +671,7 @@ async function bellOpen(id) {
   const x = bellItems().find(y => y.id === id); if (!x) return;
   if (x.k === 'a' && x.unread) { const a = (S.avisos || []).find(y => y.id === x.id); if (a) a.read = true; updateDoc(D('avisos', x.id), { read: true }).catch(() => { }); }
   if (x.type === 'salida') { S.sheet = { kind: 'salger' }; render(); return; }
+  if (x.type === 'puesto') { const n = NOVEDADES.find(v => v.id === 'puesto-' + ptoOf(S.me)); if (n) S.sheet = { kind: 'novedad', id: n.id }; else { S.sheet = null; S.tab = 'perfil'; } render(); return; }
   if (x.type === 'xpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'extras'; render(); return; }
   if (x.type === 'hpide' || x.type === 'haut') { S.sheet = null; S.tab = 'equipo'; S.sub = 'asig'; render(); return; }
   if (x.type === 'pinpide') { S.sheet = null; S.tab = 'equipo'; S.sub = 'people'; render(); return; }
@@ -751,7 +792,7 @@ function profSheet(sh) {
   const cnt = {}; recos.forEach(x => cnt[x.cat] = (cnt[x.cat] || 0) + 1);
   const n = S.notes[sid], note = n && n.tx && Date.now() - tsMs(n.at) < 864e5 ? n.tx : '', arr = ((S.today || {}).arr || {})[sid];
   const canReco = !me && ['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) && (role() !== 'encargada' || st.store === S.me.store);
-  const thumbs = mine.slice(0, 12).map(x => `<button class="pthumb ${x.kind === 'foto' ? '' : 'tx tb' + ((x.bg || 1))}" data-gopost="${x.id}">${x.kind === 'foto' ? `<img src="${x.img}" alt="" loading="lazy">` : `<span>${esc(snip(x.kind === 'reco' ? '👏 ' + (x.tx || '') : x.tx || '', 50))}</span>`}</button>`).join('');
+  const thumbs = mine.slice(0, 12).map(x => `<button class="pthumb ${x.kind === 'foto' ? '' : 'tx tb' + ((x.bg || 1))}" data-gopost="${x.id}">${x.kind === 'foto' ? `<img src="${x.img}" alt="" loading="lazy">` : `<span>${esc(snip(x.kind === 'reco' ? '👏 ' + (x.tx || '') : x.vid ? '🎬 ' + (x.tx || 'Video') : x.tx || '', 50))}</span>`}</button>`).join('');
   return sheetWrap(`<div class="pfx"><button class="cx pfxx" data-close>✕</button>${sh.back ? '<button class="pback" data-pback>‹ Volver</button>' : ''}
     <div class="pcover"></div><div class="pfav">${av(p, 'xl')}${note ? `<div class="nbub pfnote"><p>${esc(note)}</p></div>` : ''}</div>
     <h3>${esc(p.n || '')}</h3><p class="pfsub">${esc(p.puesto || '')}${isSup(st) ? '' : ` · ${esc(storeN(st.store))}`}</p>
@@ -775,24 +816,65 @@ function openProf(sid) {
 const TBG_N = 6, TBG_MAX = 130;
 function textoSheet(sh) {
   const tx = sh.tx || '', big = sh.bg && tx.length <= TBG_MAX;
-  return sheetWrap(`<h4>✍️ Crear publicación</h4><div class="sub">La ve todo D'La Rossa · escribe <b>@</b> para mencionar a alguien</div>
+  return sheetWrap(`<h4>${sh.vmode ? '🎬 Compartir un video' : '✍️ Crear publicación'}</h4><div class="sub">La ve todo D'La Rossa · ${sh.vmode ? 'pega el enlace de un <b>TikTok</b> o un <b>reel de Instagram</b>' : 'escribe <b>@</b> para mencionar a alguien'}</div>
     <div class="tcomp">${av(S.me)}<div><b>${esc(S.me.n)}</b><small>🌎 Todo D'La Rossa</small></div></div>
-    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?">${esc(tx)}</textarea>`)}
+    ${menBox(`<textarea id="t_tx" class="fin ttx ${big ? 'tbg tb' + sh.bg : ''}" rows="${big ? 4 : 5}" maxlength="1500" data-men placeholder="${sh.vmode ? 'Pega aquí el enlace del video y, si quieres, escribe algo' : `¿Qué hay de nuevo, ${esc(first(S.me.n))}?`}">${esc(tx)}</textarea>`)}
+    <div id="tvid" class="tvid">${vidHint(sh)}</div>
     <div class="tbgs"><button data-tbg="0" class="${!sh.bg ? 'on' : ''}" title="Sin fondo">Aa</button>${Array.from({ length: TBG_N }, (_, i) => `<button data-tbg="${i + 1}" class="tb${i + 1} ${sh.bg === i + 1 ? 'on' : ''}"></button>`).join('')}<small id="tbgh">${sh.bg && tx.length > TBG_MAX ? 'El fondo de color es para textos cortos' : ''}</small></div>
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tpub ${S.busy ? 'disabled' : ''}>${S.busy ? 'Publicando…' : 'Publicar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
+// Un enlace de TikTok o Instagram en el texto se guarda aparte (vid) y se quita del texto
+const vidHint = sh => { const f = canVideo() && findVideo(sh.tx || ''); return f ? `🎬 Se verá el video de <b>${VID_NAME[f.v.p]}</b> en el muro. Tiene que ser público.` : sh.vmode ? 'Funciona con videos públicos de TikTok y reels o publicaciones de Instagram.' : ''; };
 async function pubTexto() {
-  const sh = S.sheet, tx = ($('#t_tx') || {}).value.trim(); sh.tx = tx;
-  if (tx.length < 2) { sh.err = 'Escribe algo para publicar'; return render(); }
-  const men = mentionsIn(tx), bg = sh.bg && tx.length <= TBG_MAX ? sh.bg : 0;
+  const sh = S.sheet, raw = ($('#t_tx') || {}).value.trim(); sh.tx = raw;
+  if (raw.length < 2) { sh.err = sh.vmode ? 'Pega el enlace del video' : 'Escribe algo para publicar'; return render(); }
+  const f = canVideo() ? findVideo(raw) : null;
+  if (sh.vmode && !f) { sh.err = 'No reconozco ese enlace. Cópialo con "Compartir → Copiar enlace" en TikTok o Instagram.'; return render(); }
   S.busy = true; render();
+  const vid = f ? await resolveTikTok(f.v) : null, tx = f ? raw.replace(f.url, '').replace(/[ \t]+\n/g, '\n').trim() : raw;
+  const men = mentionsIn(tx), bg = !vid && sh.bg && tx.length <= TBG_MAX ? sh.bg : 0;
   try {
-    const ref = await addDoc(C('posts'), { kind: 'texto', by: S.me.id, tx, men, bg, at: serverTimestamp(), likedBy: {} });
+    const ref = await addDoc(C('posts'), { kind: 'texto', by: S.me.id, tx, men, bg, ...(vid ? { vid } : {}), at: serverTimestamp(), likedBy: {} });
     S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast('Publicado ✨');
     avisar(men.map(to => ({ to, type: 'mention', post: ref.id, tx })));
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo publicar'; render(); }
 }
-const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué quieres contarle al equipo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
+// ---- Videos de TikTok / Instagram en el muro: el reproductor oficial se carga solo al tocar ----
+const VID_ON = new Set(); let VID_IO = null;
+const vidFrame = (v, auto) => `<iframe src="${esc(vidSrc(v, auto))}" title="Video de ${VID_NAME[v.p]}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+const vidCover = (id, v) => `<button type="button" class="pvplay" data-vplay="${id}"><span class="pvlogo">${v.p === 'tt' ? '♪ TikTok' : '◎ Instagram'}</span><span class="pvbtn">▶</span><small>Toca para ver el video</small></button>`;
+function vidBox(it) {
+  const v = it.vid, u = vidUrl(v);
+  if (!vidOk(v)) return u ? `<a class="pvlink" href="${esc(u)}" target="_blank" rel="noopener">🎬 Ver el video en ${VID_NAME[v.p] || 'la app'} ↗</a>` : '';
+  const on = VID_ON.has(it.id);
+  return `<div class="pvid ${v.p}${on ? ' on' : ''}" data-vbox="${it.id}">${on ? vidFrame(v, false) : vidCover(it.id, v)}</div>${u ? `<a class="pvopen" href="${esc(u)}" target="_blank" rel="noopener">Abrir en ${VID_NAME[v.p]} ↗</a>` : ''}`;
+}
+const vidEl = id => document.querySelector(`[data-vbox="${id}"]`);
+const vidBusy = () => { for (const id of [...VID_ON]) if (!vidEl(id)) VID_ON.delete(id); return VID_ON.size > 0; };
+function vidStop(id) {
+  VID_ON.delete(id); const box = vidEl(id), it = S.posts.find(x => x.id === id);
+  if (box && it) { box.classList.remove('on'); box.innerHTML = vidCover(id, it.vid); }
+  if (!VID_ON.size && S._vidPend) { S._vidPend = false; S._keepScroll = true; rerender(); }
+}
+function vidPlay(id, btn) {
+  const it = S.posts.find(x => x.id === id), box = btn.closest('.pvid'); if (!it || !box || !vidOk(it.vid)) return;
+  [...VID_ON].filter(x => x !== id).forEach(vidStop); // uno a la vez
+  VID_ON.add(id); box.classList.add('on'); box.innerHTML = vidFrame(it.vid, true); vidWatch();
+}
+// Al salir de la pantalla el video se detiene (vuelve la portada) y el muro se pone al día
+function vidWatch() {
+  if (!('IntersectionObserver' in window)) return;
+  VID_IO = VID_IO || new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting && VID_ON.has(e.target.dataset.vbox)) vidStop(e.target.dataset.vbox); }), { threshold: 0 });
+  VID_IO.disconnect(); vidBusy(); VID_ON.forEach(id => { const el = vidEl(id); if (el) VID_IO.observe(el); });
+}
+// Instagram avisa la altura de su reproductor; la usamos para que no quede cortado
+window.addEventListener('message', e => {
+  if (e.origin !== 'https://www.instagram.com') return;
+  let j; try { j = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (er) { return; }
+  const h = j && j.type === 'MEASURE' && +((j.details || {}).height); if (!h) return;
+  document.querySelectorAll('.pvid.ig iframe').forEach(f => { if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(h, 300), 1000) + 'px'; });
+});
+const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué hay de nuevo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button><button class="cpic cplus" data-crear title="Más: reconocer, anuncio, video">${ico('plus')}</button></div>` : '';
 
 // ---- Avisos al celular (Firebase Cloud Messaging) ----
 const PUSH_OK = () => !EMU && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -832,19 +914,31 @@ function pushCard(inBell) {
 function handleDeep() {
   const d = S.deep; if (!d || S.phase !== 'app') return;
   if (d.b) { S.deep = null; cleanUrl(); return openBell(); }
+  if (d.v) { S.deep = null; cleanUrl(); return visDeep(d.v); }
   if (!d.p) { S.deep = null; return; }
   if (!S.posts.find(x => x.id === d.p)) { if (S.posts.length && (d.tries = (d.tries || 0) + 1) > 3) S.deep = null; return; }
   S.deep = null; cleanUrl(); d.c ? openComs(d.p) : goPost(d.p);
 }
 const cleanUrl = () => { try { history.replaceState(null, '', location.pathname); } catch (e) { } };
 
+// Muro: fueguito de racha junto al nombre (solo desde 3 días, sin lecturas extra: sale de las rachas ya calculadas)
+const fuegoDe = sid => { const r = S.hist ? rachas() : null, m = r && r.per[sid]; return m && m.cur >= 3 ? m.cur : 0; };
+// "A Karla y 3 más les encanta" (primero alguien conocido; tú al final)
+function likeTx(it, n, mine) {
+  if (!n) return '';
+  const ids = Object.keys(it.likedBy || {}).filter(id => id !== S.me.id), quien = ids.map(dirP).find(p => p.n);
+  if (mine && n === 1) return '<b>Tú</b> reaccionaste';
+  if (!quien) return `<b>${n}</b> ${n === 1 ? 'reacción' : 'reacciones'}`;
+  const resto = n - 1;
+  return `<b>${esc(first(quien.n))}</b>${resto ? ` y <b>${resto === 1 && mine ? 'tú' : resto + (resto === 1 ? ' persona más' : ' más')}</b>` : ''} ${resto ? 'reaccionaron' : 'reaccionó'}`;
+}
 function postCard(it) {
   const u = S.me, p = dirP(it.by), mine = rxOf((it.likedBy || {})[u.id]), { n, top } = rxSummary(it), open = S.rxOpen === it.id;
   const nc = Math.max(0, it.nc || 0), ns = conteoVistos(it), lc = it.lastC;
   let body = '', badge = '';
   if (it.kind === 'anuncio') {
     badge = `<span class="rt ${it.aud && it.aud !== 'all' ? 'enc' : 'jef'}">📣 ${it.aud && it.aud !== 'all' ? esc(storeN(it.aud)) : 'Toda la empresa'}</span>`;
-    body = it.tx.length <= 120 ? `<div class="pimg fbstat fb${(it.id.charCodeAt(0)) % 3}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap">${richTx(it.tx, it.men)}</div>`;
+    body = `<div class="anun ${it.tx.length <= 120 ? 'big' : ''}"><div class="anic">📣</div><div class="antx">${richTx(it.tx, it.men)}</div><div class="anaud">${it.aud && it.aud !== 'all' ? 'Para ' + esc(storeN(it.aud)) : 'Para todo D\'La Rossa'}</div></div>`;
   }
   if (it.kind === 'reco') {
     const c = RCATS.find(x => x[0] === it.cat) || RCATS[0], t = dirP(it.to); badge = '<span class="rt reco">👏 Reconocimiento</span>';
@@ -892,19 +986,21 @@ function postCard(it) {
     badge = '<span class="rt reco">💪 Compromiso</span>';
     const yo = it.by === u.id, hoy = nowParts().day;
     const est = it.res === 'ok' ? `✅ ¡Cumplió! Llegó a las ${esc(it.llego || '')}` : it.para >= hoy ? (yo ? 'Tu equipo te está echando porras 🔥' : 'Dale ánimo con una reacción 🔥') : '';
-    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est ? `<div class="rcat">${est}</div>` : ''}</div>`;
+    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est && (yo || it.res === 'ok' || it.para < hoy) ? `<div class="rcat">${est}</div>` : ''}${!yo && it.res !== 'ok' && it.para >= hoy ? `<button class="porras ${mine === '🔥' ? 'on' : ''}" data-rxe="🔥" data-rxp="${it.id}">🔥 ${mine === '🔥' ? 'Le echaste porras' : 'Échale porras'}</button>` : ''}</div>`;
   }
-  if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
+  if (it.kind === 'texto' && it.vid) { badge = `<span class="rt auto">🎬 ${VID_NAME[it.vid.p] || 'Video'}</span>`; body = (it.tx ? `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>` : '') + vidBox(it); }
+  else if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
   if (it.kind === 'foto') { badge = `<span class="rt auto">${esc(it.tag || '📷')}</span>`; body = `<div class="pfoto"><img src="${it.img}" alt="" loading="lazy"></div><div class="pcap" style="padding-top:8px"><b>${esc(first(p.n))}</b> ${nl(it.tx || '')}</div>`; }
   const sub = it.kind === 'foto' ? (it.store === 'fuera' ? `📍 ${esc(it.lugar || 'Otra actividad')}` : `${esc(storeN(it.store))} · ${esc((S.stores[it.store] || {}).city || '')}`) : `${esc(p.puesto || '')}`;
   const cuando = ago(tsMs(it.at)).replace(/^hace /, '');
-  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita</b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'} · ${cuando}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p)}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}</b><small>${sub ? sub + ' · ' : ''}${cuando}</small></div></button>`;
-  return `<article class="post" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div>${body}
-  ${n || nc || ns || it.claps ? `<div class="pstat"><span class="pml">${n ? `<b class="rxsum"><span>${top.join('')}</span> ${n === 1 && mine ? 'Tú' : mine ? `Tú y ${n - 1} más` : n}</b>` : ''}${it.claps ? `<span>${n ? ' · ' : ''}👏 ${it.claps}</span>` : ''}</span>
-    <span class="pmr">${nc ? `<button class="mlink" data-com="${it.id}">${nc} ${nc === 1 ? 'comentario' : 'comentarios'}</button>` : ''}${ns ? `<button class="mlink" data-seen="${it.id}">👁️ Visto por ${ns}</button>` : ''}</span></div>` : ''}
-  <div class="pact rxwrap fbact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
-    <button type="button" data-rx="${it.id}" class="rxbtn ${mine ? 'on' : ''}">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>${(RX.find(x => x[0] === mine) || [0, 'Reaccionaste'])[1]}` : `${ico('heart')}Reaccionar`}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn cbtn">${ico('comment')}Comentar</button></div>
-  ${lc && nc ? `<button class="cprev" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cpv">${av(dirP(lc.by))}<span class="cbub"><b>${esc(lc.by === u.id ? 'Tú' : handle(lc.by))}</b><span class="cline">${esc(lc.tx)}</span></span></span></button>` : ''}</article>`;
+  const fz = it.kind === 'auto' ? 0 : fuegoDe(it.by);
+  const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita <i class="vchk">✓</i></b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'} · ${cuando}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p, fz ? 'fz' : '')}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}${fz ? `<i class="pfz">🔥${fz}</i>` : ''}</b><small>${sub ? sub + ' · ' : ''}${cuando}</small></div></button>`;
+  const dtap = !it.vid && body ? ` data-dtap="${it.id}"` : '';
+  return `<article class="post k-${it.kind2 || it.kind}" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div><div class="pbody"${dtap}>${body}</div>
+  <div class="pact rxwrap igact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
+    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>` : ico('heart')}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
+  ${n || it.claps ? `<div class="iglk"><span class="rxsum">${top.join('')}</span> ${likeTx(it, n, mine)}${it.claps ? ` · 👏 ${it.claps}` : ''}</div>` : ''}
+  ${lc && nc ? `<button class="igcom" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cl"><b>${esc(lc.by === u.id ? 'Tú' : first(dirP(lc.by).n || ''))}</b> ${esc(lc.tx)}</span></button>` : ''}</article>`;
 }
 function llegadasCard() {
   const u = S.me, arr = (S.today || {}).arr || {};
@@ -927,20 +1023,17 @@ function practicaCard() {
 }
 function viewInicio() {
   const u = S.me;
-  let h = notesRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + rachaCard();
+  let h = trayRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + visitaCard() + codigoCard() + rachaCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
-  h += tiendaHoy();
-  h += `<div class="sec"><div class="sech"><b>Novedades</b>${canPost() ? `<button class="pubbtn" data-crear>${ico('plus')} Crear</button>` : ''}</div>
-    <div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">${esc(storeN(u.store))}</button></div></div>`;
-  h += composerBar();
+  h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
   h += birthdayCards();
   const items = S.posts.filter(it => {
     if (it.kind === 'anuncio' && it.aud && it.aud !== 'all' && it.aud !== u.store && !isMgr() && it.by !== u.id) return false;
     if (S.scope === 'tienda') { if (it.kind === 'foto') return it.store === u.store; if (it.kind === 'reco') return (P(it.to) || {}).store === u.store; if (it.kind === 'anuncio') return it.aud === u.store; if (it.kind === 'texto' || it.kind === 'compromiso') return (P(it.by) || {}).store === u.store; if (it.kind === 'auto' && it.kind2 === 'cumplio') return (P(it.who) || {}).store === u.store; if (it.kind === 'auto') return !it.tienda || sameN(it.tienda, storeN(u.store)); }
     return true;
   });
-  const arr = llegadasCard(); let placed = false;
+  const arr = ''; let placed = false; // quién llegó ahora vive en la fila de historias de arriba
   for (const it of items) { if (arr && !placed && Date.now() - tsMs(it.at) > 3 * 3600e3) { h += arr; placed = true; } h += postCard(it); }
   if (arr && !placed) h += arr;
   if (!items.length && !arr) h += `<div class="note" style="margin:14px">Todavía no hay publicaciones. ${canPost() ? 'Toca <b>Crear</b> para publicar la primera.' : 'Pronto verás aquí anuncios, fotos y reconocimientos.'}</div>`;
@@ -1002,8 +1095,8 @@ const QZ = n => 'Q' + (Number(n) || 0).toLocaleString('en-US', { minimumFraction
 const numQ = v => { const t = String(v ?? '').replace(/[Qq\s,]/g, ''); if (!t) return null; const n = Number(t); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN; };
 // Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos)
 const plGente = () => Object.values(S.staff).filter(p => p.active !== false)
-  .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
-const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' ? 'Gerencia' : storeN(p.store);
+  .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || (ptoOf(b) === 'encargada') - (ptoOf(a) === 'encargada') || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
+const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' || isSup(p) ? 'Gerencia' : storeN(p.store);
 const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
 const qEmpezo = (mes, q) => q === 'q1' ? mes + '-01' < nowParts().day : mes + '-16' < nowParts().day;
@@ -1022,10 +1115,12 @@ const hxOf = r => (gv(r, 'hx1') || 0) + (gv(r, 'hx2') || 0);
    planilla/{AAAA-MM} → s.{persona}.{w1..w6} = { d: días pagados, t: pago por día, com, pag: true, pagDia, por, en }
    El pago por día de cada persona está en salarios/base → s.{persona}.d (lo asigna Gerencia). */
 const horSem = p => p.horario === H_LIBRE && p.horarioAntes ? (p.horarioAntes === H_TIENDA ? horP({ ...p, horario: H_TIENDA }) : S.horarios[p.horarioAntes]) : horP(p);
-const esSemanal = p => { const h = horSem(p); return !!(p && !isSup(p) && h && !h.flex && (h.dias || []).length && h.dias.every(d => d === 2 || d === 6)); };
+const esSemanalHor = p => { const h = horSem(p); return !!(p && !isSup(p) && h && !h.flex && (h.dias || []).length && h.dias.every(d => d === 2 || d === 6)); };
+// Si Gerencia ya le asignó puesto, el puesto decide (martes y sábado = pago semanal); si no, se deduce del horario como antes
+const esSemanal = p => !!p && !isSup(p) && (PUESTOS[p.pto] ? PUESTOS[p.pto].pago === 'semanal' : esSemanalHor(p));
 const diaOf = sid => ((S.sal || {})[sid] || {}).d ?? null;
 // Pago por día: Gerencia lo escribe en la planilla (en la fila de la persona o en Pago semanal)
-const diaC = sid => isAdmin() ? `<input class="plc" data-pldia="${sid}" inputmode="decimal" value="${diaOf(sid) == null ? '' : QZ(diaOf(sid)).slice(1)}" placeholder="Q por día">` : `<span class="${diaOf(sid) == null ? 'nil' : ''}">${diaOf(sid) == null ? 'sin asignar' : QZ(diaOf(sid)) + ' por día'}</span>`;
+const diaC = sid => canPlanilla() ? `<input class="plc" data-pldia="${sid}" inputmode="decimal" value="${diaOf(sid) == null ? '' : QZ(diaOf(sid)).slice(1)}" placeholder="Q por día">` : `<span class="${diaOf(sid) == null ? 'nil' : ''}">${diaOf(sid) == null ? 'sin asignar' : QZ(diaOf(sid)) + ' por día'}</span>`;
 // Semanas del mes (lunes a domingo); solo cuentan los martes y sábados que caen dentro del mes
 function semanasMes(mes) {
   const out = [], z = finMes(mes);
@@ -1109,7 +1204,7 @@ function viewPlanilla() {
   h += `<div class="kpis2 plk"><div><b>${QZ(sumQ('q1'))}</b><span>total 1ª quincena</span></div><div><b>${QZ(sumQ('q2'))}</b><span>total 2ª quincena</span></div>${sems.length ? `<div><b>${QZ(semT)}</b><span>pago semanal</span></div>` : `<div><b>${QZ(sumK('hx1') + sumK('hx2'))}</b><span>horas extra</span></div>`}<div><b>${QZ(comT)}</b><span>comisiones</span></div><div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
   h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}${sems.length ? `<button class="st y" data-plsemir style="border:0;cursor:pointer">📅 Pago semanal</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
-  const salC = p => isAdmin() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
+  const salC = p => canPlanilla() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
   const celda = (p, r, k, ph) => { const val = k === 'nx' ? r.nx : gv(r, k), ex = k === 'nx' || k.startsWith('hx');
     if (ex && !needsExtraAut(p) && !val) return '<span class="nil">no aplica</span>';
@@ -1125,7 +1220,7 @@ function viewPlanilla() {
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
     const qs = sem ? `<td colspan="8" class="semx"><button class="semir" data-plsemir="${p.id}">📅 Pago semanal (martes y sábado)${diaOf(p.id) != null ? ` · ${QZ(diaOf(p.id))} por día` : ''} · pagado ${QZ(semPagado(mes, p.id))} de ${QZ(semTot(mes, p.id))} <b>ver semanas ↓</b></button></td>`
       : ['q1', 'q2'].map(q => `<td class="n ${q}">${celda(p, r, QF[q][0], quinS(p))}</td><td class="n ${q}">${celda(p, r, QF[q][1], '0.00')}</td><td class="n ${q}">${celda(p, r, QF[q][2], '0.00')}</td>${qTot(r, q)}`).join('');
-    h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}</small></span></button></td>
+    h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${ptoOf(p) === 'encargada' ? '👑 ' : ''}${esc(p.puesto || PUESTOS[ptoOf(p)].l)}${p.pto ? '' : ' · <i class="nil">sin confirmar</i>'}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
       <td class="n sal">${sem ? diaC(p.id) : salC(p)}</td>${qs}
       <td class="n tot" data-pltot="${p.id}">${plTot(r, p, mes) ? QZ(plTot(r, p, mes)) : '—'}</td><td>${sem ? '<span class="nil">—</span>' : celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
@@ -1133,7 +1228,7 @@ function viewPlanilla() {
   }
   h += `</tbody><tfoot><tr><td class="stk">Total · ${filas.length} personas</td><td colspan="2"></td><td class="n sal">${QZ(quin.reduce((t, x) => t + (salOf(x.p.id) || 0), 0))}</td>${['q1', 'q2'].map(q => QF[q].map(k => `<td class="n">${QZ(sumK(k))}</td>`).join('') + `<td class="n qt">${QZ(sumQ(q))}</td>`).join('')}<td class="n">${QZ(totM)}</td><td colspan="5">${sems.length ? `<span class="rsmall">incluye ${QZ(semT)} de pago semanal</span>` : ''}</td></tr></tfoot></table></div>`;
   if (sems.length) h += plSemanal(mes, sems.map(x => x.p), edita);
-  h += `<div class="note">Cada quincena lleva su <b>salario</b>, sus <b>horas extra</b> (solo oficina) y su <b>comisión</b>; el <b>total</b> de cada quincena es lo que se le paga ese día y el <b>total del mes</b> suma las dos${sems.length ? ' más el pago semanal' : ''}. ${isAdmin() ? '<b>Salario mensual</b>: lo asignas tú y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
+  h += `<div class="note">Cada quincena lleva su <b>salario</b>, sus <b>horas extra</b> (solo oficina) y su <b>comisión</b>; el <b>total</b> de cada quincena es lo que se le paga ese día y el <b>total del mes</b> suma las dos${sems.length ? ' más el pago semanal' : ''}. ${canPlanilla() ? '<b>Salario mensual</b>: lo asignas tú (o Gerencia) y sirve de guía (en gris se ve la mitad sugerida para cada quincena). ' : 'El <b>salario mensual</b> lo asigna Gerencia; en gris se ve la mitad sugerida por quincena. '}${edita ? 'Escribe el monto y pasa a la siguiente celda con Enter o Tab: se guarda solo. ' : ''}Los días, tardanzas y horas extra salen de lo que cada persona marca en la app. Toca a una persona para ver su detalle.</div>`;
   return `<div class="plwrap">${h}</div>`;
 }
 // Extensión de la planilla: pago semanal de quienes trabajan solo martes y sábado
@@ -1321,11 +1416,11 @@ async function autoCodigos() {
 // Descarga para Excel (CSV con acentos)
 function plCsv() {
   const mes = S.plMes, att = ((S.plAtt || {})[mes] || {}).per || {}, c = v => `"${String(v ?? '').replace(/"/g, '""')}"`, n2 = v => v ?? '';
-  const rows = [['Código', 'Nombre completo', 'Tienda / área', 'Salario mensual', '1ª quincena: salario', '1ª quincena: horas extra', '1ª quincena: comisión', 'Total 1ª quincena', '2ª quincena: salario', '2ª quincena: horas extra', '2ª quincena: comisión', 'Total 2ª quincena', 'Pago semanal', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
+  const rows = [['Código', 'Nombre completo', 'Puesto', 'Tienda / área', 'Salario mensual', '1ª quincena: salario', '1ª quincena: horas extra', '1ª quincena: comisión', 'Total 1ª quincena', '2ª quincena: salario', '2ª quincena: horas extra', '2ª quincena: comisión', 'Total 2ª quincena', 'Pago semanal', 'Total del mes', 'Motivo horas extra', 'Días 1ª', 'Tarde 1ª', 'Sin marcar 1ª', 'Días 2ª', 'Tarde 2ª', 'Sin marcar 2ª', 'Horas extra registradas', 'Escribió']];
   for (const p of plGente()) {
     const r = plFila(mes, p.id), a = att[p.id] || { q1: {}, q2: {} }, sem = esSemanal(p), x = isSup(p) ? ['', '', '', '', '', '', ''] : [a.q1.dias || 0, a.q1.tarde || 0, a.q1.sinEnt || 0, a.q2.dias || 0, a.q2.tarde || 0, a.q2.sinEnt || 0, ((a.q1.xmin || 0) + (a.q2.xmin || 0)) ? hmin((a.q1.xmin || 0) + (a.q2.xmin || 0)) : ''];
     const qs = q => sem ? ['', '', '', ''] : [...QF[q].map(k => n2(gv(r, k))), totQ(r, q) || ''];
-    rows.push([p.cod || '', nomC(p), plGrupo(p), sem ? (diaOf(p.id) != null ? `${diaOf(p.id)} por día` : '') : salOf(p.id) ?? '', ...qs('q1'), ...qs('q2'), sem ? semTot(mes, p.id) : '', plTot(r, p, mes) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']);
+    rows.push([p.cod || '', nomC(p), p.puesto || PUESTOS[ptoOf(p)].l, plGrupo(p), sem ? (diaOf(p.id) != null ? `${diaOf(p.id)} por día` : '') : salOf(p.id) ?? '', ...qs('q1'), ...qs('q2'), sem ? semTot(mes, p.id) : '', plTot(r, p, mes) || '', r.nx || '', ...x, r.por ? dirP(r.por).n : '']);
   }
   const sems = plGente().filter(esSemanal);
   if (sems.length) {
@@ -1340,6 +1435,58 @@ function plCsv() {
    Solo cambia tienda, horario y día de descanso, y solo de la gente de su área (no jefes ni Gerencia). */
 const canTeams = () => isAdmin() || role() === 'jefe';
 const teamGente = () => Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && canGrant(p.id));
+/* ===== Gestión → Puestos: el puesto real de cada persona (encargada, asesora, martes y sábado, oficina…) =====
+   staff.pto guarda el puesto; al cambiarlo se ajustan el texto del puesto y el rol en la app (staff, directory y uids). */
+// Al confirmar, Gerencia también confirma su propio puesto (Administrador), sin cambiar su rol
+const ptoSinConf = () => Object.values(S.staff).filter(p => p.active !== false && !p.pto && (ptoEditable(p) || (isAdmin() && p.id === S.me.id && ptoOf(p) === 'administrador')));
+function viewPuestos() {
+  const gente = Object.values(S.staff).filter(p => p.active !== false && (isAdmin() || canGrant(p.id))), falta = ptoSinConf().length;
+  const tiendas = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  const cnt = k => gente.filter(p => ptoOf(p) === k).length;
+  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y felicita a su equipo con reconocimientos 👏) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
+  h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
+  if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar los ${falta} sugeridos como están</button>`;
+  const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
+  const orden = Object.keys(PUESTOS).reverse();
+  for (const g of grupos) {
+    if (!g.ppl.length) continue;
+    const ppl = g.ppl.sort((a, b) => orden.indexOf(ptoOf(a)) - orden.indexOf(ptoOf(b)) || a.n.localeCompare(b.n));
+    const enc = ppl.filter(p => ptoOf(p) === 'encargada');
+    const chip = g.of ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
+    h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.n)} · ${ppl.length}</span>${chip}</div>`;
+    h += ppl.map(p => {
+      const k = ptoOf(p), ed = ptoEditable(p), ops = ptoOpciones();
+      const ctl = !ed ? `<span class="st p">${esc(PUESTOS[k].l)}</span>` : `<select class="fin ptosel" data-ptosel="${p.id}" style="width:auto;max-width:52%;margin:0${p.pto ? '' : ';color:#8a8d91'}"${S.busy ? ' disabled' : ''}>${(ops.includes(k) ? ops : [k, ...ops]).map(x => opt(x, PUESTOS[x].l, k)).join('')}</select>`;
+      return `<div class="urow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}</small></div>${ctl}</div>`;
+    }).join('');
+  }
+  return h + `<div class="note">${isAdmin() ? 'La <b>Administradora de planilla</b> no marca entrada ni salida, ve la planilla y asigna salarios. Tu propio puesto se cambia en <b>Personas</b>.' : 'Si alguien de tu equipo pasa a otra área, pídelo a Gerencia.'}</div></div>`;
+}
+async function guardaPtos(lista) {
+  S.busy = true; render();
+  try {
+    for (let i = 0; i < lista.length; i += 150) {
+      const b = writeBatch(db);
+      for (const [sid, k] of lista.slice(i, i + 150)) {
+        const p = S.staff[sid], P = PUESTOS[k], puesto = ptoTxt(k, p.puesto), dep = isAdmin() && P.dept && P.dept !== p.dept ? { dept: P.dept } : {};
+        b.update(D('staff', sid), { pto: k, puesto, role: P.role, ...dep });
+        b.set(D('directory', sid), { puesto, role: P.role }, { merge: true });
+        if (p.active !== false && p.authUid && (p.role !== P.role || dep.dept)) b.set(D('uids', p.authUid), { role: P.role, ...dep }, { merge: true });
+        // Aviso a la persona si su puesto cambia de verdad (confirmar "asesora" a quien ya lo era no avisa)
+        if (sid !== S.me.id && p.active !== false && p.pto !== k && (PTO_AVISA.has(k) || p.role !== P.role))
+          b.set(doc(C('avisos')), { to: sid, from: S.me.id, type: 'puesto', post: null, c: false, tx: puesto.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
+      }
+      await b.commit();
+      for (const [sid, k] of lista.slice(i, i + 150)) {
+        const P = PUESTOS[k], ch = { pto: k, puesto: ptoTxt(k, S.staff[sid].puesto), role: P.role, ...(isAdmin() && P.dept ? { dept: P.dept } : {}) };
+        Object.assign(S.staff[sid], ch); const d = S.dir.find(x => x.id === sid); if (d) Object.assign(d, { puesto: ch.puesto, role: ch.role });
+        if (S.me && S.me.id === sid) Object.assign(S.me, ch);
+      }
+    }
+    S.busy = false; render(); toast(lista.length === 1 ? `${first(S.staff[lista[0][0]].n)}: ${PUESTOS[lista[0][1]].l}` : `Puestos confirmados · ${lista.length} personas`);
+  } catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar: ' + (e.code || e.message)); }
+}
+
 function viewEquipos() {
   const gente = teamGente();
   if (!gente.length) return `<div style="padding:16px"><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
@@ -1833,10 +1980,12 @@ function gestionTabs() {
   if (canSeeLive()) t.push(['live', 'En vivo']);
   if (canAsig()) t.push(['asig', 'Asignar horarios']);
   if (canUsers()) t.push(['people', 'Personas']);
+  if (canPtos()) t.push(['puestos', 'Puestos 🏷️']);
   if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isAdmin()) t.push(['extras', 'Horas extra']);
   if (isMgr()) t.push(['camb', 'Descansos']);
+  if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
   if (canSeeLive()) t.push(['rachas', 'Rachas 🔥']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
   return t;
@@ -1847,7 +1996,7 @@ function viewGestion() {
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
   let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'camb' && pend ? ` <i>${pend}</i>` : ''}${k === 'extras' && xPendCount() ? ` <i>${xPendCount()}</i>` : ''}${k === 'asig' && hcPendCount() ? ` <i>${hcPendCount()}</i>` : ''}${k === 'people' && preqPend().length ? ` <i>${preqPend().length}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras, asig: viewAsig })[S.sub]();
+  h += ({ live: viewLive, people: viewPeople, hor: viewHorarios, stores: viewStores, camb: viewCambios, rachas: viewRachas, planilla: viewPlanilla, equipos: viewEquipos, extras: viewExtras, asig: viewAsig, puestos: viewPuestos, visitas: viewVisitas })[S.sub]();
   return h + `</div>`;
 }
 function viewMiTienda() {
@@ -1934,13 +2083,36 @@ const NOVEDADES = [
     tx: 'A partir de ahora solo marcas tu <b>entrada</b> y tu <b>salida</b>. Ya no se marca la salida a almuerzo.',
     tx2: 'Recuerda marcar tu salida todos los días al terminar tu jornada. Si se te olvida, tu jefe tendrá que marcarla por ti y te llegará un aviso.',
     para: p => !isSup(p) },
+  // Puestos (dic 2026): cada quien ve lo nuevo de su puesto la primera vez que se lo asignan
+  { id: 'puesto-encargada', ic: '👑', t: 'Ahora eres Encargada de tienda', para: p => p.pto === 'encargada',
+    tx: p => `Te asignaron como encargada de <b>${esc(storeN(p.store))}</b>.`,
+    tx2: 'Desde el botón ➕ ahora puedes publicar <b>anuncios</b> para tu tienda, compartir fotos de vitrina y <b>felicitar a tu equipo con un reconocimiento 👏</b> en el muro.' },
+  { id: 'puesto-marsab', ic: '📅', t: 'Tu pago es semanal', para: p => p.pto === 'marsab',
+    tx: 'Tu puesto es <b>Asesora de martes y sábado</b>: se te paga por cada día trabajado, semana por semana.',
+    tx2: 'Marca tu entrada y tu salida cada martes y sábado para que cuenten tus días.' },
+  { id: 'puesto-planilla', ic: '💰', t: 'Administradora de planilla', para: p => p.pto === 'planilla',
+    tx: 'Ese es tu puesto en la app: ya <b>no marcas</b> entrada ni salida.',
+    tx2: 'Ves la planilla en <b>Gestión → Planilla 💰</b> y ahí asignas el salario de cada persona.' },
+  { id: 'puesto-jventas', ic: '🏷️', t: 'Nuevo: los puestos de tu equipo', para: p => p.pto === 'jventas' || (!p.pto && p.role === 'jefe' && p.dept === 'ventas'),
+    tx: 'En <b>Gestión → Puestos 🏷️</b> eliges quién es <b>encargada</b>, <b>asesora</b> o de <b>martes y sábado</b> en cada tienda.',
+    tx2: 'La encargada podrá publicar anuncios en su tienda y felicitar a su equipo con reconocimientos 👏, y la planilla sabrá a quién pagar por semana.' },
+  { id: 'visitas-codigo-2026-12', ic: '🔐', t: 'Nuevo: código de visita',
+    tx: 'Cuando llegue a tu tienda un <b>jefe de área</b>, alguien de <b>Sistemas</b> o de <b>Contabilidad</b>, muéstrale tu código de visita: en Inicio toca <b>Mostrar código</b>.',
+    tx2: 'Te sale un QR y 6 números que cambian cada minuto. Esa persona lo escanea o lo escribe en su app y a ti te aparece ✅ cuando registró su llegada.',
+    para: p => ['asesora', 'encargada', 'apoyo'].includes(p.role) && !esVisitante(p) && !!(S.stores[p.store] || {}).mall },
+  { id: 'visitas-registro-2026-12', ic: '🏬', t: 'Nuevo: registra tus visitas a tiendas',
+    tx: 'Cuando visites una tienda de centro comercial, registra tu llegada: en Inicio toca <b>Registrar mi llegada</b> y escanea el QR o escribe el código que te muestra el personal.',
+    tx2: 'Al irte toca <b>Marcar salida</b>, o <b>Pasar a otra tienda</b> si sigues a otra. En la bodega escanea el QR pegado en la pared, y en un evento o capacitación toca <b>Evento, capacitación u otro lugar</b>. Así Gerencia sabe dónde estás.',
+    para: p => esVisitante(p) },
 ];
+// Puestos que avisan a la persona (campana y celular) cuando se los asignan
+const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
 const novVista = id => !!((S.novVistas || {})[id]) || (() => { try { return !!localStorage.getItem('rp_nov_' + S.me.id + '_' + id); } catch (e) { return false; } })();
 const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && !novVista(n.id)) : null;
 function novSheet(sh) {
   const n = NOVEDADES.find(x => x.id === sh.id) || {};
   return sheetWrap(`<div style="text-align:center"><div style="font-size:46px">${n.ic || '📣'}</div><h4>${esc(n.t || 'Novedades')}</h4></div>
-  <div class="note" style="margin:10px 0">${n.tx || ''}</div>${n.tx2 ? `<div class="sub" style="text-align:center;margin:10px 0">${n.tx2}</div>` : ''}
+  <div class="note" style="margin:10px 0">${typeof n.tx === 'function' ? n.tx(S.me) : n.tx || ''}</div>${n.tx2 ? `<div class="sub" style="text-align:center;margin:10px 0">${n.tx2}</div>` : ''}
   <button class="wide" data-novok="${n.id}">👍 Entendido</button>`);
 }
 async function novOk(id) {
@@ -2097,6 +2269,10 @@ const opt = (v, l, sel) => `<option value="${esc(v)}" ${String(sel) === String(v
 function sheetHtml() {
   const sh = S.sheet; if (!sh) return '';
   if (sh.kind === 'coms') return comsSheet(sh);
+  if (sh.kind === 'viscod') return visCodSheet(sh);
+  if (sh.kind === 'visnueva') return visNuevaSheet(sh);
+  if (sh.kind === 'visscan') return visScanSheet(sh);
+  if (sh.kind === 'visfijo') return visFijoSheet(sh);
   if (sh.kind === 'avisos') return bellSheet(sh);
   if (sh.kind === 'seen') return seenSheet(sh);
   if (sh.kind === 'perfil') return profSheet(sh);
@@ -2131,7 +2307,7 @@ function sheetHtml() {
     ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-pinsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'crear') {
     const op = (k, ic, t, s) => `<button class="crow" data-crear2="${k}"><span>${ic}</span><div><b>${t}</b><small>${s}</small></div></button>`;
-    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
+    return sheetWrap(`<h4>Crear</h4><div class="sub">¿Qué quieres compartir con el equipo?</div>${op('texto', '✍️', 'Publicación', 'Escribe algo · menciona con @')}${op('foto', '📷', 'Foto', 'Vitrina, producto nuevo, tu equipo trabajando')}${canVideo() ? op('video', '🎬', 'Video de TikTok o Instagram', 'Pega el enlace y se ve aquí en el muro') : ''}${['encargada', 'jefe', 'admin', 'fundador', 'sistemas'].includes(role()) ? op('reco', '👏', 'Reconocer a alguien', role() === 'encargada' ? 'A alguien de tu tienda' : 'A cualquier persona') : ''}${canLead() ? op('anuncio', '📣', 'Anuncio', role() === 'encargada' ? 'Para tu tienda' : 'Para la empresa o una tienda') : ''}<button class="wide ghost" data-close style="margin-top:6px">Cancelar</button>`);
   }
   if (sh.kind === 'anuncio') {
     const enc = role() === 'encargada';
@@ -2191,16 +2367,18 @@ function userSheet(sh) {
   const u = sh.u || {}, isNew = !sh.id, hs = Object.values(S.horarios);
   // Solo Gerencia da o quita roles altos; Sistemas tampoco cambia el rol ni el área de un jefe o de Sistemas
   const fijo = !isAdmin() && ROLES_ALTOS.includes(u.role);
-  const roles = fijo ? [u.role] : ROLE_ORDER.filter(r => isAdmin() || !ROLES_ALTOS.includes(r));
+  const pt0 = u.pto && PUESTOS[u.pto] ? u.pto : ptoOf({ ...u, role: u.role || 'asesora' });
+  const ptos = fijo ? [pt0] : Object.keys(PUESTOS).filter(k => isAdmin() || !PUESTOS[k].alto);
   const deptDef = u.dept || (['asesora', 'encargada'].includes(u.role || 'asesora') ? 'ventas' : '');
   return sheetWrap(`<h4>${isNew ? 'Crear usuario' : 'Editar usuario'}</h4><div class="sub">${isNew ? 'Al guardar, la persona aparece en la pantalla de ingreso' : esc(u.n)}</div>
   <label class="lbl">Nombre completo</label><input id="u_n" class="fin" value="${esc(u.n || '')}" placeholder="Ej.: Elizabeth Pérez">
   <label class="lbl">Nombre completo <span style="font-weight:400;color:#737373">(para la planilla)</span></label><input id="u_nc" class="fin" value="${esc(u.nc || '')}" placeholder="Lo llena la persona al entrar">
   <label class="lbl">Código de colaborador</label><input id="u_cod" class="fin" value="${esc(u.cod || (isNew ? codSugerido(u.store || 'of', u.role) : ''))}" placeholder="${esc(codSugerido(u.store || 'of', u.role))}" style="text-transform:uppercase">
   <div class="rsmall" style="margin:-4px 0 8px">Se asigna solo (DLR + tienda donde empieza + número). Es de la persona: no cambia aunque la muevan de tienda.</div>
-  <label class="lbl">Puesto</label><input id="u_p" class="fin" value="${esc(u.puesto || '')}" placeholder="Ej.: Asesora de ventas">
-  <label class="lbl">Rol en la app</label><select id="u_r" class="fin"${fijo ? ' disabled' : ''}>${roles.map(r => opt(r, ROLES[r].l, u.role || 'asesora')).join('')}</select>
-  <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[u.role || 'asesora'].d)}</div>
+  <label class="lbl">Puesto</label><select id="u_pt" class="fin"${fijo ? ' disabled' : ''}>${ptos.map(k => opt(k, PUESTOS[k].l, pt0)).join('')}</select>
+  <input type="hidden" id="u_r" value="${esc(PUESTOS[pt0].role)}">
+  <div class="rsmall" id="u_rd" style="margin:-4px 0 8px">${esc(ROLES[PUESTOS[pt0].role].d)}</div>
+  <label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, solo para Oficina)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
   <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select>
   ${fijo ? '<div class="rsmall" style="margin:-4px 0 8px">El rol y el área de jefes y Sistemas solo los cambia Gerencia.</div>' : ''}
   <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store || 'of')).join('')}</select>
@@ -2276,6 +2454,8 @@ function storeSheet(sh) {
   return sheetWrap(`<h4>${sh.id ? esc(s.n) : 'Nueva tienda'}</h4><div class="sub">${sh.id ? esc(s.city || '') : 'Agrega una tienda'}</div>
   <label class="lbl">Nombre</label><input id="s_n" class="fin" value="${esc(s.n)}"><label class="lbl">Ciudad / lugar</label><input id="s_c" class="fin" value="${esc(s.city || '')}">
   <label class="chk"><input type="checkbox" id="s_m" ${s.mall ? 'checked' : ''}> Es tienda de centro comercial</label>
+  <label class="chk"><input type="checkbox" id="s_vg" ${s.visQr ? 'checked' : ''}> Visitas con QR impreso (bodega u otro lugar sin personal que dé el código)</label>
+  ${sh.id && s.visQr ? `<button class="wide ghost" data-visfijo="${sh.id}" style="margin:0 0 8px">🖨️ Ver e imprimir el QR de visitas</button>` : ''}
   <label class="lbl">Ubicación</label><div class="note" style="margin-top:0">${s.lat ? `📍 ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}` : 'Sin ubicación guardada.'}</div>
   <div style="display:flex;gap:8px"><button class="wide ghost" data-smap style="margin:0;flex:1">🗺️ Elegir en el mapa</button><button class="wide ghost" data-sgeo style="margin:0;flex:1" ${S.busy ? 'disabled' : ''}>${ico('pin')} Estoy aquí</button></div>
   <label class="lbl">O pega coordenadas / enlace de Google Maps</label><div style="display:flex;gap:8px"><input id="s_ll" class="fin" style="flex:1;margin:0" placeholder="14.8347, -91.5181"><button class="wide ghost" data-sll style="margin:0;width:auto;padding:0 14px">Usar</button></div>
@@ -2379,8 +2559,264 @@ function render() {
   root.classList.toggle('wide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
+  vidWatch();
   appBadge();
 }
+
+/* ================== VISITAS DE GERENCIA (tiendas de centro comercial) ==================
+   Los jefes de área (Ventas, Mercadeo, Operaciones, Contabilidad), Sistemas y el auxiliar contable registran su llegada a una tienda con el código de visita
+   que muestra el personal de esa tienda: un QR y 6 números que cambian cada minuto.
+   visitaCod/{tienda} = { c, at, por, p?, pat? }  (código actual y el anterior; solo lo leen las de la tienda)
+   visitas/{id} = { sid, store, day, hmIn, in, cod, via: 'qr'|'codigo', gps, hmOut?, out?, outVia? } */
+const VIS_SEG = 60;
+// Quién visita: jefes de área, Sistemas y la gente de Contabilidad (auxiliar contable). Gerencia y fundadores solo ven dónde están
+const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad'));
+const canVisitar = () => esVisitante();
+const canVerVisitas = () => canVisitar() || ['admin', 'fundador'].includes(role()); // igual que la regla de visitas (la administradora de planilla no las ve)
+const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+// Lugares sin nadie que dé el código (p. ej. bodega central): la visita se registra solo con la ubicación del celular
+const lugaresQr = () => Object.values(S.stores).filter(s => s.visQr).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+const lugaresVis = () => [...tiendasVis(), ...lugaresQr().filter(s => !s.mall)];
+// Nombre del lugar de una visita: la tienda, o lo que escribió quien visita si fue en otro lugar (evento, capacitación…)
+const visLugar = v => v.via === 'otro' ? (v.lugar || 'Otro lugar') : storeN(v.store);
+const mapaUrl = g => g && g.ok ? `https://maps.google.com/?q=${g.lat},${g.lng}` : '';
+const muestraCodigo = () => !!S.me && ['asesora', 'encargada', 'apoyo'].includes(role()) && !esVisitante() && !!(S.stores[S.me.store] || {}).mall;
+const visAbierta = () => (S.visitas || []).find(v => v.sid === S.me.id && !v.out && v.day === nowParts().day);
+const visMin = v => Math.max(0, Math.round(((v.out ? tsMs(v.out) : Date.now()) - tsMs(v.in)) / 60000));
+const nuevoCod = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(a[0] % 1e6).padStart(6, '0'); };
+const codTx = c => `${c.slice(0, 3)} ${c.slice(3)}`;
+const visUrl = (st, c) => `${location.origin}${location.pathname}?${EMU ? 'emu=1&' : ''}v=${st}.${c}`;
+
+// Inicio de quien visita: dónde está ahora o el botón para registrar su llegada
+function visitaCard() {
+  if (!canVisitar() || !lugaresVis().length) return '';
+  const a = visAbierta(), hoy = (S.visitas || []).filter(v => v.sid === S.me.id && v.day === nowParts().day && v.out);
+  const hist = hoy.length ? `<small style="margin-top:4px">Hoy: ${hoy.map(v => `${esc(visLugar(v))} ${v.hmIn}–${v.hmOut}`).join(' · ')}</small>` : '';
+  if (a) return `<div class="vcard on"><span>📍</span><div><b>${a.via === 'otro' ? '' : 'De visita en '}${esc(visLugar(a))}</b><small>Llegaste a las ${a.hmIn} · llevas ${hmin(visMin(a))}</small>${hist}
+    <div class="vbtns"><button class="pbtn" data-visout ${S.busy ? 'disabled' : ''}>Marcar salida</button><button class="pbtn g" data-visnew>Pasar a otro lugar</button></div></div></div>`;
+  return `<div class="vcard"><span>🏬</span><div><b>¿Visitas una tienda?</b><small>Al llegar, escanea el QR o escribe el código que te muestra el personal.</small>${hist}<div class="vbtns"><button class="pbtn" data-visnew>Registrar mi llegada</button></div></div></div>`;
+}
+// Inicio del personal de una tienda de centro comercial: mostrar el código
+function codigoCard() {
+  if (!muestraCodigo()) return '';
+  return `<div class="vcard cod"><span>🔐</span><div><b>Código de visita</b><small>Si llega un jefe de área, alguien de Sistemas o de Contabilidad, muéstrale este código para que registre su llegada.</small><div class="vbtns"><button class="pbtn" data-viscod>Mostrar código</button></div></div></div>`;
+}
+
+/* ----- Personal de la tienda: muestra el QR y el código, que cambian cada minuto ----- */
+let VC = { t: null, un: null };
+function visCodStop() { clearInterval(VC.t); VC.t = null; if (VC.un) { VC.un(); VC.un = null; } }
+async function visCodNuevo() {
+  const sh = S.sheet; if (!sh || sh.kind !== 'viscod') return;
+  const c = nuevoCod(), prev = sh.c;
+  sh.c = c; sh.exp = Date.now() + VIS_SEG * 1000; sh.err = null; render();
+  try { await setDoc(D('visitaCod', S.me.store), { c, at: serverTimestamp(), por: S.me.id, ...(prev ? { p: prev, pat: serverTimestamp() } : {}) }); }
+  catch (e) { console.error(e); if (S.sheet === sh) { sh.err = 'No se pudo activar el código. Revisa tu internet.'; render(); } }
+}
+function visCodAbrir() {
+  visCodStop();
+  S.sheet = { kind: 'viscod', store: S.me.store }; visCodNuevo();
+  VC.un = onSnapshot(D('visitaCod', S.me.store), s => {
+    const sh = S.sheet, d = s.exists() ? s.data() : null;
+    if (!sh || sh.kind !== 'viscod' || !d || !d.ok) return;
+    if (!sh.ok || sh.ok.at !== tsMs(d.ok.at)) { sh.ok = { sid: d.ok.sid, at: tsMs(d.ok.at), hm: d.ok.hm }; render(); if (navigator.vibrate) try { navigator.vibrate([30, 60, 30]); } catch (e) { } }
+  }, () => { });
+  VC.t = setInterval(() => {
+    const sh = S.sheet; if (!sh || sh.kind !== 'viscod') return visCodStop();
+    const left = Math.max(0, Math.ceil((sh.exp - Date.now()) / 1000));
+    const n = $('#vc_left'), b = $('#vc_bar'); if (n) n.textContent = left; if (b) b.style.width = (left / VIS_SEG * 100) + '%';
+    if (left <= 0) visCodNuevo();
+  }, 1000);
+}
+function visCodSheet(sh) {
+  let qr = '';
+  if (sh.c) { const q = qrcode(0, 'M'); q.addData(visUrl(sh.store, sh.c)); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); }
+  const left = sh.exp ? Math.max(0, Math.ceil((sh.exp - Date.now()) / 1000)) : VIS_SEG, ok = sh.ok && dirP(sh.ok.sid);
+  return sheetWrap(`<div class="chead"><b>🔐 Código de visita</b><button class="cx" data-close>✕</button></div>
+    <div class="vcod">
+      <div class="vst">${esc(storeN(sh.store))}</div>
+      ${ok ? `<div class="vok">✅ <b>${esc(first(ok.n || ''))}</b> registró su llegada${sh.ok.hm ? ` a las ${sh.ok.hm}` : ''}</div>` : ''}
+      <div class="vqr">${qr || '<div class="vqr0">…</div>'}</div>
+      <div class="vnum">${sh.c ? codTx(sh.c) : '··· ···'}</div>
+      <div class="vleft"><div class="vbar"><i id="vc_bar" style="width:${left / VIS_SEG * 100}%"></i></div><small>Cambia en <b id="vc_left">${left}</b> s</small></div>
+      ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+      <p class="rsmall">Quien te visita escanea el QR con su app de Rosita o escribe los 6 números. Una foto del código no sirve: cambia cada minuto.</p>
+    </div>`, 'vsheet');
+}
+
+/* ----- Quien visita: escanear el QR o escribir el código ----- */
+function visNuevaSheet(sh) {
+  const ts = tiendasVis(), a = visAbierta();
+  return sheetWrap(`<div class="chead"><b>🏬 Registrar mi llegada</b><button class="cx" data-close>✕</button></div>
+    ${a ? `<div class="note" style="margin:0 0 10px">Al registrar la nueva tienda se marca tu salida de <b>${esc(visLugar(a))}</b>.</div>` : ''}
+    <button class="wide" data-visscan>📷 Escanear el QR</button>
+    <div class="vor"><span>o escribe el código</span></div>
+    <div class="h3" style="margin:4px 0 6px">¿En qué tienda estás?</div>
+    <div class="vchips">${ts.map(s => `<button class="${sh.store === s.id ? 'on' : ''}" data-visst="${s.id}">${esc(s.n)}</button>`).join('')}</div>
+    <input id="vis_cod" class="fin vin" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" value="${esc(sh.cod || '')}">
+    ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+    <button class="wide" data-viscodok ${S.busy ? 'disabled' : ''}>${S.busy ? 'Registrando…' : 'Registrar llegada'}</button>
+    <p class="rsmall" style="text-align:center;margin-top:10px">El código lo muestra el personal de la tienda en su app (Inicio → Código de visita).</p>
+    <div class="vor"><span>¿Estás en otro lugar?</span></div>
+    ${sh.otro ? `<input id="vis_lugar" class="fin" maxlength="60" placeholder="Ej.: Capacitación en Xela, evento en Pradera" value="${esc(sh.lugar || '')}">
+    <button class="wide" data-visotrook ${S.busy ? 'disabled' : ''}>📍 Registrar con mi ubicación</button>`
+    : `<button class="wide ghost" data-visotro>📍 Evento, capacitación u otro lugar</button>`}
+    <p class="rsmall" style="text-align:center">${lugaresQr().length ? `En ${lugaresQr().map(x => esc(x.n)).join(', ')} escanea el QR pegado en la pared. ` : ''}En otro lugar se guarda tu ubicación y la hora para que Gerencia sepa dónde estás.</p>`, 'vsheet');
+}
+function visScanSheet(sh) {
+  return `<div class="sheet-bg"><div class="sheet vscan"><div class="chead"><b>📷 Escanea el QR</b><button class="cx" data-visscanx>✕</button></div>
+    <div class="vcam"><video id="vis_video" playsinline muted autoplay></video><div class="vframe"></div></div>
+    <p class="rsmall" style="text-align:center">${esc(sh.msg || 'Apunta la cámara al QR que muestra el celular de la tienda.')}</p>
+    <button class="wide ghost" data-visscanx>Escribir el código</button></div></div>`;
+}
+let VS = { stream: null, t: null, det: null };
+function visScanStop() { clearInterval(VS.t); VS.t = null; if (VS.stream) { VS.stream.getTracks().forEach(t => t.stop()); VS.stream = null; } }
+let jsqrP = null;
+const loadJsQR = () => window.jsQR ? Promise.resolve(window.jsQR) : (jsqrP = jsqrP || new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'jsqr/jsQR.js'; sc.onload = () => res(window.jsQR); sc.onerror = rej; document.head.appendChild(sc); }));
+async function visScan() {
+  visScanStop();
+  S.sheet = { kind: 'visscan', back: S.sheet }; render();
+  try { VS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+  catch (e) { console.error(e); const b = (S.sheet || {}).back || { kind: 'visnueva' }; S.sheet = { ...b, err: 'No se pudo abrir la cámara. Escribe el código.' }; render(); return; }
+  VS.det = null;
+  try { if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) VS.det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { }
+  const jsQR = VS.det ? null : await loadJsQR().catch(() => null);
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+  let ocupado = false;
+  VS.t = setInterval(async () => {
+    if (!S.sheet || S.sheet.kind !== 'visscan') return visScanStop();
+    const v = $('#vis_video'); if (!v) return;
+    if (v.srcObject !== VS.stream) { v.srcObject = VS.stream; v.play().catch(() => { }); }
+    if (ocupado || v.readyState < 2 || !v.videoWidth) return;
+    ocupado = true;
+    try {
+      let txt = null;
+      if (VS.det) { const r = await VS.det.detect(v); txt = r[0] && r[0].rawValue; }
+      else if (jsQR) { const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth); cv.width = w; cv.height = h; cx.drawImage(v, 0, 0, w, h); const r = jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); txt = r && r.data; }
+      const m = txt && /[?&]v=([a-z0-9_-]+)\.(\d{6}|f[a-z0-9]{10})/.exec(txt);
+      if (txt && !m) { S.sheet.msg = 'Ese QR no es un código de visita de Rosita.'; const p = document.querySelector('.vscan .rsmall'); if (p) p.textContent = S.sheet.msg; }
+      if (m) { visScanStop(); if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) { } S.sheet = { kind: 'visnueva', store: m[1], cod: m[2] }; render(); await visRegistrar(m[1], m[2], 'qr'); }
+    } catch (e) { console.error(e); }
+    ocupado = false;
+  }, 250);
+}
+async function visRegistrar(store, cod, via) {
+  if (S.busy) return;
+  const sh = S.sheet && S.sheet.kind === 'visnueva' ? S.sheet : (S.sheet = { kind: 'visnueva', store, cod });
+  const fijo = /^f[a-z0-9]{10}$/.test(cod || '');
+  if (!S.stores[store] || !(fijo ? S.stores[store].visQr : S.stores[store].mall)) { sh.err = 'Elige la tienda'; render(); return; }
+  if (!fijo && !/^\d{6}$/.test(cod || '')) { sh.err = 'El código tiene 6 números'; render(); return; }
+  if (fijo) via = 'qrfijo';
+  S.busy = true; sh.err = null; render();
+  const np = nowParts(), st = S.stores[store], a = visAbierta();
+  const g = await geo(); let gps = { ok: g.ok };
+  if (g.ok) { gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc }; if (st.lat) { gps.dist = dist(g, st); gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100); } }
+  try {
+    const b = writeBatch(db), ref = doc(C('visitas'));
+    if (a && a.store !== store) b.update(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: 'otra' });
+    b.set(ref, { sid: S.me.id, store, day: np.day, hmIn: np.hm, in: serverTimestamp(), cod, via, gps });
+    if (!fijo) b.update(D('visitaCod', store), { ok: { sid: S.me.id, c: cod, at: serverTimestamp(), hm: np.hm } });
+    await b.commit();
+    S.busy = false; S.sheet = null; S.tab = 'inicio'; render();
+    toast(`📍 Llegada a ${st.n} registrada ${np.hm}${gps.inside === false ? ' · fuera de la tienda según el GPS' : ''}`);
+  } catch (e) {
+    console.error(e); S.busy = false;
+    sh.err = e && e.code === 'permission-denied' ? 'Código vencido o incorrecto. Pide que te muestren el código de ahora.' : 'No se pudo registrar. Revisa tu internet.';
+    render();
+    // Firestore deshace la visita que mostró por adelantado: se vuelve a dibujar ya sin ella
+    setTimeout(() => { if (S.sheet === sh) render(); }, 800);
+  }
+}
+async function visOtro() {
+  if (S.busy) return;
+  const sh = S.sheet, lugar = (($('#vis_lugar') || {}).value || '').trim().slice(0, 60); sh.lugar = lugar;
+  if (lugar.length < 3) { sh.err = 'Escribe dónde estás (por ejemplo: Capacitación en Xela)'; render(); return; }
+  S.busy = true; sh.err = null; render();
+  const np = nowParts(), a = visAbierta(), g = await geo();
+  const gps = g.ok ? { ok: true, lat: g.lat, lng: g.lng, acc: g.acc } : { ok: false };
+  try {
+    const b = writeBatch(db);
+    if (a) b.update(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: 'otra' });
+    b.set(doc(C('visitas')), { sid: S.me.id, store: 'otro', lugar, day: np.day, hmIn: np.hm, in: serverTimestamp(), via: 'otro', gps });
+    await b.commit();
+    S.busy = false; S.sheet = null; S.tab = 'inicio'; render(); toast(`📍 ${lugar} · llegada ${np.hm}${g.ok ? '' : ' · sin ubicación'}`);
+  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo registrar. Revisa tu internet.'; render(); setTimeout(() => { if (S.sheet === sh) render(); }, 800); }
+}
+/* ----- QR fijo impreso (bodega…): la llave vive en visitaFija/{lugar} y solo la lee Gerencia ----- */
+const nuevaLlave = () => { const a = new Uint32Array(3); crypto.getRandomValues(a); return 'f' + [...a].map(x => x.toString(36).padStart(7, '0')).join('').slice(0, 10); };
+async function visFijoAbrir(id, cambiar) {
+  const back = S.sheet; S.sheet = { kind: 'visfijo', id, back }; render();
+  try {
+    let k = null; if (!cambiar) { const d = await getDoc(D('visitaFija', id)); k = d.exists() ? d.data().k : null; }
+    if (!k) { k = nuevaLlave(); await setDoc(D('visitaFija', id), { k, por: S.me.id, en: serverTimestamp() }); }
+    if (S.sheet && S.sheet.kind === 'visfijo') { S.sheet.k = k; render(); }
+  } catch (e) { console.error(e); if (S.sheet && S.sheet.kind === 'visfijo') { S.sheet.err = 'No se pudo preparar el QR. Revisa tu internet.'; render(); } }
+}
+function visFijoSheet(sh) {
+  let qr = ''; if (sh.k) { const q = qrcode(0, 'M'); q.addData(visUrl(sh.id, sh.k)); q.make(); qr = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+  return sheetWrap(`<div class="chead"><b>🖨️ QR de visitas</b><button class="cx" data-visfijox>✕</button></div>
+    <div class="vcod" id="vis_print"><div class="vst">${esc(storeN(sh.id))}</div><div class="vqr">${qr || '<div class="vqr0">…</div>'}</div>
+    <p style="font-weight:700;margin:4px 0">Registro de visitas · Rosita Talento</p><p class="rsmall">Escanéalo desde la app de Rosita: Inicio → Registrar mi llegada → Escanear el QR.</p></div>
+    ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+    <button class="wide" data-visprint ${sh.k ? '' : 'disabled'}>🖨️ Imprimir</button>
+    <button class="wide ghost" data-visfijonuevo>Cambiar el QR (el impreso deja de servir)</button>`, 'vsheet');
+}
+function visPrint() {
+  const el = $('#vis_print'); if (!el) return;
+  const w = window.open('', '_blank'); if (!w) { toast('Permite las ventanas emergentes para imprimir'); return; }
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>QR de visitas</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px}.vqr svg{width:340px;height:340px}.vst{font-size:28px;font-weight:800;letter-spacing:1px}</style>${el.innerHTML}<script>setTimeout(()=>print(),300)<\/script>`);
+  w.document.close();
+}
+async function visSalida(via = 'manual') {
+  const a = visAbierta(); if (!a || S.busy) return;
+  S.busy = true; render();
+  const np = nowParts();
+  try { await updateDoc(D('visitas', a.id), { out: serverTimestamp(), hmOut: np.hm, outVia: via }); if (via === 'manual') toast(`Salida de ${visLugar(a)} ${np.hm} · ${hmin(visMin({ ...a, out: Date.now() }))} de visita`); }
+  catch (e) { console.error(e); if (via === 'manual') toast('No se pudo marcar la salida. Revisa tu internet.'); }
+  S.busy = false; render();
+}
+// QR leído con la cámara normal del celular: abre la app con ?v=tienda.código
+function visDeep(v) {
+  const m = /^([a-z0-9_-]+)\.(\d{6}|f[a-z0-9]{10})$/.exec(v || ''); if (!m) return;
+  if (!canVisitar()) { toast('Ese código es para los jefes de área, Sistemas y Contabilidad'); return; }
+  S.sheet = { kind: 'visnueva', store: m[1], cod: m[2] }; render(); visRegistrar(m[1], m[2], 'qr');
+}
+
+/* ----- Gestión → Visitas ----- */
+function viewVisitas() {
+  const day = nowParts().day, vs = (S.visitas || []).slice().sort((a, b) => tsMs(b.in) - tsMs(a.in));
+  const ahora = vs.filter(v => !v.out && v.day === day);
+  const row = v => { const p = dirP(v.sid) || {}; return `<div class="lrow">${av(p)}<div style="flex:1;min-width:0"><b>${esc(p.n || '?')}</b><small>${esc(visLugar(v))} · ${v.hmIn}–${v.hmOut || (v.day === day ? 'ahí sigue' : 'sin salida')} · ${v.out || v.day === day ? hmin(visMin(v)) : '—'} · ${v.via === 'qr' ? '📷 QR' : v.via === 'qrfijo' ? '📷 QR impreso' : v.via === 'otro' ? `📍 sin código${mapaUrl(v.gps) ? ` · <a href="${mapaUrl(v.gps)}" target="_blank" rel="noopener">ver en el mapa</a>` : ' · sin ubicación'}` : '🔢 código'}${v.gps && v.gps.inside === false ? ' · <span style="color:var(--amber)">GPS fuera</span>' : ''}${v.outVia === 'otra' ? ' · pasó a otra tienda' : v.outVia === 'jornada' ? ' · al terminar su jornada' : ''}</small></div>${!v.out && v.day === day ? '<span class="st g">● ahí está</span>' : ''}</div>`; };
+  let h = `<div class="note" style="margin:0 0 12px">Dónde están los jefes de área, Sistemas y Contabilidad cuando visitan las tiendas de centro comercial. Cada visita se registra con el <b>QR o el código</b> que muestra el personal de la tienda y que cambia cada minuto.</div>`;
+  h += `<div class="h3" style="margin-top:0">Ahora <span>${ahora.length ? ahora.length + ' en tienda' : 'nadie de visita'}</span></div>`;
+  h += ahora.length ? `<div class="lcard">${ahora.map(row).join('')}</div>` : '';
+  h += `<div class="h3">Por lugar hoy</div><div class="lcard">${lugaresVis().map(s => { const x = vs.filter(v => v.store === s.id && v.day === day); return `<div class="lrow"><div class="hic">${ico('store')}</div><div style="flex:1"><b>${esc(s.n)}</b><small>${x.length ? x.map(v => `${esc(first((dirP(v.sid) || {}).n || '?'))} ${v.hmIn}`).join(' · ') : 'sin visitas hoy'}</small></div><span class="st ${x.length ? 'g' : 'p'}">${x.length}</span></div>`; }).join('')}</div>`;
+  const dias = [...new Set(vs.map(v => v.day))];
+  const otros = vs.filter(v => v.via === 'otro' && v.day === day);
+  if (otros.length) h += `<div class="h3">Otros lugares hoy</div><div class="lcard">${otros.map(row).join('')}</div>`;
+  h += dias.length ? dias.map(d => `<div class="h3">${d === day ? 'Hoy' : niceDate(d)} <span>${(n => `${n} ${n === 1 ? 'visita' : 'visitas'}`)(vs.filter(v => v.day === d).length)}</span></div><div class="lcard">${vs.filter(v => v.day === d).map(row).join('')}</div>`).join('') : '<div class="note">Todavía no hay visitas registradas en los últimos 7 días.</div>';
+  return h;
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || !S.me) return;
+  const d = t.dataset;
+  if (d.viscod !== undefined) return visCodAbrir();
+  if (d.visnew !== undefined) { S.sheet = { kind: 'visnueva' }; render(); return; }
+  if (d.visst) { S.sheet.store = d.visst; S.sheet.cod = ($('#vis_cod') || {}).value || ''; S.sheet.err = null; render(); return; }
+  if (d.visscan !== undefined) return visScan();
+  if (d.visscanx !== undefined) { visScanStop(); S.sheet = (S.sheet && S.sheet.back) || { kind: 'visnueva' }; render(); return; }
+  if (d.viscodok !== undefined) { const c = (($('#vis_cod') || {}).value || '').replace(/\D/g, ''); S.sheet.cod = c; return visRegistrar(S.sheet.store, c, 'codigo'); }
+  if (d.visout !== undefined) return visSalida('manual');
+  if (d.visotro !== undefined) { S.sheet.otro = true; S.sheet.err = null; render(); setTimeout(() => { const i = $('#vis_lugar'); i && i.focus(); }, 50); return; }
+  if (d.visotrook !== undefined) return visOtro();
+  if (d.visfijo) return visFijoAbrir(d.visfijo, false);
+  if (d.visfijonuevo !== undefined) return visFijoAbrir(S.sheet.id, true);
+  if (d.visfijox !== undefined) { S.sheet = S.sheet.back || null; render(); return; }
+  if (d.visprint !== undefined) return visPrint();
+});
+document.addEventListener('input', e => { if (e.target.id === 'vis_cod') { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v.length > 3 ? `${v.slice(0, 3)} ${v.slice(3)}` : v; } });
+// Si se cierra la ventana del código o del escáner, se apaga el reloj y la cámara
+setInterval(() => { if (VC.t && !(S.sheet && S.sheet.kind === 'viscod')) visCodStop(); if (VS.stream && !(S.sheet && S.sheet.kind === 'visscan')) visScanStop(); }, 500);
 
 /* ================== ACCIONES ================== */
 async function doSetup() {
@@ -2566,6 +3002,8 @@ async function doMark(type, ok) {
     // 2) El resumen del día (days/{fecha}) lo tocan todas a la vez: va aparte y con reintentos. Si aun así falla, se repara al abrir la app.
     if (Object.keys(upd).length) syncDay(np.day, upd);
     S.busy = false; if (type === 'entrada' || type === 'salida') S.tab = 'inicio'; render();
+    // Si estaba de visita en una tienda, al terminar su jornada también sale de la visita
+    if (type === 'salida' && canVisitar() && visAbierta()) visSalida('jornada');
     if (type === 'entrada') setTimeout(() => { RK = null; const m = myRacha(); if (m && m.cur > 0 && !lateReal) toast(`🔥 ¡${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha!`); checkBadges(); }, 2600);
     if (!enviada) { toast(`Marcaje guardado en tu celular (${np.hm}) · se enviará solo cuando tengas internet 📶`); return; }
     toast({ extra: `Horas extra desde las ${np.hm} 🌙`, extrafin: `Horas extra terminadas · ${hmin(xmin)}`, entrada: `Entrada registrada ${np.hm}${!g.ok ? ' · sin ubicación' : ''}`, almuerzo: 'Buen provecho 🍽️', regreso: 'Regreso registrado', permsal: `Salida con permiso ${np.hm} · ¡te esperamos!`, permreg: `Regreso registrado ${np.hm}`, salida: `Salida registrada ${np.hm} · ¡gracias!` }[type]);
@@ -2575,7 +3013,8 @@ function readUserForm() {
   const v = id => $('#' + id) ? $('#' + id).value : '';
   const b = v('u_b');
   const medios = [...document.querySelectorAll('#u_md input:checked')].map(x => +x.value).sort();
-  return { n: v('u_n').trim(), puesto: v('u_p').trim(), role: v('u_r'), dept: v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
+  const pto = PUESTOS[v('u_pt')] ? v('u_pt') : null;
+  return { pto, n: v('u_n').trim(), puesto: pto ? ptoTxt(pto, v('u_p')) : v('u_p').trim(), role: pto ? PUESTOS[pto].role : v('u_r'), dept: (pto && PUESTOS[pto].dept) || v('u_d'), store: v('u_s'), horario: v('u_h'), descanso: Number(v('u_ds')), cumple: b ? b.slice(5) : null, pin: v('u_pin'), medios, medioT: v('u_mt') || 'am', medioH: v('u_mh') || null, cod: v('u_cod').trim().toUpperCase().replace(/\s+/g, ''), nc: v('u_nc').trim().replace(/\s+/g, ' ') };
 }
 /* Cuenta nueva de acceso para alguien que cambia de PIN: lee su ficha al momento (no la copia que se cargó al abrir la app)
    y, si ese número de cuenta ya existe (otro intento a medias, u otra persona la autorizó antes), prueba el siguiente. */
@@ -2604,7 +3043,7 @@ async function saveUser() {
   S.busy = true; sh.err = null; render();
   try {
     if (!f.cod) f.cod = (sh.id && S.staff[sh.id] && S.staff[sh.id].cod) || codSugerido(f.store, f.role);
-    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod, nc: f.nc || null };
+    const data = { n: f.n, puesto: f.puesto || ROLES[f.role].l, role: f.role, ...(f.pto ? { pto: f.pto } : {}), dept: f.dept, store: f.store, horario: f.horario, descanso: f.descanso, cumple: f.cumple, medios: f.medios, medioT: f.medioT, medioH: f.medioH, cod: f.cod, nc: f.nc || null };
     const dupe = f.cod && Object.values(S.staff).find(x => x.cod === f.cod && x.id !== sh.id);
     if (dupe) { S.busy = false; sh.err = `El código ${f.cod} ya es de ${dupe.n}`; return render(); }
     const hh = S.horarios[f.horario];
@@ -2668,7 +3107,7 @@ async function saveHor() {
   catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 async function saveStore() {
-  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, radius: Math.max(30, +$('#s_r').value || 150) };
+  const sh = S.sheet, s = { ...(sh.s || {}), n: $('#s_n').value.trim(), city: $('#s_c').value.trim(), mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: Math.max(30, +$('#s_r').value || 150) };
   sh.s = s; if (!s.n) { sh.err = 'Ponle un nombre'; return render(); }
   S.busy = true; render();
   try { const id = sh.id || slug(s.n); const { id: _x, ...rest } = s; if (rest.order == null) rest.order = Object.keys(S.stores).length; await setDoc(D('stores', id), rest); S.stores[id] = { id, ...rest }; S.busy = false; S.sheet = null; render(); toast('Tienda guardada'); }
@@ -2800,6 +3239,19 @@ async function ponerRx(id, e) {
   try { await updateDoc(D('posts', id), { [`likedBy.${S.me.id}`]: off ? deleteField() : e }); if (!off && !cur) avisar([{ to: it.by, type: 'rx', post: id, tx: e }]); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
 }
 const RXH = { t: null, id: null, open: false, skip: false, hov: null };
+// Doble toque en una publicación = ❤️ (como en Instagram), con corazón que salta
+const DTAP = { id: null, t: 0 };
+document.addEventListener('pointerup', e => {
+  const b = e.target.closest('[data-dtap]'); if (!b || e.target.closest('a,button,[data-men]')) return;
+  const id = b.dataset.dtap, now = Date.now();
+  if (DTAP.id === id && now - DTAP.t < 320) {
+    DTAP.id = null; const it = S.posts.find(x => x.id === id); if (!it) return;
+    b.insertAdjacentHTML('beforeend', '<i class="dheart">❤️</i>'); const hb = b.querySelector('.dheart'); setTimeout(() => hb && hb.remove(), 800);
+    if (rxOf((it.likedBy || {})[S.me.id]) !== '❤️') setTimeout(() => ponerRx(id, '❤️'), 450);
+    return;
+  }
+  DTAP.id = id; DTAP.t = now;
+});
 function rxHov(x, y) {
   const el = document.elementFromPoint(x, y), b = el && el.closest('[data-rxe]');
   document.querySelectorAll('.rxbar button.hov').forEach(z => { if (z !== b) z.classList.remove('hov'); });
@@ -2898,6 +3350,7 @@ document.addEventListener('click', async e => {
   if (d.bulkok !== undefined) return bulkCrear();
   if (d.bulkcsv !== undefined) return bulkCsv();
   // equipos
+  if (d.ptoconf !== undefined && canPtos() && !S.busy) { guardaPtos(ptoSinConf().map(p => [p.id, ptoOf(p)])); return; }
   if (d.tmp) { S.sheet = { kind: 'team', sid: d.tmp }; render(); return; }
   if (d.astore) { S.asigStore = d.astore; S.asigErr = null; render(); return; }
   if (d.acell) { const [sid, wd] = d.acell.split('|'); asigCell(sid, Number(wd)); return; }
@@ -2938,7 +3391,7 @@ document.addEventListener('click', async e => {
   if (d.sedit) { S.sheet = { kind: 'store', id: d.sedit, s: { ...S.stores[d.sedit] } }; render(); return; }
   if (d.ssave !== undefined) return saveStore();
   if (d.smap !== undefined || d.sll !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     if (d.sll !== undefined) { const ll = parseLL($('#s_ll').value); if (!ll) { sh.err = 'No reconozco esas coordenadas. Ej.: 14.8347, -91.5181'; return render(); } sh.s.lat = ll.lat; sh.s.lng = ll.lng; sh.err = null; render(); toast('Ubicación puesta. Toca Guardar.'); return; }
     S.sheet = { kind: 'mapa', back: sh, lat: sh.s.lat, lng: sh.s.lng }; render(); openMap().catch(() => toast('No se pudo cargar el mapa. Revisa tu internet.')); return;
   }
@@ -2950,7 +3403,7 @@ document.addEventListener('click', async e => {
     catch (er) { toast('No se pudo buscar. Mueve el mapa a mano.'); } return;
   }
   if (d.sgeo !== undefined) {
-    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, radius: +$('#s_r').value || 150 };
+    const sh = S.sheet; sh.s = { ...(sh.s || {}), n: $('#s_n').value, city: $('#s_c').value, mall: $('#s_m').checked, visQr: !!($('#s_vg') || {}).checked, radius: +$('#s_r').value || 150 };
     S.busy = true; render(); const g = await geo(); S.busy = false;
     if (!g.ok) { sh.err = 'No se pudo leer tu ubicación. Activa el GPS y da permiso.'; return render(); }
     sh.s.lat = g.lat; sh.s.lng = g.lng; sh.err = null; render(); toast(`Ubicación tomada (precisión ${g.acc} m). Toca Guardar.`); return;
@@ -2988,6 +3441,8 @@ document.addEventListener('click', async e => {
   if (d.pushno !== undefined) { try { localStorage.setItem('rp_pushno', String(Date.now() + 7 * 864e5)); } catch (er) { } S._keepScroll = true; render(); return; }
   // muro
   if (d.crear !== undefined) { S.sheet = { kind: 'crear' }; render(); return; }
+  if (d.crear2 === 'video') { S.sheet = { kind: 'texto', vmode: true }; render(); setTimeout(() => { const i = $('#t_tx'); i && i.focus(); }, 60); return; }
+  if (d.vplay) return vidPlay(d.vplay, t);
   if (d.crear2 === 'texto') { S.sheet = { kind: 'texto' }; render(); setTimeout(() => { const i = $('#t_tx'); i && i.focus(); }, 60); return; }
   if (d.crear2) { S.sheet = d.crear2 === 'anuncio' ? { kind: 'anuncio', aud: role() === 'encargada' ? S.me.store : 'all' } : d.crear2 === 'foto' ? { kind: 'foto', tag: FTAGS[0], store: S.me.store } : { kind: 'reco', cat: 'atencion' }; render(); return; }
   if (d.apub !== undefined) {
@@ -3082,8 +3537,8 @@ document.addEventListener('input', e => {
   if (t.classList.contains('pinin')) t.value = t.value.replace(/\D/g, '').slice(0, 4);
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
-  if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; }
-  if (t.id === 'u_r') { const r = ROLES[t.value]; $('#u_rd').textContent = r ? r.d : ''; }
+  if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; const tv = $('#tvid'); if (tv) tv.innerHTML = vidHint(sh); }
+  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; }
 });
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
@@ -3107,6 +3562,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
+  if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) guardaPtos([[p.id, t.value]]); return; }
   if (t.id === 'as_desde') { S.asigDesde = t.value; S.asigErr = null; S._keepScroll = true; render(); }
   if (t.id === 'as_fecha') S.asigFecha = t.value;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); }
@@ -3141,7 +3597,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 setInterval(() => { rerender(); checkBadges(); }, 60000);
 if ('serviceWorker' in navigator && !EMU) navigator.serviceWorker.register('sw.js').catch(() => { });
 // Enlaces de los avisos: ?p=publicación (&c=1 abre los comentarios) o ?b=1 (campanita)
-(() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; })();
+(() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; if (q.get('v')) S.deep = { v: q.get('v') }; })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { const o = e.data && e.data.open; if (o) { S.deep = { p: o.p, c: o.c === '1', b: o.b === '1' }; handleDeep(); } });
 window.__S = S;
 boot();

@@ -119,6 +119,16 @@ https://talento.rositalabs.com/ (dominio propio; https://sica4370-sudo.github.io
 
 Las reglas de Firestore (`firestore.rules`) se publican desde la consola de Firebase → Firestore → Reglas, o con `npm run deploy`. El flujo `firebase-deploy.yml` (Firebase Hosting) queda como opción manual.
 
+## Visitas de Gerencia (tiendas de centro comercial)
+
+- **Quién visita:** los jefes de área (Ventas, Mercadeo, Operaciones, Contabilidad), Sistemas y el auxiliar contable (rol apoyo, área Contabilidad). Gerencia y fundadores no registran visitas: solo ven dónde está cada quien. En Inicio tienen *¿Visitas una tienda?* → **Registrar mi llegada**: escanean el QR con la cámara (desde la app) o eligen la tienda y escriben los 6 números. Mientras están de visita ven *De visita en …* con **Marcar salida** o **Pasar a otra tienda** (eso marca la salida de la anterior). Si marcan su salida de jornada, también sale la visita.
+- **Quién muestra el código:** el personal (asesoras, encargadas, apoyo) de tiendas marcadas como *centro comercial*. En Inicio → **Código de visita** aparece un QR y 6 números que **cambian cada minuto**. Cuando alguien registra su llegada, en su pantalla sale *✅ … registró su llegada*.
+- **Seguridad:** el código vive en `visitaCod/{tienda}` y solo lo leen las de esa tienda; quien visita solo lo escribe en su visita y la regla lo compara (vale 90 s; el anterior, 20 s más). Una foto del código no sirve después.
+- **Bodega u otro lugar sin personal:** en Gestión → Tiendas se marca *Visitas con QR impreso* y Gerencia imprime su QR (🖨️ *Ver e imprimir el QR de visitas*). Ese QR no cambia; su llave está en `visitaFija/{lugar}` y solo la lee Gerencia. *Cambiar el QR* invalida el impreso.
+- **Evento, capacitación u otro lugar:** quien visita escribe dónde está; se guardan su ubicación GPS y la hora. En Gestión → Visitas sale como *sin código* con enlace al mapa.
+- **Gestión → Visitas 🏬** (Gerencia, fundadores y quienes visitan): quién está de visita ahora, visitas de hoy por tienda y los últimos 7 días (hora de llegada y salida, tiempo, QR o código, y si el GPS lo ubicó fuera de la tienda).
+- Datos: `visitas/{id}` = `{ sid, store, day, hmIn, in, cod, via, gps, hmOut, out, outVia }`. El lector de QR usa el del navegador o `public/jsqr/jsQR.js` (Apache-2.0).
+
 ## Red social y avisos al celular
 
 - **Comentarios** (`posts/{id}/comments`), **menciones con @**, **publicaciones de texto** con fondo de color, **visto por** (`posts/{id}.seen`), **campanita** (`avisos`) y **perfil** de cada persona.
