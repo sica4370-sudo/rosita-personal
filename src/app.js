@@ -1502,7 +1502,7 @@ function viewPuestos() {
   const gente = Object.values(S.staff).filter(p => p.active !== false && (isAdmin() || canGrant(p.id))), falta = ptoSinConf().length;
   const tiendas = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const cnt = k => gente.filter(p => ptoOf(p) === k).length;
-  let h = `<div style="padding:12px 16px"><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y felicita a su equipo con reconocimientos 👏) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
+  let h = `<div><div class="note" style="margin:0 0 10px">Elige el <b>puesto</b> de cada persona. Con él la app le da su rol (la encargada publica anuncios y felicita a su equipo con reconocimientos 👏) y la planilla sabe cómo pagarle: <b>martes y sábado</b> va en pago semanal, los demás por quincena.${isAdmin() ? '' : ' Tú asignas los puestos de tienda de tu equipo de Ventas.'}${falta ? ` <b>${falta}</b> tienen un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
   h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
   if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar los ${falta} sugeridos como están</button>`;
   const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
@@ -1548,7 +1548,7 @@ async function guardaPtos(lista) {
 
 function viewEquipos() {
   const gente = teamGente();
-  if (!gente.length) return `<div style="padding:16px"><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
+  if (!gente.length) return `<div><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
   const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   let h = `<div class="note" style="margin:0 0 10px">${isAdmin() ? 'Toca a una persona para cambiarla de tienda, de horario o de día de descanso.' : 'Toca a una persona para cambiarla de tienda. Sus días y turnos se asignan en <b>Asignar horarios</b>.'}</div>`;
   for (const st of stores) {
@@ -1558,7 +1558,7 @@ function viewEquipos() {
     if (hs.length > 1) h += `<div class="rsmall" style="margin:0 2px 4px">Este equipo tiene ${hs.length} horarios distintos.</div>`;
     h += team.map(p => `<button class="urow" data-tmp="${p.id}">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${esc((horP(p) || {}).n || 'sin horario')} · ${horLbl(horP(p))} · descansa ${descTxt(p)}</small></div>${ico('edit')}</button>`).join('');
   }
-  return `<div style="padding:12px 16px">${h}</div>`;
+  return `<div>${h}</div>`;
 }
 const storeOpts = sel => Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + (s.city ? ' · ' + s.city : ''), sel)).join('');
 const horOpts = (sel, p) => (p && Array.isArray(p.asig) ? opt(H_TIENDA, `Horario de su tienda · ${horLbl(horP({ ...p, horario: H_TIENDA }))}`, sel) : '') + Object.values(S.horarios).sort((a, b) => a.n.localeCompare(b.n)).map(x => opt(x.id, `${x.n} · ${horLbl(x)}`, sel)).join('');
@@ -1872,14 +1872,14 @@ function viewAsig() {
   const mine = pend.filter(c => c.por === S.me.id);
   if (!adm && mine.length) h += `<div class="h3" style="margin-top:0">Esperando aprobación de Gerencia <span>${mine.length}</span></div><div class="lcard" style="margin-bottom:14px">${mine.map(hcRow).join('')}</div>`;
   const stores = Object.values(S.stores).filter(s => s.id !== 'of' && gente.some(p => p.store === s.id)).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-  if (!stores.length) return `<div style="padding:12px 16px">${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
+  if (!stores.length) return `<div>${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
   if (!S.asigStore || !stores.some(s => s.id === S.asigStore)) S.asigStore = stores[0].id;
   if (!pend.length || !adm) h += `<div class="note" style="margin:0 0 10px">${adm ? 'Aquí ves los días y turnos de cada tienda. Lo que envíe la jefa de Ventas aparece arriba para que lo apruebes.' : 'Elige una tienda, pon su horario y toca los días de cada persona para cambiar su turno. Los cambios se aplican cuando Gerencia los aprueba.'}</div>`;
   h += `<div class="achips">${stores.map(s => { const n = gente.filter(p => p.store === s.id).length, sin = gente.filter(p => p.store === s.id && !Array.isArray(asigHoy(p)) && !asigPendDe(p.id) && !Array.isArray(p.asigN)).length; return `<button data-astore="${s.id}" class="${S.asigStore === s.id ? 'on' : ''}">${esc(s.n)} <small>${n}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
   h += asigStoreCard(S.stores[S.asigStore], gente.filter(p => p.store === S.asigStore).sort((a, b) => a.n.localeCompare(b.n)));
   const hist = (S.hcam || []).filter(c => c.estado !== 'pendiente' && (adm || c.por === S.me.id)).slice(0, 15);
   if (hist.length) h += `<div class="h3">Últimos cambios</div><div class="lcard">${hist.map(hcRow).join('')}</div>`;
-  return `<div style="padding:12px 16px">${h}</div>`;
+  return `<div>${h}</div>`;
 }
 function asigStoreCard(st, team) {
   const hor = horVista(st.id), adm = isAdmin(), pendT = hcPend().find(c => c.tipo === 'tienda' && c.store === st.id);
@@ -2623,11 +2623,11 @@ function render() {
   // Conserva la posición de la pantalla en cada actualización (reacciones, datos en vivo, reloj); solo vuelve arriba al cambiar de pestaña
   const sc = $('.sbody') ? $('.sbody').scrollTop : 0, keep = S._keepScroll || S._lastTab === t; S._keepScroll = false; S._lastTab = t;
   root.innerHTML = `<div class="topbar">${t === 'inicio' ? `<div class="wordmark"><span class="rlmark"></span><span>rosita</span></div>` : `<div class="ttl">${title}</div>`}<div class="sp"></div>${pend ? `<button class="tbi" data-tab="equipo">${ico('cal')}<i>${pend}</i></button>` : ''}<button class="tbi" data-bell title="Notificaciones">${ico('bell')}${bc ? `<i>${bc > 9 ? '9+' : bc}</i>` : ''}</button></div>
-  <div class="body sbody">${body}</div>
+  <div class="body sbody${t === 'equipo' ? ' gest' : ''}">${body}</div>
   <nav class="bnav"><button data-tab="inicio" class="${t === 'inicio' ? 'on' : ''}">${ico('home')}</button><button data-tab="equipo" class="${t === 'equipo' ? 'on' : ''}">${ico('users')}${pend ? `<i>${pend}</i>` : ''}</button>
   ${isSup() ? `<button data-crear class="mark">${ico('plus')}</button>` : `<button data-tab="marcar" class="mark ${['trabajando', 'extra'].includes(myState()) ? 'working' : ''}">${ico(myState() === 'fuera' ? 'in' : myState() === 'salio' ? 'check' : 'clock')}</button>`}
   <button data-tab="perfil" class="pfnav ${t === 'perfil' ? 'on' : ''}">${av(S.me)}</button></nav>` + sheetHtml();
-  root.classList.toggle('wide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
+  root.classList.toggle('gwide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
   vidWatch(); vidAuto();
