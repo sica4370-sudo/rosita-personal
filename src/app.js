@@ -541,8 +541,14 @@ function heroCard() {
     ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}<button class="hbtn2" data-mark="salida">${ico('out')} Marcar salida</button></div>${xtraBtn(hor, true)}</div>`;
 }
 // Reacciones a notas: notes/{sid}.rx = { persona: emoji }
-function noteRxBadge(n) { const v = Object.values(n.rx || {}); if (!v.length) return ''; const c = {}; v.forEach(e => c[e] = (c[e] || 0) + 1); return `<i class="nrxb">${Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]).join('')}${v.length > 1 ? v.length : ''}</i>`; }
-const noteRxList = n => Object.entries(n.rx || {}).map(([sid, e]) => { const p = dirP(sid); return p.n ? `<div class="nrxrow">${av(p)}<b>${esc(p.n)}</b><span>${e}</span></div>` : ''; }).join('');
+// Emojis de reacción como imagen (Fluent 3D de Microsoft, licencia MIT):
+// así se ven iguales en iPhone, Android y PC
+const EMO = { '❤️': 'corazon', '👏': 'aplausos', '😂': 'risa', '😮': 'asombro', '🔥': 'fuego', '🙏': 'gracias' };
+const emo = (e, c = '') => EMO[e] ? `<img class="emo ${c}" src="emoji/${EMO[e]}.png" alt="${e}" draggable="false">` : e;
+// Se cargan de una vez para que la barra de reacciones salga sin esperar
+setTimeout(() => Object.values(EMO).forEach(n => { new Image().src = `emoji/${n}.png`; }), 1500);
+function noteRxBadge(n) { const v = Object.values(n.rx || {}); if (!v.length) return ''; const c = {}; v.forEach(e => c[e] = (c[e] || 0) + 1); return `<i class="nrxb">${Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => emo(x[0])).join('')}${v.length > 1 ? v.length : ''}</i>`; }
+const noteRxList = n => Object.entries(n.rx || {}).map(([sid, e]) => { const p = dirP(sid); return p.n ? `<div class="nrxrow">${av(p)}<b>${esc(p.n)}</b><span>${emo(e)}</span></div>` : ''; }).join('');
 function notesRow() {
   const u = S.me, now = Date.now(), alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, live = Object.entries(S.notes).filter(([, n]) => alive(n));
   const mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
@@ -561,16 +567,32 @@ function musBox() {
   const sh = S.sheet; if (!sh) return '';
   if (sh.kind === 'vernota') { const n = S.notes[sh.id] || {}; return n.mus ? musCard(n.mus, { big: true, who: sh.id }) + musCredit(n.mus) : ''; }
   if (sh.mus) return musCard(sh.mus, { quit: true, who: 'yo' });
-  if (!sh.msearch) return '<button class="madd" data-mbuscar>🎵 Agregar música</button>';
+  if (!sh.msearch && sh.kind !== 'nota') return '<button class="madd" data-mbuscar>🎵 Agregar música</button>';
   return `<input id="m_q" class="fin" placeholder="Busca una canción o artista" autocomplete="off" value="${esc(sh.mq || '')}"><div id="mres" class="mres">${musRes()}</div>`;
 }
-const musRes = () => { const sh = S.sheet; if (!sh || !sh.msearch) return ''; if (sh.merr) return '<div class="sub" style="margin:8px 2px">No se pudo buscar. Revisa tu internet.</div>'; if (sh.mbusy) return '<div class="sub" style="margin:8px 2px">Buscando…</div>';
+const musRes = () => { const sh = S.sheet; if (!sh || (!sh.msearch && sh.kind !== 'nota')) return ''; if (sh.merr) return '<div class="sub" style="margin:8px 2px">No se pudo buscar. Revisa tu internet.</div>'; if (sh.mbusy) return '<div class="sub" style="margin:8px 2px">Buscando…</div>';
   return (sh.mlist || []).map((m, i) => `<button class="mrow" data-mpick="${i}"><img src="${esc(m.art)}" alt="" loading="lazy"><span><b>${esc(m.t)}</b><small>${esc(m.a)}</small></span><i>＋</i></button>`).join('') || (sh.mq && sh.mq.length > 1 ? '<div class="sub" style="margin:8px 2px">Sin resultados</div>' : ''); };
 function musBuscar(q) {
   const sh = S.sheet; sh.mq = q; clearTimeout(MUS_T);
   MUS_T = setTimeout(async () => { sh.mbusy = true; sh.merr = false; const r0 = $('#mres'); if (r0) r0.innerHTML = musRes();
     try { sh.mlist = await buscarMusica(q); } catch (e) { sh.merr = true; } sh.mbusy = false; if (S.sheet === sh) { const r = $('#mres'); if (r) r.innerHTML = musRes(); } }, 400);
 }
+// ---- "Tu nota" al estilo de Instagram: burbuja grande sobre tu foto y botones redondos abajo ----
+const NTOOLS = [
+  ['mus', 'Música', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>'],
+  ['emo', 'Emojis', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 14.5s1.5 2 4 2 4-2 4-2"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="3"/></svg>'],
+];
+// La canción va dentro de la burbuja, arriba del texto (como en Instagram)
+const notaMusLine = m => m ? `<span class="nbmus"><i class="eq"><b></b><b></b><b></b></i> <strong>${esc(m.t)}</strong> · ${esc(m.a)}</span>` : '';
+function notaPanel() {
+  const sh = S.sheet || {};
+  if (sh.tool === 'mus') return `<div id="mbox" class="mbox">${musBox()}</div>`;
+  if (sh.tool === 'emo') return `<div class="ideas nemos">${NEMO.map(e => `<button type="button" data-nemo="${e}">${e}</button>`).join('')}</div>`;
+  return '<div class="sub nhint">Agrega una canción o un emoji a tu nota</div>';
+}
+const notaRefresh = () => { const c = $('#nbm'); if (c) c.innerHTML = notaMusLine((S.sheet || {}).mus); };
+// La burbuja crece con lo que escribes, sin espacio vacío
+const notaAlto = t => { if (!t) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 function trayRow() {
   const u = S.me, now = Date.now(), day = nowParts().day, arr = (S.today || {}).arr || {}, sup = isSup();
   const alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
@@ -1006,7 +1028,7 @@ function postCard(it) {
     badge = '<span class="rt reco">💪 Compromiso</span>';
     const yo = it.by === u.id, hoy = nowParts().day;
     const est = it.res === 'ok' ? `✅ ¡Cumplió! Llegó a las ${esc(it.llego || '')}` : it.para >= hoy ? (yo ? 'Tu equipo te está echando porras 🔥' : 'Dale ánimo con una reacción 🔥') : '';
-    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est && (yo || it.res === 'ok' || it.para < hoy) ? `<div class="rcat">${est}</div>` : ''}${!yo && it.res !== 'ok' && it.para >= hoy ? `<button class="porras ${mine === '🔥' ? 'on' : ''}" data-rxe="🔥" data-rxp="${it.id}">🔥 ${mine === '🔥' ? 'Le echaste porras' : 'Échale porras'}</button>` : ''}</div>`;
+    body = `<div class="pimg g-comp"><div class="rav">${av(p)}<span>💪</span></div><div class="rtt"><b>${yo ? 'Te comprometiste' : `${esc(p.n)} se comprometió`}</b><br>a llegar puntual ${cuandoTx(it.para)}</div>${est && (yo || it.res === 'ok' || it.para < hoy) ? `<div class="rcat">${est}</div>` : ''}${!yo && it.res !== 'ok' && it.para >= hoy ? `<button class="porras ${mine === '🔥' ? 'on' : ''}" data-rxe="🔥" data-rxp="${it.id}">${emo('🔥')} ${mine === '🔥' ? 'Le echaste porras' : 'Échale porras'}</button>` : ''}</div>`;
   }
   if (it.kind === 'texto' && it.vid) { badge = `<span class="rt auto">🎬 ${VID_NAME[it.vid.p] || 'Video'}</span>`; body = (it.tx ? `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>` : '') + vidBox(it); }
   else if (it.kind === 'texto') body = it.bg && it.tx.length <= TBG_MAX ? `<div class="pimg fbstat tb${it.bg}"><div>${richTx(it.tx, it.men)}</div></div>` : `<div class="ptx pcap tpost">${richTx(it.tx, it.men)}</div>`;
@@ -1017,9 +1039,9 @@ function postCard(it) {
   const head = it.kind === 'auto' ? `<div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita <i class="vchk">✓</i></b><small>${it.src === 'arena' ? "Arena D'La Rossa" : 'Rosita Talento'} · ${cuando}</small></div>` : `<button class="phx" data-prof="${it.by}">${av(p, fz ? 'fz' : '')}<div class="pw"><b>${it.by === u.id ? 'Tú' : esc(p.n)}${fz ? `<i class="pfz">🔥${fz}</i>` : ''}</b><small>${sub ? sub + ' · ' : ''}${cuando}</small></div></button>`;
   const dtap = !it.vid && body ? ` data-dtap="${it.id}"` : '';
   return `<article class="post k-${it.kind2 || it.kind}" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div><div class="pbody"${dtap}>${body}</div>
-  <div class="pact rxwrap igact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
-    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>` : ico('heart')}</button><button type="button" data-rxmenu="${it.id}" class="igb rxmore ${open ? 'on' : ''}" title="Elegir reacción">😊<b>+</b></button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
-  ${n || it.claps ? `<div class="iglk"><span class="rxsum">${top.join('')}</span> ${likeTx(it, n, mine)}${it.claps ? ` · 👏 ${it.claps}` : ''}</div>` : ''}
+  <div class="pact rxwrap igact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${emo(e)}</button>`).join('')}</div>` : ''}
+    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${emo(mine)}</span>` : ico('heart')}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
+  ${n || it.claps ? `<div class="iglk"><span class="rxsum">${top.map(x => emo(x)).join('')}</span> ${likeTx(it, n, mine)}${it.claps ? ` · ${emo('👏')} ${it.claps}` : ''}</div>` : ''}
   ${lc && nc ? `<button class="igcom" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cl"><b>${esc(lc.by === u.id ? 'Tú' : first(dirP(lc.by).n || ''))}</b> ${esc(lc.tx)}</span></button>` : ''}</article>`;
 }
 function llegadasCard() {
@@ -2350,13 +2372,14 @@ function sheetHtml() {
     <textarea id="r_tx" class="fin" rows="2" placeholder="Cuenta qué hizo">${esc(sh.tx || '')}</textarea>${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-rpub ${S.busy ? 'disabled' : ''}>👏 Publicar reconocimiento</button><button class="wide ghost" data-close>Cancelar</button>`);
   }
   if (sh.kind === 'nota') {
-    const n0 = S.notes[S.me.id], n = n0 && n0.tx ? n0 : null, v = sh.tx ?? (n && Date.now() - tsMs(n.at) < 864e5 ? n.tx : '');
-    if (sh.mus === undefined) sh.mus = n && n.mus && Date.now() - tsMs(n.at) < 864e5 ? n.mus : null;
-    return sheetWrap(`<h4>Tu nota</h4><div class="sub">La ve todo D'La Rossa durante 24 horas. Máximo 60 letras.</div>
-    <div class="npreview"><div class="nbub big"><p id="nprev">${v ? esc(v) : '¿Qué está pasando?'}</p></div>${av(S.me)}</div>
-    <div style="position:relative"><input id="n_tx" maxlength="60" class="fin" value="${esc(v)}" placeholder="Comparte algo corto con el equipo" autocomplete="off" style="padding-right:52px"><span id="ncount" class="ncount">${v.length}/60</span></div>
-    <div class="ideas" style="margin:4px 0 8px">${NEMO.map(e => `<button data-nemo="${e}">${e}</button>`).join('')}</div>
-    <div id="mbox" class="mbox">${musBox()}</div>
+    const n0 = S.notes[S.me.id], vivo = n0 && n0.tx && Date.now() - tsMs(n0.at) < 864e5, n = n0 && n0.tx ? n0 : null, v = sh.tx ?? (vivo ? n.tx : '');
+    if (sh.mus === undefined) sh.mus = vivo && n.mus ? n.mus : null;
+    if (sh.tool === undefined) sh.tool = sh.mus ? 'mus' : null;
+    return sheetWrap(`<div class="nhd"><h4>Tu nota</h4><div class="sub">La ve todo D'La Rossa durante 24 horas</div></div>
+    <div class="ncomp"><div class="nthink"><div id="nbm">${notaMusLine(sh.mus)}</div><textarea id="n_tx" maxlength="60" rows="1" placeholder="Comparte algo corto con el equipo…" autocomplete="off">${esc(v)}</textarea><span id="ncount" class="ncnt">${v.length}/60</span><i class="d1"></i><i class="d2"></i></div>
+    <div class="nface">${av(S.me)}</div></div>
+    <div class="ntools">${NTOOLS.map(([k, l, svg]) => `<button type="button" class="nt nt-${k} ${sh.tool === k ? 'on' : ''}" data-ntool="${k}" title="${l}">${svg}<small>${l}</small></button>`).join('')}</div>
+    <div id="npanel" class="npanel">${notaPanel()}</div>
     ${n && Object.keys(n.rx || {}).length ? `<div class="h3" style="margin:4px 0 6px">Reacciones a tu nota</div><div class="nrxlist">${noteRxList(n)}</div>` : ''}
     <button class="wide" data-nsave>Compartir nota</button>${n ? '<button class="wide ghost" data-ndel>Borrar mi nota</button>' : '<button class="wide ghost" data-close>Cancelar</button>'}`);
   }
@@ -2372,9 +2395,9 @@ function sheetHtml() {
     <button class="wide" data-bsave>Guardar frase</button>${bioOf(S.me.id) ? '<button class="wide ghost" data-bdel>Quitar mi frase</button>' : '<button class="wide ghost" data-close>Cancelar</button>'}`);
   if (sh.kind === 'vernota') {
     const p = dirP(sh.id), n = S.notes[sh.id];
-    return sheetWrap(`<div style="text-align:center"><div class="npreview"><div class="nbub big"><p>${esc(n.tx)}</p></div>${av(p)}</div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
+    return sheetWrap(`<div style="text-align:center"><div class="ncomp ver"><div class="nthink">${notaMusLine(n.mus)}${n.tx === '🎵' && n.mus ? '' : `<p>${esc(n.tx)}</p>`}<i class="d1"></i><i class="d2"></i></div><div class="nface">${av(p)}</div></div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
     <div id="mbox" class="mbox" style="text-align:left">${musBox()}</div>
-    <div class="nrxbar">${RX.map(([e, l]) => `<button data-nrx="${e}" class="${(n.rx || {})[S.me.id] === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>
+    <div class="nrxbar">${RX.map(([e, l]) => `<button data-nrx="${e}" class="${(n.rx || {})[S.me.id] === e ? 'on' : ''}" title="${l}">${emo(e)}</button>`).join('')}</div>
     ${Object.keys(n.rx || {}).length ? `<div class="sub" style="margin:2px 0 0">${Object.keys(n.rx).length} ${Object.keys(n.rx).length === 1 ? 'reacción' : 'reacciones'}</div>` : ''}
     <button class="peek" data-prof="${sh.id}">Ver perfil</button>${isAdmin() || canGrant(sh.id) ? '<button class="peek" data-nhide style="color:var(--warn)">Ocultar esta nota</button>' : ''}<button class="wide ghost" data-close>Cerrar</button></div>`);
   }
@@ -2557,6 +2580,7 @@ async function savePermiso() {
 function render() {
   const root = $('#app');
   if (!(S.sheet && ['nota', 'vernota'].includes(S.sheet.kind))) pararMusica();
+  else requestAnimationFrame(() => notaAlto($('#n_tx')));
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
   if (S.phase === 'error') { root.innerHTML = `<div class="body" style="padding:40px 20px;text-align:center"><img src="rosita.svg" style="width:80px"><p>${esc(S.err)}</p><button class="wide" onclick="location.reload()">Reintentar</button></div>`; return; }
   if (S.phase === 'setup') { root.innerHTML = viewSetup() + sheetHtml(); return; }
@@ -3211,7 +3235,7 @@ function bienvSheet(sh) {
     <div class="bvtip">🤝 Aquí se gana en equipo: ¡anima a tus compañeras y compañeros a marcar a tiempo!</div>`;
   if (paso === 'muro') b = `<div class="bvart">${BV_ART.muro()}</div><h4>${sup ? '' : '5. '}El muro es de todos</h4>
     <ol class="bvol"><li>Toca <b>Crear</b> para publicar un texto ✍️ o una foto 📸 (vitrina, producto nuevo, clienta feliz…).</li><li>Reacciona con ❤️ 👏 😂 🔥 y comenta lo que publican los demás.</li><li>Escribe <b>@</b> y el nombre para mencionar a alguien: le llega un aviso 🔔.</li><li>Rosita publica sus noticias en la mañana y a las 5 p. m., y los cumpleaños 🎂.</li></ol>
-    <div class="bvplay"><div class="sub" style="margin:0 0 6px">Practica: reacciona a esta publicación 👇</div><div class="bvrx">${RX.slice(0, 5).map(([e]) => `<button data-bvrx="${e}">${e}</button>`).join('')}</div><div class="bvres" id="bvrxres"></div></div>`;
+    <div class="bvplay"><div class="sub" style="margin:0 0 6px">Practica: reacciona a esta publicación 👇</div><div class="bvrx">${RX.slice(0, 5).map(([e]) => `<button data-bvrx="${e}">${emo(e)}</button>`).join('')}</div><div class="bvres" id="bvrxres"></div></div>`;
   if (paso === 'saludo') {
     const sel = sh.sal ?? 0;
     b = `<div class="bvhero"><img class="bvros" src="${masc}" alt=""><div class="bvbubble">¡Saluda al equipo! 🎉</div></div><h4>Tu primera publicación</h4>
@@ -3243,7 +3267,7 @@ function bienvJuego(d, t) {
     return true;
   }
   if (d.bvbadge) { t.classList.toggle('open'); return true; }
-  if (d.bvrx) { document.querySelectorAll('[data-bvrx]').forEach(x => x.classList.toggle('on', x === t)); const r = $('#bvrxres'); if (r) r.innerHTML = `${d.bvrx} <b>Tú y 23 personas más</b> reaccionaron. ¡Eso es todo!`; t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop'); return true; }
+  if (d.bvrx) { document.querySelectorAll('[data-bvrx]').forEach(x => x.classList.toggle('on', x === t)); const r = $('#bvrxres'); if (r) r.innerHTML = `${emo(d.bvrx)} <b>Tú y 23 personas más</b> reaccionaron. ¡Eso es todo!`; t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop'); return true; }
   if (d.bvsal !== undefined) { S.sheet.sal = +d.bvsal; render(); return true; }
   return false;
 }
@@ -3270,7 +3294,7 @@ document.addEventListener('pointerup', e => {
   const id = b.dataset.dtap, now = Date.now();
   if (DTAP.id === id && now - DTAP.t < 320) {
     DTAP.id = null; const it = S.posts.find(x => x.id === id); if (!it) return;
-    b.insertAdjacentHTML('beforeend', '<i class="dheart">❤️</i>'); const hb = b.querySelector('.dheart'); setTimeout(() => hb && hb.remove(), 800);
+    b.insertAdjacentHTML('beforeend', `<i class="dheart">${emo('❤️')}</i>`); const hb = b.querySelector('.dheart'); setTimeout(() => hb && hb.remove(), 800);
     if (rxOf((it.likedBy || {})[S.me.id]) !== '❤️') setTimeout(() => ponerRx(id, '❤️'), 450);
     return;
   }
@@ -3289,7 +3313,7 @@ document.addEventListener('pointerdown', e => {
   RXH.t = setTimeout(() => {
     RXH.open = true; RXH.skip = true; const prev = S.rxOpen; if (prev && prev !== RXH.id) { S.rxOpen = null; repaintPost(prev); }
     S.rxOpen = RXH.id; const w = b.closest('.rxwrap'), it = S.posts.find(x => x.id === RXH.id), mine = it && rxOf((it.likedBy || {})[S.me.id]);
-    if (w && !w.querySelector('.rxbar')) w.insertAdjacentHTML('afterbegin', `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${RXH.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>`);
+    if (w && !w.querySelector('.rxbar')) w.insertAdjacentHTML('afterbegin', `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${RXH.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${emo(e)}</button>`).join('')}</div>`);
     if (navigator.vibrate) try { navigator.vibrate(15); } catch (er) { }
   }, 380);
 });
@@ -3493,19 +3517,19 @@ document.addEventListener('click', async e => {
   if (d.lmore) { S.ligaOpen = S.ligaOpen === d.lmore ? null : d.lmore; repaintPost(d.lmore); return; }
   // Toque corto: ❤️ (o quita tu reacción). Mantener presionado abre la barra de reacciones (ver rxHold abajo)
   // Botón 😊+: abre la barra de reacciones con un toque (en iPhone mantener presionado no siempre funciona)
-  if (d.rxmenu) { const prev = S.rxOpen; S.rxOpen = prev === d.rxmenu ? null : d.rxmenu; if (prev && prev !== d.rxmenu) repaintPost(prev); repaintPost(d.rxmenu); return; }
   if (d.rx) { if (RXH.skip) { RXH.skip = false; return; } const it = S.posts.find(x => x.id === d.rx); if (!it) return; const cur = rxOf((it.likedBy || {})[S.me.id]); return ponerRx(d.rx, cur || RX[0][0]); }
   if (d.rxe) { return ponerRx(d.rxp, d.rxe); }
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
   if (d.clap) { const it = S.posts.find(x => x.id === d.clap); it.claps = (it.claps || 0) + 1; S._keepScroll = true; render(); toast('👏 Aplaudiste'); try { await updateDoc(D('posts', d.clap), { claps: it.claps }); } catch (er) { } return; }
   if (d.pdel) { if (!confirmDel()) return; try { await deleteDoc(D('posts', d.pdel)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }
-  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const mm = d.note !== S.me.id && (S.notes[d.note] || {}).mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); i && i.focus(); }, 50); return; }
+  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const mm = d.note !== S.me.id && (S.notes[d.note] || {}).mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); notaAlto(i); i && i.focus(); }, 50); return; }
   if (d.mbuscar !== undefined) { S.sheet.msearch = true; $('#mbox').innerHTML = musBox(); const i = $('#m_q'); i && i.focus(); return; }
-  if (d.mpick !== undefined) { const m = (S.sheet.mlist || [])[+d.mpick]; if (!m) return; S.sheet.mus = m; S.sheet.msearch = false; tocarMusica(m, musRefresh); $('#mbox').innerHTML = musBox(); return; }
-  if (d.mquit !== undefined) { pararMusica(); S.sheet.mus = null; $('#mbox').innerHTML = musBox(); return; }
+  if (d.mpick !== undefined) { const m = (S.sheet.mlist || [])[+d.mpick]; if (!m) return; S.sheet.mus = m; S.sheet.msearch = false; tocarMusica(m, musRefresh); $('#mbox').innerHTML = musBox(); notaRefresh(); return; }
+  if (d.mquit !== undefined) { pararMusica(); S.sheet.mus = null; $('#mbox').innerHTML = musBox(); notaRefresh(); return; }
   if (d.mplay !== undefined) { const m = S.sheet && (S.sheet.kind === 'vernota' ? (S.notes[S.sheet.id] || {}).mus : S.sheet.mus); tocarMusica(m, musRefresh); return; }
+  if (d.ntool) { const sh = S.sheet; sh.tool = sh.tool === d.ntool ? null : d.ntool; document.querySelectorAll('[data-ntool]').forEach(x => x.classList.toggle('on', x.dataset.ntool === sh.tool)); const pn = $('#npanel'); if (pn) pn.innerHTML = notaPanel(); if (sh.tool === 'mus' && !sh.mus) { const i = $('#m_q'); i && i.focus(); } return; }
   if (d.nemo) { const i = $('#n_tx'); if (i.value.length + d.nemo.length <= 60) i.value = (i.value + ' ' + d.nemo).trim(); i.dispatchEvent(new Event('input', { bubbles: true })); return; }
-  if (d.nsave !== undefined) { const mus = S.sheet && S.sheet.mus; let v = $('#n_tx').value.trim(); if (!v && mus) v = '🎵'; if (!v) return toast('Escribe tu nota o agrega música'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); pararMusica(); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), mus: mus || deleteField(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
+  if (d.nsave !== undefined) { const mus = S.sheet && S.sheet.mus; let v = $('#n_tx').value.replace(/\s+/g, ' ').trim(); if (!v && mus) v = '🎵'; if (!v) return toast('Escribe tu nota o agrega música'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); pararMusica(); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), mus: mus || deleteField(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
   if (d.nrx) { const id = S.sheet && S.sheet.id, n = id && S.notes[id]; if (!n) return;
     const off = (n.rx || {})[S.me.id] === d.nrx, rx = { ...(n.rx || {}) }; if (off) delete rx[S.me.id]; else rx[S.me.id] = d.nrx; n.rx = rx; render();
     try { await updateDoc(D('notes', id), { [`rx.${S.me.id}`]: off ? deleteField() : d.nrx }); if (!off) toast(`Reaccionaste ${d.nrx} a la nota de ${first(dirP(id).n)}`); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
@@ -3564,7 +3588,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'whoq') { S.q = t.value; filterWho(); }
   if (t.id === 'm_q' && S.sheet) { musBuscar(t.value); }
-  if (t.id === 'n_tx') { $('#ncount').textContent = t.value.length + '/60'; $('#nprev').textContent = t.value || '¿Qué está pasando?'; S.sheet.tx = t.value; }
+  if (t.id === 'n_tx') { const c = $('#ncount'); if (c) c.textContent = t.value.length + '/60'; S.sheet.tx = t.value; notaAlto(t); }
   if (t.classList.contains('pinin')) t.value = t.value.replace(/\D/g, '').slice(0, 4);
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }

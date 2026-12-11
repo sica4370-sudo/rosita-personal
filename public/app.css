@@ -648,9 +648,6 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 .ti .tbt{-webkit-line-clamp:5}
 .ti .tbub,.ti .tbub.add{bottom:calc(100% + 2px)}
 /* Botón para elegir reacción con un toque (sirve igual en celular y PC) */
-.pact.igact .rxmore{border:none;background:none;padding:6px 6px;display:flex;align-items:center;gap:0;font-size:21px;line-height:1;color:var(--ink);border-radius:99px}
-.pact.igact .rxmore b{font-size:13px;font-weight:900;margin-left:-3px;margin-top:-12px;color:var(--rosa-dk)}
-.pact.igact .rxmore.on{background:#ffe3f3}
 .pact.igact{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* Música en las notas */
 .mbox{margin:0 0 12px}
@@ -678,3 +675,44 @@ input:not([type=checkbox]):not([type=radio]):not(.codein input),textarea,select,
 @media (prefers-reduced-motion:reduce){.eq b{animation:none;height:6px}}
 .ti .tmus{display:block;text-align:center}.ti .tmus .eq{margin-right:3px;vertical-align:-1px}
 .ti .tmus{text-align:left}
+
+/* Emojis de reacción como imagen 3D: iguales en iPhone, Android y PC */
+img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;object-fit:contain;-webkit-user-drag:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
+.rxbar button img.emo{width:36px;height:36px;vertical-align:middle}
+.pact.igact .rxbtn.igb .rxe img.emo{width:26px;height:26px;vertical-align:middle}
+.iglk .rxsum img.emo{width:19px;height:19px;margin-right:-3px;vertical-align:-4px}
+.nrxbar button img.emo{width:28px;height:28px;vertical-align:middle}
+.bvrx button img.emo{width:28px;height:28px;vertical-align:middle}
+.dheart img.emo{width:1em;height:1em}
+
+/* "Tu nota" estilo Instagram: burbuja de pensamiento grande sobre la foto y botones redondos */
+.nhd{text-align:center}.nhd .sub{margin-top:2px}
+.ncomp{display:flex;flex-direction:column;align-items:center;margin:14px 0 4px}
+.nthink{position:relative;box-sizing:border-box;width:min(280px,84%);min-height:68px;background:#f3eef3;border-radius:28px;padding:14px 20px 16px;box-shadow:0 6px 22px #a0005a1c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;z-index:2}
+.nthink #nbm:empty{display:none}
+.nthink textarea{display:block;width:100%;box-sizing:border-box;border:none;background:none;resize:none;outline:none;text-align:center;font:inherit;font-size:19px;line-height:1.3;font-weight:600;color:var(--ink);padding:0;margin:0;overflow:hidden;min-height:25px}
+.nthink textarea::placeholder{color:#9b8f9a;font-weight:500}
+.nthink p{margin:0;text-align:center;font-size:19px;line-height:1.3;font-weight:600;word-break:break-word}
+.nthink textarea,.nthink textarea:focus{outline:none!important;border:none!important;box-shadow:none!important;background:none!important}
+.nthink{padding-bottom:20px}
+.nthink .ncnt{position:absolute;right:18px;bottom:5px;font-size:11px;font-weight:800;color:#a89aa6}
+.nthink .d1,.nthink .d2{position:absolute;background:#f3eef3;border-radius:50%}
+.nthink .d1{width:20px;height:20px;left:calc(50% - 46px);bottom:-12px}
+.nthink .d2{width:10px;height:10px;left:calc(50% - 58px);bottom:-26px}
+.nthink #nbm{max-width:100%;min-width:0}
+.nbmus{display:block;max-width:100%;font-size:12.5px;font-weight:600;color:#8d7f8b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.nbmus strong{color:var(--rosa-dk);font-weight:800}
+.nbmus .eq{vertical-align:-1px}
+.nface{margin-top:16px;position:relative;z-index:1}
+.nface .av{width:112px;height:112px;font-size:38px;border:4px solid #fff;box-shadow:0 6px 20px #0002}
+.ntools{display:flex;justify-content:center;gap:16px;margin:16px 0 10px}
+.nt{width:84px;height:62px;border-radius:22px;border:1.5px solid #ece4eb;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:transform .12s,background .15s}
+.nt small{font-size:10.5px;font-weight:800;color:#6d6070}
+.nt:active{transform:scale(.94)}
+.nt-mus{color:#ff1f8e}.nt-emo{color:#f59e0b}
+.nt.on{border-color:currentColor;background:#fff7fb;box-shadow:0 0 0 1px currentColor inset}
+.nt-emo.on{background:#fff9ec}
+.npanel{margin-bottom:10px}.npanel .nhint{text-align:center;margin:2px 0 4px}
+.ideas.nemos{justify-content:center}
+.ncomp.ver{margin-top:4px;margin-bottom:10px}
+.ncomp.ver .nthink{padding:16px 20px}
