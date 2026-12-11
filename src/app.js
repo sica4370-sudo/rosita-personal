@@ -874,7 +874,7 @@ window.addEventListener('message', e => {
   const h = j && j.type === 'MEASURE' && +((j.details || {}).height); if (!h) return;
   document.querySelectorAll('.pvid.ig iframe').forEach(f => { if (f.contentWindow === e.source) f.style.height = Math.min(Math.max(h, 300), 1000) + 'px'; });
 });
-const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué hay de nuevo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button></div>` : '';
+const composerBar = () => canPost() ? `<div class="composer">${av(S.me)}<button class="cpin" data-crear2="texto">¿Qué hay de nuevo, ${esc(first(S.me.n))}?</button><button class="cpic" data-crear2="foto" title="Foto">${ico('camera')}</button><button class="cpic cplus" data-crear title="Más: reconocer, anuncio, video">${ico('plus')}</button></div>` : '';
 
 // ---- Avisos al celular (Firebase Cloud Messaging) ----
 const PUSH_OK = () => !EMU && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -2572,7 +2572,7 @@ const VIS_SEG = 60;
 // Quién visita: jefes de área, Sistemas y la gente de Contabilidad (auxiliar contable). Gerencia y fundadores solo ven dónde están
 const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad'));
 const canVisitar = () => esVisitante();
-const canVerVisitas = () => canVisitar() || isSup();
+const canVerVisitas = () => canVisitar() || ['admin', 'fundador'].includes(role()); // igual que la regla de visitas (la administradora de planilla no las ve)
 const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 // Lugares sin nadie que dé el código (p. ej. bodega central): la visita se registra solo con la ubicación del celular
 const lugaresQr = () => Object.values(S.stores).filter(s => s.visQr).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
