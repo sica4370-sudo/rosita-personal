@@ -18,6 +18,8 @@ try { db = initializeFirestore(app, { localCache: EMU ? memoryLocalCache() : per
 catch (e) { db = initializeFirestore(app, { localCache: memoryLocalCache() }); }
 if (EMU) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8080); }
 
+// iPhone ignora user-scalable=no: se bloquea el zoom con los dedos para que la app no se mueva como página
+['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 const pw = pin => `rp-${pin}-dlr`;
 const D = (...p) => doc(db, ...p);
 const C = (...p) => collection(db, ...p);
