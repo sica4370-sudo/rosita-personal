@@ -782,7 +782,10 @@ async function delCom(cid) {
 
 // ---- Visto por: posts/{id}.seen = { persona: hora } ----
 let SEEN_IO = null; const seenSent = {};
+// Dic 2026: Alan quitó el "Visto por" del muro; ya no se registran vistos (ahorra escrituras y lecturas)
+const VISTO_POR = false;
 function observeSeen() {
+  if (!VISTO_POR) return;
   if (!('IntersectionObserver' in window) || !S.me || S.tab !== 'inicio') return;
   if (!SEEN_IO) SEEN_IO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { SEEN_IO.unobserve(e.target); const id = e.target.dataset.post; setTimeout(() => markSeen(id), 700); } }), { threshold: 0.5 });
   SEEN_IO.disconnect();
@@ -995,7 +998,7 @@ function likeTx(it, n, mine) {
 }
 function postCard(it) {
   const u = S.me, p = dirP(it.by), mine = rxOf((it.likedBy || {})[u.id]), { n, top } = rxSummary(it), open = S.rxOpen === it.id;
-  const nc = Math.max(0, it.nc || 0), ns = conteoVistos(it), lc = it.lastC;
+  const nc = Math.max(0, it.nc || 0), ns = VISTO_POR ? conteoVistos(it) : 0, lc = it.lastC;
   let body = '', badge = '';
   if (it.kind === 'anuncio') {
     badge = `<span class="rt ${it.aud && it.aud !== 'all' ? 'enc' : 'jef'}">📣 ${it.aud && it.aud !== 'all' ? esc(storeN(it.aud)) : 'Toda la empresa'}</span>`;
@@ -2165,16 +2168,20 @@ const NOVEDADES = [
     tx: 'Cuando visites una tienda de centro comercial, registra tu llegada: en Inicio toca <b>Registrar mi llegada</b> y escanea el QR o escribe el código que te muestra el personal.',
     tx2: 'Al irte toca <b>Marcar salida</b>, o <b>Pasar a otra tienda</b> si sigues a otra. En la bodega escanea el QR pegado en la pared, y en un evento o capacitación toca <b>Evento, capacitación u otro lugar</b>. Así Gerencia sabe dónde estás.',
     para: p => esVisitante(p) },
+  // Música en las notas (sale desde el 11 dic 2026 por la mañana)
+  { id: 'notas-musica-2026-12', ic: '🎵', t: '¡Ponle música a tu nota!', desde: '2026-12-11', go: 'nota', ok: '🎵 Agregar mi canción',
+    tx: 'Ahora tu nota puede llevar <b>tu canción favorita</b>, como en Instagram. Toca tu foto arriba en Inicio, luego <b>Música</b>, busca la canción y elige la parte que más te guste ✂️.',
+    tx2: 'Cuando alguien toque tu nota, va a sonar tu canción. ¡Y tú escucha las de tus compañeros! 🎶' },
 ];
 // Puestos que avisan a la persona (campana y celular) cuando se los asignan
 const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
 const novVista = id => !!((S.novVistas || {})[id]) || (() => { try { return !!localStorage.getItem('rp_nov_' + S.me.id + '_' + id); } catch (e) { return false; } })();
-const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && !novVista(n.id)) : null;
+const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && (!n.desde || nowParts().day >= n.desde) && !novVista(n.id)) : null;
 function novSheet(sh) {
   const n = NOVEDADES.find(x => x.id === sh.id) || {};
   return sheetWrap(`<div style="text-align:center"><div style="font-size:46px">${n.ic || '📣'}</div><h4>${esc(n.t || 'Novedades')}</h4></div>
   <div class="note" style="margin:10px 0">${typeof n.tx === 'function' ? n.tx(S.me) : n.tx || ''}</div>${n.tx2 ? `<div class="sub" style="text-align:center;margin:10px 0">${n.tx2}</div>` : ''}
-  <button class="wide" data-novok="${n.id}">👍 Entendido</button>`);
+  ${n.go ? `<button class="wide" data-novgo="${n.id}">${n.ok || 'Probarlo'}</button><button class="wide ghost" data-novok="${n.id}">Después</button>` : `<button class="wide" data-novok="${n.id}">👍 Entendido</button>`}`);
 }
 async function novOk(id) {
   S.novVistas = { ...(S.novVistas || {}), [id]: Date.now() }; S.sheet = null; render();
@@ -3386,6 +3393,7 @@ document.addEventListener('click', async e => {
   if (d.dssave !== undefined) return saveDarSal();
   if (d.salok !== undefined) return salGerOk();
   if (d.novok) return novOk(d.novok);
+  if (d.novgo) { await novOk(d.novgo); S.tab = 'inicio'; S.sheet = { kind: 'nota', tool: 'mus' }; render(); return; }
   if (d.avok !== undefined) { const v = ($('#av_tx') || {}).value || ''; S.sheet = null; return doMark('salida', v.trim() || ' '); }
   if (d.xyes !== undefined) { S.sheet = null; return doMark('extra'); }
   if (d.xno !== undefined) { S.sheet = null; return doMark('entrada', true); }
