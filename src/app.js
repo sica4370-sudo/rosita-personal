@@ -998,7 +998,7 @@ function postCard(it) {
   const dtap = !it.vid && body ? ` data-dtap="${it.id}"` : '';
   return `<article class="post k-${it.kind2 || it.kind}" data-post="${it.id}"><div class="ph2">${head}${badge}${(it.by === u.id || isAdmin()) ? `<button class="pdots" data-pdel="${it.id}" title="Borrar">${ico('dots')}</button>` : ''}</div><div class="pbody"${dtap}>${body}</div>
   <div class="pact rxwrap igact">${open ? `<div class="rxbar">${RX.map(([e, l], i) => `<button data-rxe="${e}" data-rxp="${it.id}" data-l="${l}" style="--i:${i}" class="${mine === e ? 'on' : ''}" title="${l}">${e}</button>`).join('')}</div>` : ''}
-    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>` : ico('heart')}</button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
+    <button type="button" data-rx="${it.id}" class="rxbtn igb ${mine ? 'on' : ''}" title="Mantén presionado para más reacciones">${mine ? `<span class="rxe${S.rxPop === it.id ? ' pop' : ''}">${mine}</span>` : ico('heart')}</button><button type="button" data-rxmenu="${it.id}" class="igb rxmore ${open ? 'on' : ''}" title="Elegir reacción">😊<b>+</b></button><button type="button" data-com="${it.id}" data-cf="1" class="rxbtn igb cbtn" title="Comentar">${ico('comment')}${nc ? `<em>${nc}</em>` : ''}</button><span class="igsp"></span>${ns ? `<button class="igseen" data-seen="${it.id}">👁️ ${ns}</button>` : ''}</div>
   ${n || it.claps ? `<div class="iglk"><span class="rxsum">${top.join('')}</span> ${likeTx(it, n, mine)}${it.claps ? ` · 👏 ${it.claps}` : ''}</div>` : ''}
   ${lc && nc ? `<button class="igcom" data-com="${it.id}">${nc > 1 ? `<span class="cmore">Ver los ${nc} comentarios</span>` : ''}<span class="cl"><b>${esc(lc.by === u.id ? 'Tú' : first(dirP(lc.by).n || ''))}</b> ${esc(lc.tx)}</span></button>` : ''}</article>`;
 }
@@ -3468,6 +3468,8 @@ document.addEventListener('click', async e => {
   }
   if (d.lmore) { S.ligaOpen = S.ligaOpen === d.lmore ? null : d.lmore; repaintPost(d.lmore); return; }
   // Toque corto: ❤️ (o quita tu reacción). Mantener presionado abre la barra de reacciones (ver rxHold abajo)
+  // Botón 😊+: abre la barra de reacciones con un toque (en iPhone mantener presionado no siempre funciona)
+  if (d.rxmenu) { const prev = S.rxOpen; S.rxOpen = prev === d.rxmenu ? null : d.rxmenu; if (prev && prev !== d.rxmenu) repaintPost(prev); repaintPost(d.rxmenu); return; }
   if (d.rx) { if (RXH.skip) { RXH.skip = false; return; } const it = S.posts.find(x => x.id === d.rx); if (!it) return; const cur = rxOf((it.likedBy || {})[S.me.id]); return ponerRx(d.rx, cur || RX[0][0]); }
   if (d.rxe) { return ponerRx(d.rxp, d.rxe); }
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
