@@ -716,16 +716,6 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 .ideas.nemos{justify-content:center}
 .ncomp.ver{margin-top:4px;margin-bottom:10px}
 .ncomp.ver .nthink{padding:16px 20px}
-<<<<<<< HEAD
-
-/* Gestión (11 dic): fondo blanco y a lo ancho, sin el margen del muro. La clase del contenedor es gwide (antes "wide", que chocaba con el botón .wide y le metía relleno a toda la app) */
-.sbody.gest{background:#fff}
-.sbody.gest>*{margin-left:0!important;margin-right:0!important}
-.sbody.gest .urow>div{min-width:0}
-.sbody.gest .ptosel{font-size:15px;padding-right:28px}
-@media (min-width:900px){#app.screen.gwide .sbody.gest>.gbody{margin-left:auto!important;margin-right:auto!important}}
-@media (max-width:600px){.plbar{flex-wrap:wrap}.plbar>span:first-child{flex:1 1 100%}}
-=======
 #m_q{-webkit-appearance:none;appearance:none}#m_q::-webkit-search-cancel-button{display:none}
 
 /* Elegir la parte de la canción */
@@ -738,4 +728,11 @@ img.emo{width:1.15em;height:1.15em;vertical-align:-.22em;display:inline-block;ob
 #m_s::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,#ff1f8e 0,#ff1f8e var(--v),#f1e4ee var(--v))}
 #m_s::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #ff1f8e}
 .wide.danger{background:var(--warn,#d93025)!important;color:#fff!important}
->>>>>>> origin/main
+
+/* Gestión (11 dic): fondo blanco y a lo ancho, sin el margen del muro. La clase del contenedor es gwide (antes "wide", que chocaba con el botón .wide y le metía relleno a toda la app) */
+.sbody.gest{background:#fff}
+.sbody.gest>*{margin-left:0!important;margin-right:0!important}
+.sbody.gest .urow>div{min-width:0}
+.sbody.gest .ptosel{font-size:15px;padding-right:28px}
+@media (min-width:900px){#app.screen.gwide .sbody.gest>.gbody{margin-left:auto!important;margin-right:auto!important}}
+@media (max-width:600px){.plbar{flex-wrap:wrap}.plbar>span:first-child{flex:1 1 100%}}
