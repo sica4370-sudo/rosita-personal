@@ -1562,7 +1562,7 @@ function viewEquipos() {
   const gente = teamGente();
   if (!gente.length) return `<div><div class="note">No tienes personas a tu cargo para organizar.</div></div>`;
   const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
-  let h = `<div class="note" style="margin:0 0 10px">${isAdmin() ? 'Toca a una persona para cambiarla de tienda, de horario o de día de descanso.' : 'Toca a una persona para cambiarla de tienda. Sus días y turnos se asignan en <b>Asignar horarios</b>.'}</div>`;
+  let h = `<div class="note" style="margin:0 0 10px">${isAdmin() ? 'Toca a una persona para cambiarla de tienda, de horario o de día de descanso.' : 'Toca a una persona para cambiarla de tienda. Sus días y turnos se asignan en <b>Horarios</b>.'}</div>`;
   for (const st of stores) {
     const team = gente.filter(p => p.store === st.id).sort((a, b) => a.n.localeCompare(b.n)); if (!team.length) continue;
     const hs = [...new Set(team.map(p => p.horario))];
@@ -1579,7 +1579,7 @@ function teamSheet(sh) {
   return sheetWrap(`<h4>${esc(p.n)}</h4><div class="sub">${esc(p.puesto || (ROLES[p.role] || {}).l)}${p.cod ? ' · ' + esc(p.cod) : ''}</div>
   <label class="lbl">Tienda</label><select id="tm_s" class="fin">${storeOpts(p.store)}</select>
   ${isAdmin() ? `<label class="lbl">Horario</label><select id="tm_h" class="fin">${horOpts(p.horario, p)}</select>
-  <label class="lbl">Día de descanso</label><select id="tm_d" class="fin">${opt(-1, 'Según su horario (sin día fijo)', p.descanso ?? -1)}${DIAS.map((d, i) => opt(i, d, p.descanso ?? -1)).join('')}</select>` : `<div class="note" style="margin:6px 0">🕐 Sus días y turnos se asignan en <b>Gestión → Asignar horarios</b>.</div>`}
+  <label class="lbl">Día de descanso</label><select id="tm_d" class="fin">${opt(-1, 'Según su horario (sin día fijo)', p.descanso ?? -1)}${DIAS.map((d, i) => opt(i, d, p.descanso ?? -1)).join('')}</select>` : `<div class="note" style="margin:6px 0">🕐 Sus días y turnos se asignan en <b>Gestión → Horarios</b>.</div>`}
   <div class="rsmall" style="margin:2px 0 8px">Su código no cambia aunque la muevas de tienda. El cambio cuenta desde ya para su marcaje y sus rachas.</div>
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-tmsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
@@ -1910,13 +1910,15 @@ function viewAsig() {
   const mine = pend.filter(c => c.por === S.me.id);
   if (!adm && mine.length) h += `<div class="h3" style="margin-top:0">Esperando aprobación de Gerencia <span>${mine.length}</span></div><div class="lcard" style="margin-bottom:14px">${mine.map(hcRow).join('')}</div>`;
   const grupos = [...new Set(gente.map(p => grupoDe(p.store)))].sort((a, b) => a === SALC ? -1 : b === SALC ? 1 : ordT(S.stores[a], S.stores[b]));
+  // Gerencia: la oficina y las plantillas de horario (antes era otra pestaña "Horarios") van aquí mismo
+  if (adm) grupos.push('plant');
   if (!grupos.length) return `<div>${h}<div class="note">No tienes personas de tienda a tu cargo.</div></div>`;
   if (!S.asigStore || !grupos.includes(S.asigStore)) S.asigStore = grupos[0];
   const tPend = S.cambios.filter(c => c.tipo === 'turno' && c.estado === 'pendiente' && canDecide(c)).length;
   if (tPend) h += `<button class="wide ghost" data-sub="camb" style="margin:0 0 10px">🔄 ${tPend} ${tPend === 1 ? 'cambio de turno' : 'cambios de turno'} por aprobar</button>`;
-  h += `<div class="achips">${grupos.map(g => { const xs = gente.filter(p => grupoDe(p.store) === g), sin = xs.filter(sinAsig).length; return `<button data-astore="${g}" class="${S.asigStore === g ? 'on' : ''}">${esc(grupoN(g))} <small>${xs.length}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
+  h += `<div class="achips">${grupos.map(g => { if (g === 'plant') return `<button data-astore="plant" class="${S.asigStore === g ? 'on' : ''}">Oficina <small>y plantillas</small></button>`; const xs = gente.filter(p => grupoDe(p.store) === g), sin = xs.filter(sinAsig).length; return `<button data-astore="${g}" class="${S.asigStore === g ? 'on' : ''}">${esc(grupoN(g))} <small>${xs.length}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
   const team = gente.filter(p => grupoDe(p.store) === S.asigStore).sort((a, b) => ordT(S.stores[a.store] || {}, S.stores[b.store] || {}) || a.n.localeCompare(b.n));
-  h += S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team);
+  h += S.asigStore === 'plant' ? `<div style="margin-top:10px">${viewHorarios()}</div>` : S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team);
   const hist = (S.hcam || []).filter(c => c.estado !== 'pendiente' && (adm || c.por === S.me.id)).slice(0, 15);
   if (hist.length) h += `<div class="h3">Últimos cambios</div><div class="lcard">${hist.map(hcRow).join('')}</div>`;
   return `<div>${h}</div>`;
@@ -2292,10 +2294,10 @@ async function tResponder(id, ok) {
 function gestionTabs() {
   const t = [];
   if (canSeeLive()) t.push(['live', 'En vivo']);
-  if (canAsig()) t.push(['asig', 'Asignar horarios']);
+  if (canAsig()) t.push(['asig', 'Horarios']);
   if (canUsers()) t.push(['people', 'Personas']);
   if (canPtos()) t.push(['puestos', 'Puestos 🏷️']);
-  if (isAdmin()) t.push(['hor', 'Horarios'], ['stores', 'Tiendas']);
+  if (isAdmin()) t.push(['stores', 'Tiendas']);
   if (canTeams()) t.push(['equipos', 'Equipos']);
   if (isAdmin()) t.push(['extras', 'Horas extra']);
   if (isMgr()) t.push(['camb', 'Descansos']);
@@ -2506,7 +2508,7 @@ function viewPeople() {
 function viewHorarios() {
   const hs = Object.values(S.horarios).sort((a, b) => a.n.localeCompare(b.n));
   const nLib = Object.values(S.staff).filter(p => p.horario === H_LIBRE && p.active !== false).length;
-  return `<div class="lcard" style="padding:12px;margin:0 0 12px"><b>🕐 Mientras se asignan horarios</b><div class="rsmall" style="margin:4px 0 8px">Las personas que elijas solo marcan <b>entrada y salida</b>, sin hora fija ni tardanzas. La oficina sigue con su horario. Cuando la jefa de Ventas le asigne a alguien su horario en Equipos, esa persona sale sola de este modo.${nLib ? ` <b>Hoy hay ${nLib} ${nLib === 1 ? 'persona' : 'personas'} así.</b>` : ''}</div>
+  return `<div class="lcard" style="padding:12px;margin:0 0 12px"><b>🕐 Mientras se asignan horarios</b><div class="rsmall" style="margin:4px 0 8px">Las personas que elijas solo marcan <b>entrada y salida</b>, sin hora fija ni tardanzas. La oficina sigue con su horario. Cuando la jefa de Ventas le asigne a alguien su horario aquí, esa persona sale sola de este modo.${nLib ? ` <b>Hoy hay ${nLib} ${nLib === 1 ? 'persona' : 'personas'} así.</b>` : ''}</div>
     <button class="wide" data-libre style="margin:0">Elegir quién marca solo entrada y salida</button></div>
     <button class="wide" data-hnew style="margin-bottom:12px">＋ Nuevo horario</button><div class="note" style="margin:0 0 12px">Los horarios son plantillas: a cada persona le asignas uno y además su día de descanso. Ajusta estos ejemplos a los horarios reales de cada tienda.</div>` +
     hs.map(x => { const n = Object.values(S.staff).filter(p => p.horario === x.id).length; return `<button class="urow" data-hedit="${x.id}"><div class="hic">${ico('clock')}</div><div style="flex:1"><b>${esc(x.n)}</b><small>${x.flex ? (x.flexIni ? `Flexible · entra ${x.ini} · salida libre · días variados · sin horas extra` : 'Flexible · sin hora ni días fijos · sin horas extra') : `${x.ini}–${x.fin} · ${x.dias.map(d => DIAS_C[d]).join(' ')}${LUNCH_ON ? (x.lunch ? ` · almuerzo ${x.lunch} min` : ' · sin almuerzo') : ''}`} · ${n} ${n === 1 ? 'persona' : 'personas'}</small></div>${ico('edit')}</button>`; }).join('');
