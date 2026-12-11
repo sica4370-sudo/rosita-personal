@@ -580,23 +580,19 @@ function musBuscar(q) {
 // ---- "Tu nota" al estilo de Instagram: burbuja grande sobre tu foto y botones redondos abajo ----
 const NTOOLS = [
   ['mus', 'Música', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>'],
-  ['loc', 'Ubicación', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>'],
   ['emo', 'Emojis', '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 14.5s1.5 2 4 2 4-2 4-2"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="3"/></svg>'],
 ];
-const notaChips = () => { const sh = S.sheet || {}; return `${sh.mus ? `<span class="nchip mus"><i class="eq"><b></b><b></b><b></b></i>${esc(sh.mus.t)}</span>` : ''}${sh.loc ? `<span class="nchip loc">📍 ${esc(sh.loc)}</span>` : ''}`; };
-function notaLugares() {
-  const mio = S.me.store && S.stores[S.me.store] ? storeN(S.me.store) : null;
-  const xs = Object.values(S.stores).filter(x => x.active !== false && x.n).map(x => x.n).sort((a, b) => a.localeCompare(b));
-  return [...new Set([mio, ...xs].filter(Boolean))];
-}
+// La canción va dentro de la burbuja, arriba del texto (como en Instagram)
+const notaMusLine = m => m ? `<span class="nbmus"><i class="eq"><b></b><b></b><b></b></i> <strong>${esc(m.t)}</strong> · ${esc(m.a)}</span>` : '';
 function notaPanel() {
   const sh = S.sheet || {};
   if (sh.tool === 'mus') return `<div id="mbox" class="mbox">${musBox()}</div>`;
-  if (sh.tool === 'loc') return `<div class="nlocs">${notaLugares().map(l => `<button type="button" data-nloc="${esc(l)}" class="${sh.loc === l ? 'on' : ''}">📍 ${esc(l)}</button>`).join('')}${sh.loc ? '<button type="button" data-nloc="" class="nq">✕ Quitar ubicación</button>' : ''}</div>`;
   if (sh.tool === 'emo') return `<div class="ideas nemos">${NEMO.map(e => `<button type="button" data-nemo="${e}">${e}</button>`).join('')}</div>`;
-  return '<div class="sub nhint">Agrega música, dónde estás o un emoji a tu nota</div>';
+  return '<div class="sub nhint">Agrega una canción o un emoji a tu nota</div>';
 }
-const notaRefresh = () => { const c = $('#nchips'); if (c) c.innerHTML = notaChips(); };
+const notaRefresh = () => { const c = $('#nbm'); if (c) c.innerHTML = notaMusLine((S.sheet || {}).mus); };
+// La burbuja crece con lo que escribes, sin espacio vacío
+const notaAlto = t => { if (!t) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 function trayRow() {
   const u = S.me, now = Date.now(), day = nowParts().day, arr = (S.today || {}).arr || {}, sup = isSup();
   const alive = n => n && n.tx && n.at && now - tsMs(n.at) < 864e5, mine = alive(S.notes[u.id]) ? S.notes[u.id] : null;
@@ -608,7 +604,7 @@ function trayRow() {
   const ord = ids.map(dirP).sort((a, b) => sc(b) - sc(a) || ((arr[b.id] || {}).t || '').localeCompare((arr[a.id] || {}).t || ''));
   const total = new Set([...gente.map(p => p.id), ...vino]).size, llegaron = vino.length;
   const one = (p, me, n) => { const f = fuegoDe(p.id), lleg = me || arr[p.id];
-    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${n.mus ? `<span class="tmus"><i class="eq"><b></b><b></b><b></b></i>${esc(n.mus.t)}</span>` : ''}<span class="tbt">${esc(n.tx)}</span>${n.loc ? `<span class="tloc">📍 ${esc(n.loc)}</span>` : ''}${noteRxBadge(n)}</div>` : me ? '<div class="tbub add"><span class="tbt">Tu nota…</span></div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
+    return `<button class="ti ${lleg ? 'in' : 'off'} ${n ? 'hn' : ''}" data-${n || me ? 'note' : 'story'}="${p.id}">${n ? `<div class="tbub">${n.mus ? `<span class="tmus"><i class="eq"><b></b><b></b><b></b></i>${esc(n.mus.t)}</span>` : ''}<span class="tbt">${esc(n.tx)}</span>${noteRxBadge(n)}</div>` : me ? '<div class="tbub add"><span class="tbt">Tu nota…</span></div>' : ''}<div class="ring">${av(p)}${me && !n ? '<b class="tadd">+</b>' : ''}${f ? `<i class="tfz">🔥${f}</i>` : ''}</div><span>${me ? 'Tú' : esc(first(p.n))}</span></button>`; };
   return `<div class="tray"><div class="trh">☀️ <b>${sup ? "D'La Rossa" : esc(storeN(u.store))} hoy</b><span>${llegaron ? `${llegaron} de ${total} ya llegaron` : 'Todavía no llega nadie'}</span></div>
     <div class="trs">${one({ ...u, photo: S.me.photo }, true, mine)}${ord.map(p => one(p, false, alive(S.notes[p.id]) ? S.notes[p.id] : null)).join('')}</div></div>`;
 }
@@ -2378,11 +2374,10 @@ function sheetHtml() {
   if (sh.kind === 'nota') {
     const n0 = S.notes[S.me.id], vivo = n0 && n0.tx && Date.now() - tsMs(n0.at) < 864e5, n = n0 && n0.tx ? n0 : null, v = sh.tx ?? (vivo ? n.tx : '');
     if (sh.mus === undefined) sh.mus = vivo && n.mus ? n.mus : null;
-    if (sh.loc === undefined) sh.loc = vivo && n.loc ? n.loc : null;
     if (sh.tool === undefined) sh.tool = sh.mus ? 'mus' : null;
     return sheetWrap(`<div class="nhd"><h4>Tu nota</h4><div class="sub">La ve todo D'La Rossa durante 24 horas</div></div>
-    <div class="ncomp"><div class="nthink"><textarea id="n_tx" maxlength="60" rows="3" placeholder="Comparte algo corto con el equipo…" autocomplete="off">${esc(v)}</textarea><span id="ncount" class="ncnt">${v.length}/60</span><i class="d1"></i><i class="d2"></i></div>
-    <div class="nface">${av(S.me)}</div><div id="nchips" class="nchips">${notaChips()}</div></div>
+    <div class="ncomp"><div class="nthink"><div id="nbm">${notaMusLine(sh.mus)}</div><textarea id="n_tx" maxlength="60" rows="1" placeholder="Comparte algo corto con el equipo…" autocomplete="off">${esc(v)}</textarea><span id="ncount" class="ncnt">${v.length}/60</span><i class="d1"></i><i class="d2"></i></div>
+    <div class="nface">${av(S.me)}</div></div>
     <div class="ntools">${NTOOLS.map(([k, l, svg]) => `<button type="button" class="nt nt-${k} ${sh.tool === k ? 'on' : ''}" data-ntool="${k}" title="${l}">${svg}<small>${l}</small></button>`).join('')}</div>
     <div id="npanel" class="npanel">${notaPanel()}</div>
     ${n && Object.keys(n.rx || {}).length ? `<div class="h3" style="margin:4px 0 6px">Reacciones a tu nota</div><div class="nrxlist">${noteRxList(n)}</div>` : ''}
@@ -2400,7 +2395,7 @@ function sheetHtml() {
     <button class="wide" data-bsave>Guardar frase</button>${bioOf(S.me.id) ? '<button class="wide ghost" data-bdel>Quitar mi frase</button>' : '<button class="wide ghost" data-close>Cancelar</button>'}`);
   if (sh.kind === 'vernota') {
     const p = dirP(sh.id), n = S.notes[sh.id];
-    return sheetWrap(`<div style="text-align:center"><div class="ncomp ver"><div class="nthink"><p>${esc(n.tx)}</p><i class="d1"></i><i class="d2"></i></div><div class="nface">${av(p)}</div>${n.loc ? `<div class="nchips"><span class="nchip loc">📍 ${esc(n.loc)}</span></div>` : ''}</div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
+    return sheetWrap(`<div style="text-align:center"><div class="ncomp ver"><div class="nthink">${notaMusLine(n.mus)}${n.tx === '🎵' && n.mus ? '' : `<p>${esc(n.tx)}</p>`}<i class="d1"></i><i class="d2"></i></div><div class="nface">${av(p)}</div></div><b style="font-size:16px">${esc(p.n)}</b><div class="sub" style="margin-top:2px">${esc(p.puesto || '')}${isSup(p) ? '' : ` · ${esc(storeN(p.store))}`} · ${ago(tsMs(n.at))}</div>${n.bio ? `<div class="biov">“${esc(n.bio)}”</div>` : ''}
     <div id="mbox" class="mbox" style="text-align:left">${musBox()}</div>
     <div class="nrxbar">${RX.map(([e, l]) => `<button data-nrx="${e}" class="${(n.rx || {})[S.me.id] === e ? 'on' : ''}" title="${l}">${emo(e)}</button>`).join('')}</div>
     ${Object.keys(n.rx || {}).length ? `<div class="sub" style="margin:2px 0 0">${Object.keys(n.rx).length} ${Object.keys(n.rx).length === 1 ? 'reacción' : 'reacciones'}</div>` : ''}
@@ -2585,6 +2580,7 @@ async function savePermiso() {
 function render() {
   const root = $('#app');
   if (!(S.sheet && ['nota', 'vernota'].includes(S.sheet.kind))) pararMusica();
+  else requestAnimationFrame(() => notaAlto($('#n_tx')));
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
   if (S.phase === 'error') { root.innerHTML = `<div class="body" style="padding:40px 20px;text-align:center"><img src="rosita.svg" style="width:80px"><p>${esc(S.err)}</p><button class="wide" onclick="location.reload()">Reintentar</button></div>`; return; }
   if (S.phase === 'setup') { root.innerHTML = viewSetup() + sheetHtml(); return; }
@@ -3526,15 +3522,14 @@ document.addEventListener('click', async e => {
   if (d.like) { const it = S.posts.find(x => x.id === d.like), on = !(it.likedBy || {})[S.me.id]; const lb = { ...(it.likedBy || {}) }; if (on) lb[S.me.id] = true; else delete lb[S.me.id]; it.likedBy = lb; S._keepScroll = true; render(); try { await updateDoc(D('posts', d.like), { likedBy: lb }); } catch (er) { console.error(er); } return; }
   if (d.clap) { const it = S.posts.find(x => x.id === d.clap); it.claps = (it.claps || 0) + 1; S._keepScroll = true; render(); toast('👏 Aplaudiste'); try { await updateDoc(D('posts', d.clap), { claps: it.claps }); } catch (er) { } return; }
   if (d.pdel) { if (!confirmDel()) return; try { await deleteDoc(D('posts', d.pdel)); toast('Publicación borrada'); } catch (er) { toast('No se pudo borrar'); } return; }
-  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const mm = d.note !== S.me.id && (S.notes[d.note] || {}).mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); i && i.focus(); }, 50); return; }
+  if (d.note) { S.sheet = d.note === S.me.id ? { kind: 'nota' } : ((S.notes[d.note] || {}).tx ? { kind: 'vernota', id: d.note } : null); { const mm = d.note !== S.me.id && (S.notes[d.note] || {}).mus; if (mm) tocarMusica(mm, musRefresh); } render(); if (d.note === S.me.id) setTimeout(() => { const i = $('#n_tx'); notaAlto(i); i && i.focus(); }, 50); return; }
   if (d.mbuscar !== undefined) { S.sheet.msearch = true; $('#mbox').innerHTML = musBox(); const i = $('#m_q'); i && i.focus(); return; }
   if (d.mpick !== undefined) { const m = (S.sheet.mlist || [])[+d.mpick]; if (!m) return; S.sheet.mus = m; S.sheet.msearch = false; tocarMusica(m, musRefresh); $('#mbox').innerHTML = musBox(); notaRefresh(); return; }
   if (d.mquit !== undefined) { pararMusica(); S.sheet.mus = null; $('#mbox').innerHTML = musBox(); notaRefresh(); return; }
   if (d.mplay !== undefined) { const m = S.sheet && (S.sheet.kind === 'vernota' ? (S.notes[S.sheet.id] || {}).mus : S.sheet.mus); tocarMusica(m, musRefresh); return; }
   if (d.ntool) { const sh = S.sheet; sh.tool = sh.tool === d.ntool ? null : d.ntool; document.querySelectorAll('[data-ntool]').forEach(x => x.classList.toggle('on', x.dataset.ntool === sh.tool)); const pn = $('#npanel'); if (pn) pn.innerHTML = notaPanel(); if (sh.tool === 'mus' && !sh.mus) { const i = $('#m_q'); i && i.focus(); } return; }
-  if (d.nloc !== undefined) { const sh = S.sheet; sh.loc = d.nloc || null; const pn = $('#npanel'); if (pn) pn.innerHTML = notaPanel(); notaRefresh(); return; }
   if (d.nemo) { const i = $('#n_tx'); if (i.value.length + d.nemo.length <= 60) i.value = (i.value + ' ' + d.nemo).trim(); i.dispatchEvent(new Event('input', { bubbles: true })); return; }
-  if (d.nsave !== undefined) { const mus = S.sheet && S.sheet.mus, loc = S.sheet && S.sheet.loc; let v = $('#n_tx').value.replace(/\s+/g, ' ').trim(); if (!v && mus) v = '🎵'; if (!v && loc) v = '📍'; if (!v) return toast('Escribe tu nota o agrega música'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); pararMusica(); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), mus: mus || deleteField(), loc: loc ? String(loc).slice(0, 40) : deleteField(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
+  if (d.nsave !== undefined) { const mus = S.sheet && S.sheet.mus; let v = $('#n_tx').value.replace(/\s+/g, ' ').trim(); if (!v && mus) v = '🎵'; if (!v) return toast('Escribe tu nota o agrega música'); try { const same = (S.notes[S.me.id] || {}).tx === v.slice(0, 60); pararMusica(); await setDoc(D('notes', S.me.id), { tx: v.slice(0, 60), at: Date.now(), mus: mus || deleteField(), ...(same ? {} : { rx: deleteField() }) }, { merge: true }); S.sheet = null; render(); toast('Nota compartida · dura 24 horas'); } catch (er) { toast('No se pudo guardar'); } return; }
   if (d.nrx) { const id = S.sheet && S.sheet.id, n = id && S.notes[id]; if (!n) return;
     const off = (n.rx || {})[S.me.id] === d.nrx, rx = { ...(n.rx || {}) }; if (off) delete rx[S.me.id]; else rx[S.me.id] = d.nrx; n.rx = rx; render();
     try { await updateDoc(D('notes', id), { [`rx.${S.me.id}`]: off ? deleteField() : d.nrx }); if (!off) toast(`Reaccionaste ${d.nrx} a la nota de ${first(dirP(id).n)}`); } catch (er) { console.error(er); toast('No se pudo reaccionar. Revisa tu internet.'); }
@@ -3542,7 +3537,7 @@ document.addEventListener('click', async e => {
   if (d.bio !== undefined) { S.sheet = { kind: 'bio' }; render(); setTimeout(() => { const i = $('#b_tx'); i && i.focus(); }, 50); return; }
   if (d.bsave !== undefined || d.bdel !== undefined) { const v = d.bdel !== undefined ? '' : $('#b_tx').value.trim().slice(0, 80);
     try { await setDoc(D('notes', S.me.id), { bio: v || deleteField() }, { merge: true }); S.notes[S.me.id] = { ...(S.notes[S.me.id] || {}), bio: v }; S.sheet = null; render(); toast(v ? 'Frase guardada ✨' : 'Frase quitada'); } catch (er) { console.error(er); toast('No se pudo guardar'); } return; }
-  if (d.ndel !== undefined) { try { await setDoc(D('notes', S.me.id), { tx: deleteField(), at: deleteField(), rx: deleteField(), mus: deleteField(), loc: deleteField() }, { merge: true }); S.sheet = null; render(); } catch (er) { } return; }
+  if (d.ndel !== undefined) { try { await setDoc(D('notes', S.me.id), { tx: deleteField(), at: deleteField(), rx: deleteField(), mus: deleteField() }, { merge: true }); S.sheet = null; render(); } catch (er) { } return; }
   if (d.nhide !== undefined) { try { await deleteDoc(D('notes', S.sheet.id)); S.sheet = null; render(); toast('Nota ocultada'); } catch (er) { toast('No se pudo ocultar'); } return; }
   if (d.story) return openProf(d.story);
 });
@@ -3593,7 +3588,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'whoq') { S.q = t.value; filterWho(); }
   if (t.id === 'm_q' && S.sheet) { musBuscar(t.value); }
-  if (t.id === 'n_tx') { const c = $('#ncount'); if (c) c.textContent = t.value.length + '/60'; S.sheet.tx = t.value; }
+  if (t.id === 'n_tx') { const c = $('#ncount'); if (c) c.textContent = t.value.length + '/60'; S.sheet.tx = t.value; notaAlto(t); }
   if (t.classList.contains('pinin')) t.value = t.value.replace(/\D/g, '').slice(0, 4);
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
