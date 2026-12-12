@@ -771,3 +771,24 @@ body{position:fixed;inset:0;min-height:0;width:100%}
 .pwho:disabled{cursor:default;opacity:1}
 .pwho .av{width:40px;height:40px;font-size:13px}
 .pwho>div>b{display:block;font-size:14px;font-weight:600}.pwho small{display:block;font-size:12px;color:#737373;line-height:1.35}
+
+/* ===== Vista PC (1100px en adelante): menú lateral a la izquierda y contenido centrado. En teléfono no cambia nada. ===== */
+@media (min-width:1100px){
+  #app.screen:not(.gwide):has(> .bnav){max-width:1080px}
+  #app.screen:has(> .bnav){display:grid;grid-template-columns:230px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #app.screen:has(> .bnav) > *{grid-column:2}
+  #app.screen:has(> .bnav) > .topbar{grid-column:1/-1;grid-row:1;padding-left:22px;padding-right:22px}
+  #app.screen:has(> .bnav) > .body{grid-row:2}
+  #app.screen:not(.gwide):has(> .bnav) > .body{padding-left:max(0px,calc((100% - 640px)/2));padding-right:max(0px,calc((100% - 640px)/2))}
+  #app.screen:has(> .bnav) > .bnav{grid-column:1;grid-row:2;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;padding:14px 12px;border-top:0;border-right:1px solid #efe9ec;height:auto}
+  #app.screen:has(> .bnav) > .bnav button{width:auto;height:auto;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:10px 14px;border-radius:12px;font-size:15px;font-weight:600;line-height:1.2;color:#050505}
+  #app.screen:has(> .bnav) > .bnav button::after{position:static;display:block;color:#050505;font-size:15px;font-weight:600;opacity:1;transform:none;background:none}
+  #app.screen:has(> .bnav) > .bnav button.mark{width:auto;background:none;box-shadow:none;color:#050505}
+  #app.screen:has(> .bnav) > .bnav button.mark svg{background:#f400a1;color:#fff;border-radius:8px;padding:3px}
+  #app.screen:has(> .bnav) > .bnav button:hover{background:#f4f1f2}
+  #app.screen:has(> .bnav) > .bnav button.on{background:#fde6f4}
+  #app.screen:has(> .bnav) > .bnav button[data-tab=inicio]::after{content:"Inicio"}
+  #app.screen:has(> .bnav) > .bnav button[data-tab=equipo]::after{content:"Equipo"}
+  #app.screen:has(> .bnav) > .bnav button[data-crear]::after{content:"Crear"}
+  #app.screen:has(> .bnav) > .bnav button[data-tab=perfil]::after{content:"Mi perfil"}
+}
