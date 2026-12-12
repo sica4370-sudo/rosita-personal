@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<script>/* Ventana grande en PC: si la app está instalada en una computadora y abre en una ventana chica, la agranda a toda la pantalla. En el teléfono y en pestañas del navegador no hace nada. */(function(){try{var m=function(q){return window.matchMedia&&matchMedia("(display-mode: "+q+")").matches};if(!(m("standalone")||m("minimal-ui")||m("window-controls-overlay")))return;var s=window.screen,W=s.availWidth,H=s.availHeight;if(!W||W<1024||!window.matchMedia("(pointer: fine)").matches)return;if(window.outerWidth>=W*0.9&&window.outerHeight>=H*0.9)return;window.moveTo(s.availLeft||0,s.availTop||0);window.resizeTo(W,H);}catch(e){}})();</script>
 <meta name="theme-color" content="#ffffff">
 <title>Rosita · Talento</title>
 <link rel="manifest" href="manifest.json">
