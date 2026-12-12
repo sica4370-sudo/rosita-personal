@@ -233,7 +233,7 @@ function markVisto() { if (!S.me || document.hidden || Date.now() - lastSeenAt <
 const seenTxt = sid => { const v = (S.visto || {})[sid]; if (!v) return '<span style="color:#9a9a9a">sin conexión registrada aún</span>'; const m = tsMs(v.at), mins = (Date.now() - m) / 60000; return mins < 5 ? '<span style="color:#1a7f37">● en línea</span>' : `visto ${ago(m)}`; };
 function startListeners() {
   stopListeners();
-  const day = nowParts().day;
+  const day = nowParts().day; S.listenDay = day;
   markVisto();
   // Última conexión: Gerencia la ve de todos; cada jefe, solo de la gente de su área
   if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
@@ -248,7 +248,9 @@ function startListeners() {
   const yday = addDays(day, -1);
   S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), s => {
     const all = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at));
-    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday); if (!s.metadata.fromCache) { S.myMarksOk = true; healDay(); } rerender();
+    S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday);
+    const cola = salidaDeAyer(S.myMarks); if (cola.length) { S.myMarks = S.myMarks.filter(m => !cola.includes(m)); S.myMarksY = [...S.myMarksY, ...cola]; }
+    if (!s.metadata.fromCache) { S.myMarksOk = true; healDay(); } rerender();
   }));
   // Marcas de todos: Gerencia, fundadores, Sistemas y la jefa de Ventas; los demás jefes, solo las de su área
   const liveQ = !canSeeLive() ? null : (role() !== 'jefe' || isJefeVentas()) ? query(C('marks'), where('day', 'in', [yday, day]))
@@ -499,14 +501,29 @@ function openExtra(marks) { const x = marks.filter(m => XT.includes(m.type)); co
 // Minutos extra terminados en el día (cada cierre guarda su duración, aunque haya empezado ayer)
 const extraMin = (marks, day) => marks.filter(m => m.type === 'extrafin' && m.day === day).reduce((t, m) => t + (m.extraMin || 0), 0);
 const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : `${m} min`;
+/* Jornada que pasa de medianoche (12 dic 2026: Astrid marcó su salida a las 12:56 a. m. y la app la tomó como salida del día nuevo,
+   así que en la mañana no la dejaba marcar entrada). Hasta las 6:00 a. m., si la jornada de ayer sigue abierta, la salida es de ayer. */
+const MADRUGADA = 6 * 60;
+// Salidas de hoy antes de cualquier entrada y antes de las 6:00 a. m.: son de la jornada de ayer (registros viejos)
+function salidaDeAyer(marks) {
+  const r = [];
+  for (const m of marks) { if (m.type === 'entrada') break; if (m.type === 'salida' && !m.por && (m.min ?? 0) < MADRUGADA) r.push(m); }
+  return r;
+}
+// Si son las primeras horas del día, hoy no hay marcas y la jornada de ayer quedó abierta: devuelve las marcas de ayer
+function ayerAbierta() {
+  if (nowParts().min >= MADRUGADA || S.myMarks.some(x => !XT.includes(x.type))) return null;
+  const y = (S.myMarksY || []).filter(x => !XT.includes(x.type)), l = y[y.length - 1];
+  return l && l.type !== 'salida' && y.some(x => x.type === 'entrada') ? y : null;
+}
 function myState() {
   if (openExtra([...(S.myMarksY || []), ...S.myMarks])) return 'extra';
-  const m = S.myMarks.filter(x => !XT.includes(x.type)); if (!m.length) return 'fuera';
+  const m = ayerAbierta() || S.myMarks.filter(x => !XT.includes(x.type)); if (!m.length) return 'fuera';
   const last = m[m.length - 1].type;
   return last === 'salida' ? 'salio' : last === 'almuerzo' ? 'almuerzo' : last === 'permsal' ? 'permiso' : 'trabajando';
 }
 function heroCard() {
-  const u = S.me, { day, hor, works } = todayInfo(u), np = nowParts(), st = myState();
+  const u = S.me, { day, hor, works } = todayInfo(u), np = nowParts(), st = myState(), jm = ayerAbierta() || S.myMarks;
   const hr = np.min < 720 ? 'Buen día' : np.min < 1080 ? 'Buenas tardes' : 'Buenas noches';
   if (isSup()) {
     const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
@@ -534,14 +551,16 @@ function heroCard() {
       <button class="hbtn" data-mark="entrada" ${S.busy ? 'disabled' : ''}>${ico('in')} ${S.busy ? 'Verificando ubicación…' : 'Marcar entrada'}</button>${needsExtraAut() ? xtraBtn(hor, true) : ''}</div>`;
   }
   if (st === 'almuerzo') {
-    const o = S.myMarks.filter(x => x.type === 'almuerzo').pop(), m = np.min - o.min;
+    const o = jm.filter(x => x.type === 'almuerzo').pop(), m = (o.day === day ? 0 : 1440) + np.min - o.min;
     return `<div class="hero h-lunch"><small>En almuerzo</small><h2>${m} de ${hor.lunch} min</h2><div class="hbar"><i style="width:${Math.min(100, m / hor.lunch * 100)}%"></i></div><button class="hbtn" data-mark="regreso" ${S.busy ? 'disabled' : ''}>${ico('back')} Regresé</button></div>`;
   }
   if (st === 'permiso') {
-    const o = S.myMarks.filter(x => x.type === 'permsal').pop(), ph = hor.perm, rest = ph ? toMin(ph.hasta) - np.min : 0;
+    const o = jm.filter(x => x.type === 'permsal').pop(), ph = hor.perm, rest = ph ? toMin(ph.hasta) - np.min : 0;
     return `<div class="hero h-lunch"><small>📝 Con permiso</small><h2>${!ph ? 'Fuera con permiso' : rest >= 0 ? `Regresas a las ${ph.hasta}` : `Tu regreso era a las ${ph.hasta}`}</h2><p>Saliste a las ${o.hm}</p><button class="hbtn" data-mark="permreg" ${S.busy ? 'disabled' : ''}>${ico('back')} ${S.busy ? 'Verificando ubicación…' : 'Ya regresé'}</button></div>`;
   }
   if (st === 'salio') return `<div class="hero h-done"><small>Hasta mañana</small><h2>Jornada terminada</h2><p>¡Gracias por tu día, ${esc(first(u.n))}! 🌙${extraMin(S.myMarks, day) ? ` · Extra hoy: ${hmin(extraMin(S.myMarks, day))}` : ''}</p>${xbtn}</div>`;
+  if (jm !== S.myMarks) { const e = jm.find(x => x.type === 'entrada');
+    return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ayer a las ${e.hm} · tu salida cuenta para la jornada de ayer</p><div class="hrow">${salBtn()}</div></div>`; }
   const e = S.myMarks.find(x => x.type === 'entrada'), lunchOk = LUNCH_ON && hor.lunch > 0 && !S.myMarks.some(x => x.type === 'almuerzo');
   const permOk = hor.permT === 'medio' && !S.myMarks.some(x => x.type === 'permsal');
   return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ${e.hm}${hor.temporal ? ' · marca tu salida al irte' : hor.flex ? `${hor.flexIni && !e.late ? ' · a tiempo ✓' : ''} · salida libre` : `${e.late ? '' : ' · a tiempo ✓'} · sales a las ${hor.fin}${hor.medio ? ' (medio día)' : hor.permT === 'sale' ? ' (permiso)' : ''}`}</p>${permOk ? `<p>📝 Tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
@@ -3382,8 +3401,14 @@ function healDay() {
   const mine = S.myMarks.filter(x => x.sid === S.me.id && x.day === day), ent = mine.find(x => x.type === 'entrada'), sal = mine.filter(x => x.type === 'salida' && !x.por).pop();
   if (ent && !arr[S.me.id]) upd.arr = { [S.me.id]: arrPub(S.me.id, day, ent.hm, ent.late || 0, ent.store || S.me.store, ent.gps && ent.gps.inside === false) };
   if (sal && !out[S.me.id]) upd.out = { [S.me.id]: sal.hm };
-  const k = day + JSON.stringify(upd);
+  // Salida de madrugada que quedó en el resumen de hoy: se pasa al día de ayer y hoy queda libre para marcar entrada
+  const movida = (S.myMarksY || []).filter(x => x.day === day && x.type === 'salida').pop();
+  let mover = false;
+  if (movida && !sal && out[S.me.id] === movida.hm) { upd.out = { [S.me.id]: deleteField() }; mover = true; }
+  const k = day + (mover ? 'mover' : JSON.stringify(upd));
   if (!Object.keys(upd).length || healed === k) return;
+  const yd = addDays(day, -1);
+  if (mover && !(S.myMarksY || []).some(x => x.day === yd && x.type === 'salida')) syncDay(yd, { out: { [S.me.id]: movida.hm } });
   healed = k; syncDay(day, upd);
 }
 /* Lo que todos leen del día (days/{fecha}.arr) no lleva la hora ni los minutos de tardanza (Alan, 11 dic 2026):
@@ -3416,11 +3441,13 @@ async function doMark(type, ok) {
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
   // Fuera del horario de la tienda: se deja marcar, pero la marca queda señalada (fh) para Gerencia
   const fh = !free && S.stores[u.store] && !(diaCambio(u, np.day, S.cambios) || {}).ini && fueraHora(S.stores[u.store], new Date(np.day + 'T12:00:00').getDay(), np.min);
+  // Salida de madrugada de una jornada que empezó ayer: se guarda en el día de ayer
+  const mDay = type === 'salida' && ayerAbierta() ? addDays(np.day, -1) : np.day;
   const lateReal = late > 0 ? np.min - toMin(hor.ini) : 0, avance = type === 'salida' && typeof ok === 'string' ? ok.trim().slice(0, 300) : '';
   try {
     const b = writeBatch(db);
     const xo = type === 'extrafin' ? openExtra([...(S.myMarksY || []), ...S.myMarks]) : null, xmin = xo ? (xo.day === np.day ? 0 : 1440) + np.min - xo.min : 0;
-    b.set(doc(C('marks')), { sid: u.id, type, day: np.day, hm: np.hm, min: np.min, at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(fh ? { fh: 1 } : {}), ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
+    b.set(doc(C('marks')), { sid: u.id, type, day: mDay, hm: np.hm, min: np.min, ...(mDay !== np.day ? { sigDia: 1 } : {}), at: serverTimestamp(), store: u.store, gps, late: lateReal, ...(fh ? { fh: 1 } : {}), ...(avance ? { avance } : {}), ...(xo ? { desde: xo.day + ' ' + xo.hm, extraMin: xmin } : {}), ...(type === 'extra' && needsExtraAut(u) && xAut() ? { aut: xAut().id } : {}), ...(type === 'permsal' && hor.perm ? { permId: hor.perm.id, hasta: hor.perm.hasta } : {}), ...(type === 'permreg' && hor.perm ? { permId: hor.perm.id, tarde: Math.max(0, np.min - toMin(hor.perm.hasta)) } : {}) });
     const upd = {};
     // La hora de llegada del día es la PRIMERA entrada: una segunda entrada no la reemplaza (no vuelve tarde a nadie)
     if (type === 'entrada' && !(((S.today || {}).arr || {})[u.id]) && !S.myMarks.some(x => x.type === 'entrada')) upd.arr = { [u.id]: { ...arrPub(u.id, np.day, np.hm, lateReal, u.store, gps.inside === false), ...(fh ? { fh: 1 } : {}) } };
@@ -3431,7 +3458,7 @@ async function doMark(type, ok) {
     //    Sin señal no se queda colgada: queda guardada en el celular y se envía sola al volver el internet.
     const enviada = await commitOrQueue(b.commit());
     // 2) El resumen del día (days/{fecha}) lo tocan todas a la vez: va aparte y con reintentos. Si aun así falla, se repara al abrir la app.
-    if (Object.keys(upd).length) syncDay(np.day, upd);
+    if (Object.keys(upd).length) syncDay(mDay, upd);
     S.busy = false; if (type === 'entrada' || type === 'salida') S.tab = 'inicio'; render();
     // Si estaba de visita en una tienda, al terminar su jornada también sale de la visita
     if (type === 'salida' && canVisitar() && visAbierta()) visSalida('jornada');
@@ -4064,7 +4091,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) revi
 setInterval(revisarVersion, 5 * 60e3); setTimeout(revisarVersion, 4000);
 // Al volver a la app (otra hora del día), refresca la vista
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rerender(); markVisto(); } });
-setInterval(() => { rerender(); checkBadges(); }, 60000);
+setInterval(() => { if (S.me && S.listenDay && nowParts().day !== S.listenDay) startListeners(); rerender(); checkBadges(); }, 60000);
 if ('serviceWorker' in navigator && !EMU) navigator.serviceWorker.register('sw.js').catch(() => { });
 // Enlaces de los avisos: ?p=publicación (&c=1 abre los comentarios) o ?b=1 (campanita)
 (() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; if (q.get('v')) S.deep = { v: q.get('v') }; })();
