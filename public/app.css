@@ -792,3 +792,12 @@ body{position:fixed;inset:0;min-height:0;width:100%}
   #app.screen:has(> .bnav) > .bnav button[data-crear]::after{content:"Crear"}
   #app.screen:has(> .bnav) > .bnav button[data-tab=perfil]::after{content:"Mi perfil"}
 }
+
+/* Pantalla completa en PC: la app ocupa todo el ancho; lectura centrada y Planilla usa todo el espacio con el menú solo de íconos */
+@media (min-width:1100px){
+  #app.screen:has(> .bnav),#app.screen.gwide:has(> .bnav),#app.screen:not(.gwide):has(> .bnav){max-width:none;box-shadow:none}
+  #app.screen.wplan:has(> .bnav){grid-template-columns:76px minmax(0,1fr)}
+  #app.screen.wplan:has(> .bnav) > .bnav{padding:14px 10px}
+  #app.screen.wplan:has(> .bnav) > .bnav button{justify-content:center;padding:12px 0}
+  #app.screen.wplan:has(> .bnav) > .bnav button::after{display:none}
+}
