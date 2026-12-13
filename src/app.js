@@ -3126,10 +3126,14 @@ function permisoSheet(sh) {
   const dias = [];
   if (who) { const hor = horP(who); for (let i = 0; i < 31; i++) { const d = addDays(today, i); if (worksOn(who, hor, d, S.cambios)) dias.push([d, i]); } }
   const dur = sh.medio === 'horas' ? 'h-' + (sh.hmode || 'media') : (sh.medio || '');
-  const dSel = dias.some(([d]) => d === sh.day) ? sh.day : (dias[0] || [])[0];
+  // Otro día (calendario): cualquier fecha en que trabaje, hasta 6 meses adelante; quien da el permiso también puede registrar uno de hasta 31 días atrás
+  const calMin = forOther ? addDays(today, -31) : today, calMax = addDays(today, 183);
+  const okDia = d => !!who && !!d && d >= calMin && d <= calMax && worksOn(who, horP(who), d, S.cambios);
+  const dSel = (sh.day && (dias.some(([d]) => d === sh.day) || okDia(sh.day))) ? sh.day : (dias[0] || [])[0];
+  if (dSel && !dias.some(([d]) => d === dSel)) dias.unshift([dSel, Math.round((new Date(dSel + 'T12:00:00') - new Date(today + 'T12:00:00')) / 864e5)]);
   const hb = who && dSel ? horBase(who, dSel) : null, fijo = hb && !hb.flex;
   const tIn = (id, lbl, v) => `<div class="ptin"><label>${lbl}</label><input id="${id}" class="fin" type="time" value="${esc(v || '')}"></div>`;
-  const tira = dias.map(([d, i]) => { const x = new Date(d + 'T12:00:00'); return `<button data-pday="${d}" class="${d === dSel ? 'on' : ''}"><small>${i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DIAS_C[x.getDay()]}</small><b>${x.getDate()}</b><small>${MESES[x.getMonth()]}</small></button>`; }).join('');
+  const tira = dias.map(([d, i]) => { const x = new Date(d + 'T12:00:00'); return `<button data-pday="${d}" class="${d === dSel ? 'on' : ''}"><small>${i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : i === -1 ? 'Ayer' : DIAS_C[x.getDay()]}</small><b>${x.getDate()}</b><small>${MESES[x.getMonth()]}</small></button>`; }).join('');
   const otro3 = { '': ['Día completo', 'No se presenta'], am: ['Mañana libre', 'Entra a mediodía'], pm: ['Tarde libre', 'Se va a mediodía'], 'h-entra': ['Llega más tarde'], 'h-sale': ['Se va antes'], 'h-media': ['Sale y regresa'] };
   const tiles = PERM_DUR.map(([k, ic, t, s]) => { if (forOther) { t = otro3[k][0]; s = otro3[k][1] || s; } return `<button data-pdur="${k}" class="${dur === k ? 'on' : ''}">${e3(ic)}<b>${t}</b><small>${s}</small></button>`; }).join('');
   const motTx = (sh.mot || '').trim();
@@ -3137,7 +3141,8 @@ function permisoSheet(sh) {
   ${forOther ? `<label class="lbl">Persona</label><select id="p_sid" class="fin">${opt('', 'Elige a la persona', sh.sid || '')}${pool.map(p => opt(p.id, p.n + ' · ' + storeN(p.store), sh.sid)).join('')}</select>` : ''}
   ${who ? `<div class="pstep"><span>1</span>¿Qué día?</div>
   <input type="hidden" id="p_day" value="${esc(dSel || '')}">
-  ${tira ? `<div class="pdias">${tira}</div>` : '<div class="rsmall">No hay días de trabajo próximos.</div>'}
+  <div class="pdias"><label class="pcal" data-pcal>${e3('calendario')}<small>Otro día</small><input type="date" id="p_cal" min="${calMin}" max="${calMax}" value="${esc(dSel || '')}" aria-label="Elegir otro día"></label>${tira}</div>
+  ${!tira ? '<div class="rsmall">No hay días de trabajo próximos: elige otro día en el calendario.</div>' : ''}
   <div class="pstep"><span>2</span>¿Cuánto tiempo?</div>
   <div class="pdur">${tiles}</div>
   ${dur === 'h-entra' ? `<div class="ptimes">${tIn('p_a', forOther ? 'Llega a las' : 'Llego a las', sh.hasta)}</div>` : dur === 'h-sale' ? `<div class="ptimes">${tIn('p_de', forOther ? 'Se va a las' : 'Me voy a las', sh.desde)}</div>` : dur === 'h-media' ? `<div class="ptimes">${tIn('p_de', forOther ? 'Sale a las' : 'Salgo a las', sh.desde)}${tIn('p_a', forOther ? 'Regresa a las' : 'Regreso a las', sh.hasta)}</div>` : ''}
@@ -3193,7 +3198,7 @@ function renderApp() {
   const root = $('#app');
   // La hoja de permiso se redibuja al tocar: conserva dónde estaba (tira de días y desplazamiento)
   const pk = $('.sheet.perm') ? [$('.sheet.perm').scrollTop, ($('.pdias') || {}).scrollLeft || 0] : null;
-  if (pk) requestAnimationFrame(() => { const sp = $('.sheet.perm'); if (sp) { sp.scrollTop = pk[0]; if ($('.pdias')) $('.pdias').scrollLeft = pk[1]; } });
+  if (pk) requestAnimationFrame(() => { const sp = $('.sheet.perm'); if (sp) { sp.scrollTop = pk[0]; if ($('.pdias')) $('.pdias').scrollLeft = S.sheet && S.sheet._pcalVer ? 0 : pk[1]; if (S.sheet) S.sheet._pcalVer = false; } });
   if (!(S.sheet && ['nota', 'vernota'].includes(S.sheet.kind))) pararMusica();
   else requestAnimationFrame(() => notaAlto($('#n_tx')));
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
@@ -4110,6 +4115,10 @@ document.addEventListener('pointerup', e => {
 });
 document.addEventListener('pointercancel', () => { clearTimeout(RXH.t); RXH.open = false; });
 document.addEventListener('contextmenu', e => { if (e.target.closest('[data-rx], .rxbar')) e.preventDefault(); });
+// Pedir permiso → "Otro día": abre el calendario del sistema (en iPhone basta tocar el campo invisible que cubre la tarjeta)
+document.addEventListener('click', e => { const c = e.target.closest('.pcal'); if (!c) return; const i = c.querySelector('input'); if (i && i.showPicker) { try { i.showPicker(); } catch (er) { } } });
+// En la PC la rueda del mouse mueve la tira de días hacia los lados
+document.addEventListener('wheel', e => { const t = e.target.closest && e.target.closest('.pdias'); if (!t || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; t.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-bgclose],.rcard'); if (!t) return;
   if (t.hasAttribute('data-bgclose') && e.target !== t) return;
@@ -4451,6 +4460,11 @@ document.addEventListener('change', async e => {
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; const mv = $('#u_mov'), pt = $('#u_pt'); if (mv && mv.style.display !== 'none' && pt) mv.innerHTML = movTxt(pt.value, t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if ((t.id === 'p_de' || t.id === 'p_a') && S.sheet && S.sheet.kind === 'permiso') { permKeep(S.sheet); render(); }
+  if (t.id === 'p_cal' && S.sheet && S.sheet.kind === 'permiso' && t.value) {
+    const sh = S.sheet, who = sh.other ? S.staff[sh.sid] : S.me; permKeep(sh);
+    if (who && !worksOn(who, horP(who), t.value, S.cambios)) { sh.err = `${sh.other ? 'No trabaja' : 'No trabajas'} el ${niceDate(t.value)} (es ${sh.other ? 'su' : 'tu'} descanso): elige otro día`; return render(); }
+    sh.day = t.value; sh.err = null; sh._pcalVer = true; render();
+  }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
   if (t.id === 'h_flex' || t.id === 'h_fi') { const sh = S.sheet; sh.h = { ...(sh.h || { ini: '08:00', fin: '17:00', lunch: 0, dias: [1, 2, 3, 4, 5, 6], tol: 5 }), n: $('#h_n').value, flex: $('#h_flex').checked, flexIni: $('#h_fi') ? $('#h_fi').checked : true }; render(); }
   if (t.id === 'f_st') { readFoto(); render(); if (t.value === 'fuera') setTimeout(() => { const i = $('#f_lugar'); i && i.focus(); }, 50); }
