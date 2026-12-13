@@ -285,7 +285,11 @@ function startListeners() {
   if (canSal()) {
     S.pendDays = {};
     for (let i = 1; i <= SAL_DIAS; i++) { const dd = addDays(day, -i); S.unsub.push(onSnapshot(D('days', dd), s => { S.pendDays[dd] = s.exists() ? s.data() : {}; rerender(); }, () => { })); }
-    S.unsub.push(onSnapshot(query(C('salidasGer'), where('day', '>=', addDays(day, -7))), s => { S.salDadas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); }, e => console.error('salidasGer', e)));
+    // Gerencia, Sistemas y la jefa de Ventas ven todas las salidas dadas; los demás jefes, solo las de su área (sin índice nuevo: se filtra por fecha aquí)
+    const desde7 = addDays(day, -7), todas = isAdmin() || role() === 'sistemas' || isJefeVentas(), ids = todas ? [] : teamGente().map(p => p.id).slice(0, 30);
+    const salQ = todas ? query(C('salidasGer'), where('day', '>=', desde7)) : ids.length ? query(C('salidasGer'), where('sid', 'in', ids)) : null;
+    S.salDadas = [];
+    if (salQ) S.unsub.push(onSnapshot(salQ, s => { s = { docs: s.docs.filter(d => (d.data().day || '') >= desde7) }; S.salDadas = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); }, e => console.error('salidasGer', e)));
   }
   // Solicitudes de horas extra: Gerencia ve todas las recientes; cada quien las suyas
   S.extras = [];
