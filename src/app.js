@@ -189,6 +189,10 @@ const ptoTxt = (k, detalle) => { const P = PUESTOS[k], d = String(detalle || '')
 // Quién asigna puestos: Gerencia todos (menos el suyo); la jefa de Ventas los de tienda (encargada, asesora, martes y sábado) de su gente
 const canPtos = () => isAdmin() || isJefeVentas();
 const ptoEditable = p => isAdmin() ? p.id !== S.me.id : isJefeVentas() && canGrant(p.id) && !!PUESTOS[ptoOf(p)].ventas;
+/* El puesto dice dónde se trabaja: encargada, asesora y martes y sábado, en una tienda; los demás puestos, en Oficina (u On line).
+   Si al cambiar el puesto la persona queda en un lugar que no le toca, se le pide a Gerencia que elija dónde trabaja. */
+const ptoDeTienda = k => PUESTOS_TIENDA.includes(k);
+const lugarOk = (k, store) => !!S.stores[store] && (ptoDeTienda(k) ? store !== 'of' : esOficina({ store }));
 const ptoOpciones = () => isAdmin() ? Object.keys(PUESTOS) : PUESTOS_TIENDA;
 
 /* ================== ARRANQUE ================== */
@@ -1585,21 +1589,25 @@ function viewPuestos() {
   let h = `<div><div class="note" style="margin:0 0 10px">Toca a una persona para ver su ficha${canUsers() ? ' (tienda, código, PIN)' : ' y cambiarla de tienda'}. A la derecha eliges su <b>puesto</b>: le da su rol en la app y dice cómo se le paga (<b>martes y sábado</b> por semana, los demás por quincena).${falta ? ` <b>${falta}</b> ${falta === 1 ? 'tiene' : 'tienen'} un puesto sugerido sin confirmar (en gris).` : ''}</div>`;
   h += `<div class="kpis2 plk" style="margin-bottom:10px">${PUESTOS_TIENDA.map(k => `<div><b>${cnt(k)}</b><span>${esc(PUESTOS[k].l)}</span></div>`).join('')}</div>`;
   if (falta) h += `<button class="wide ghost" data-ptoconf style="margin:0 0 6px"${S.busy ? ' disabled' : ''}>✓ Confirmar ${falta === 1 ? 'el sugerido' : `los ${falta} sugeridos`} como está${falta === 1 ? '' : 'n'}</button>`;
-  const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: gente.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: gente.filter(p => !S.stores[p.store]) }];
+  // Los desactivados no se mezclan con el equipo: van juntos, plegados, al final
+  const act = gente.filter(p => p.active !== false), off = gente.filter(p => p.active === false).sort((a, b) => a.n.localeCompare(b.n));
+  const grupos = [...tiendas.map(s => ({ id: s.id, n: s.n, of: s.id === 'of' || s.id === 'ol', ppl: act.filter(p => p.store === s.id) })), { id: '?', of: true, n: 'Sin tienda', ppl: act.filter(p => !S.stores[p.store]) }];
   const orden = Object.keys(PUESTOS).reverse();
-  for (const g of grupos) {
-    if (!g.ppl.length) continue;
-    const ppl = g.ppl.sort((a, b) => orden.indexOf(ptoOf(a)) - orden.indexOf(ptoOf(b)) || a.n.localeCompare(b.n));
-    const enc = ppl.filter(p => p.active !== false && ptoOf(p) === 'encargada');
-    const chip = g.of ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
-    h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.n)} · ${ppl.length}</span>${chip}</div>`;
-    h += ppl.map(p => {
+  const fila = p => {
       const k = ptoOf(p), ed = ptoEditable(p), ops = ptoOpciones();
       const ctl = !ed ? `<span class="st p">${esc(PUESTOS[k].l)}</span>` : `<select class="fin ptosel" data-ptosel="${p.id}" style="width:auto;max-width:52%;margin:0${p.pto ? '' : ';color:#8a8d91'}"${S.busy ? ' disabled' : ''}>${(ops.includes(k) ? ops : [k, ...ops]).map(x => opt(x, PUESTOS[x].l, k)).join('')}</select>`;
       const off = p.active === false, abre = canUsers() ? (!isAdmin() && isSup(p) ? '' : `data-uedit="${p.id}"`) : canGrant(p.id) ? `data-tmp="${p.id}"` : '';
-      return `<div class="urow${off ? ' off' : ''}"><button class="pwho" ${abre}${abre ? '' : ' disabled'}>${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}${off ? ' · desactivado' : ''}</b><small>${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}</small></div></button>${off ? '' : ctl}</div>`;
-    }).join('');
+      return `<div class="urow${off ? ' off' : ''}"><button class="pwho" ${abre}${abre ? '' : ' disabled'}>${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${off ? `${esc(PUESTOS[k].l)} · ${esc(S.stores[p.store] ? storeN(p.store) : 'sin tienda')}` : `${p.cod ? esc(p.cod) + ' · ' : ''}${isSup(p) ? 'no marca' : esc((horP(p) || {}).n || 'sin horario')}${p.pto || !ed ? '' : ' · sugerido'}`}</small></div></button>${off ? '<span class="st p">desactivado</span>' : ctl}</div>`;
+  };
+  for (const g of grupos) {
+    if (!g.ppl.length) continue;
+    const ppl = g.ppl.sort((a, b) => orden.indexOf(ptoOf(a)) - orden.indexOf(ptoOf(b)) || a.n.localeCompare(b.n));
+    const enc = ppl.filter(p => ptoOf(p) === 'encargada');
+    const chip = g.of ? '' : enc.length === 1 ? `<span class="st g">👑 ${esc(first(enc[0].n))}</span>` : enc.length ? `<span class="st y">⚠️ ${enc.length} encargadas</span>` : '<span class="st y">⚠️ Sin encargada</span>';
+    h += `<div class="gh" style="margin:14px 2px 6px;display:flex;align-items:center;gap:8px"><span style="flex:1">${esc(g.n)} · ${ppl.length}</span>${chip}</div>`;
+    h += ppl.map(fila).join('');
   }
+  if (off.length) h += `<button class="offhead" data-peroff><span>🚫 Desactivados · ${off.length}</span><small>${S.perOffAb ? 'Ocultar' : 'Ya no pueden entrar. Toca para verlos'}</small><i>${S.perOffAb ? '▴' : '▾'}</i></button>${S.perOffAb ? `<div class="offlist">${off.map(fila).join('')}<div class="rsmall" style="margin:6px 2px 0">Para volver a activar a alguien, toca su nombre y elige <b>Reactivar usuario</b>.</div></div>` : ''}`;
   return h + `<div class="note">${isAdmin() ? 'La <b>Administradora de planilla</b> no marca entrada ni salida, ve la planilla y asigna salarios. Tu propio puesto se cambia tocando tu nombre.' : 'Si alguien de tu equipo pasa a otra área, pídelo a Gerencia.'}</div></div>`;
 }
 async function guardaPtos(lista) {
@@ -2851,6 +2859,7 @@ function codSugerido(store, role) {
   const n = Math.max(0, ...Object.values(S.staff).map(x => x.cod || '').filter(c => c.startsWith(px)).map(c => parseInt(c.slice(px.length), 10) || 0));
   return px + String(n + 1).padStart(2, '0');
 }
+const movTxt = (k, store) => ptoDeTienda(k) ? `📍 Como <b>${esc(PUESTOS[k].l)}</b> trabaja en una tienda: elige en cuál y guarda. Así pasa a ese equipo.` : `📍 Como <b>${esc(PUESTOS[k].l)}</b> pasa a <b>${esc(storeN(store || 'of'))}</b>. Si trabaja en otro lugar, cámbialo aquí abajo y guarda.`;
 function userSheet(sh) {
   const u = sh.u || {}, isNew = !sh.id, hs = Object.values(S.horarios);
   // Solo Gerencia da o quita roles altos; Sistemas tampoco cambia el rol ni el área de un jefe o de Sistemas
@@ -2869,7 +2878,8 @@ function userSheet(sh) {
   <div id="u_ofi" style="${pt0 === 'oficina' ? '' : 'display:none'}"><label class="lbl">Detalle del puesto <span style="font-weight:400;color:#737373">(opcional, solo para Oficina)</span></label><input id="u_p" class="fin" value="${esc(GENERICOS.has(u.puesto || '') ? '' : (u.puesto || ''))}" placeholder="Ej.: Jefa de Ventas, Planilla">
   <label class="lbl">Departamento</label><select id="u_d" class="fin"${fijo ? ' disabled' : ''}>${deptDef ? '' : opt('', '— Elige el área —', '')}${Object.entries(DEPTS).map(([k, l]) => opt(k, l, deptDef)).join('')}</select></div>
   ${fijo ? '<div class="rsmall" style="margin:-4px 0 8px">El rol y el área de jefes y Sistemas solo los cambia Gerencia.</div>' : ''}
-  <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store || 'of')).join('')}</select>
+  <label class="lbl">Dónde trabaja</label><select id="u_s" class="fin">${u.store === '' ? opt('', '— Elige la tienda —', '') : ''}${Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).map(s => opt(s.id, s.n + ' · ' + (s.city || ''), u.store ?? 'of')).join('')}</select>
+  <div class="note" id="u_mov" style="margin:6px 0;${sh.mov ? '' : 'display:none'}">${sh.mov ? movTxt(pt0, u.store) : ''}</div>
   <div class="note" id="u_htda" style="margin:6px 0;${esOficina(u.store ? u : { store: 'of' }) ? 'display:none' : ''}">🕐 Sus días y horario se asignan en <b>Gestión → Horarios</b>.</div>
   <div id="u_hbox" style="${esOficina(u.store ? u : { store: 'of' }) ? '' : 'display:none'}">
   <label class="lbl">Horario</label><select id="u_h" class="fin">${horOpts(u.horario || suggestHor(u.store || 'of'), u)}</select>
@@ -3722,6 +3732,8 @@ async function saveUser() {
   sh.u = { ...(sh.u || {}), ...f };
   if (f.n.length < 3) { sh.err = 'Escribe el nombre completo'; return render(); }
   if (!sh.id && !/^\d{4}$/.test(f.pin)) { sh.err = 'El PIN debe tener 4 números'; return render(); }
+  if (!S.stores[f.store]) { sh.err = 'Elige dónde trabaja'; return render(); }
+  if (f.pto && ptoDeTienda(f.pto) && f.store === 'of') { sh.err = `Como ${PUESTOS[f.pto].l.toLowerCase()} trabaja en una tienda: elige en cuál`; return render(); }
   if (!f.dept) { sh.err = 'Elige el departamento: de él depende a quién le aprueba permisos un jefe'; return render(); }
   S.busy = true; sh.err = null; render();
   try {
@@ -3746,6 +3758,9 @@ async function saveUser() {
       b.update(D('staff', sh.id), data);
       b.set(D('directory', sh.id), { n: f.n, puesto: data.puesto, role: f.role, store: f.store }, { merge: true });
       if (cur.active !== false) b.set(D('uids', cur.authUid), { sid: sh.id, role: f.role, dept: f.dept, store: f.store });
+      // Igual que en el selector de puesto: si su puesto cambia de verdad, le llega un aviso
+      if (f.pto && sh.id !== S.me.id && cur.active !== false && cur.pto !== f.pto && (PTO_AVISA.has(f.pto) || cur.role !== f.role))
+        b.set(doc(C('avisos')), { to: sh.id, from: S.me.id, type: 'puesto', post: null, c: false, tx: data.puesto.slice(0, 140), at: serverTimestamp(), read: false, sent: false });
       await b.commit();
       Object.assign(S.staff[sh.id], data); const d = S.dir.find(x => x.id === sh.id); if (d) Object.assign(d, { n: f.n, puesto: data.puesto, role: f.role, store: f.store });
       if (sh.id === S.me.id) Object.assign(S.me, data);
@@ -4028,6 +4043,7 @@ document.addEventListener('click', async e => {
   }
   // gestión
   if (d.unew !== undefined) { S.sheet = { kind: 'user', u: { role: 'asesora', dept: 'ventas', store: S.me.store === 'of' ? 'ut' : S.me.store, descanso: -1 }, pin: String(Math.floor(1000 + Math.random() * 9000)) }; S.sheet.u.horario = suggestHor(S.sheet.u.store); render(); return; }
+  if (d.peroff !== undefined) { S.perOffAb = !S.perOffAb; S._keepScroll = true; render(); return; }
   if (d.uedit) { if (!isAdmin() && isSup(S.staff[d.uedit])) { toast('A Gerencia y fundadores solo los edita Gerencia'); return; } S.sheet = { kind: 'user', id: d.uedit, u: { ...S.staff[d.uedit] } }; render(); return; }
   if (d.usave !== undefined) return saveUser();
   // horas extra con autorización
@@ -4263,7 +4279,14 @@ document.addEventListener('input', e => {
   if (t.dataset && t.dataset.men !== undefined) menSuggest(t);
   if (t.id === 'c_tx') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px'; }
   if (t.id === 't_tx' && S.sheet) { const sh = S.sheet, big = sh.bg && t.value.length <= TBG_MAX; sh.tx = t.value; t.className = `fin ttx ${big ? 'tbg tb' + sh.bg : ''}`; const hh = $('#tbgh'); if (hh) hh.textContent = sh.bg && !big ? 'El fondo de color es para textos cortos' : ''; const tv = $('#tvid'); if (tv) tv.innerHTML = vidHint(sh); }
-  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; const of = $('#u_ofi'); if (of) of.style.display = t.value === 'oficina' ? '' : 'none'; }
+  if (t.id === 'u_pt') { const P = PUESTOS[t.value], r = P && ROLES[P.role]; $('#u_r').value = P ? P.role : ''; $('#u_rd').textContent = r ? r.d : ''; const dp = $('#u_d'); if (dp && P && P.dept) dp.value = P.dept; const of = $('#u_ofi'); if (of) of.style.display = t.value === 'oficina' ? '' : 'none';
+    const us = $('#u_s'), mv = $('#u_mov');
+    if (P && us && !lugarOk(t.value, us.value)) {
+      if (ptoDeTienda(t.value)) { if (!us.querySelector('option[value=""]')) us.insertAdjacentHTML('afterbegin', opt('', '— Elige la tienda —', '')); us.value = ''; }
+      else us.value = 'of';
+      us.dispatchEvent(new Event('change', { bubbles: true }));
+      if (mv) { mv.innerHTML = movTxt(t.value, us.value); mv.style.display = ''; }
+    } }
 });
 // Planilla estilo Excel: Enter baja a la misma columna de la fila siguiente; Escape deshace lo escrito
 document.addEventListener('keydown', e => {
@@ -4287,12 +4310,16 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
-  if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) guardaPtos([[p.id, t.value]]); return; }
+  if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) {
+      // Cambia de puesto y de lugar a la vez (p. ej. asesora → Oficina): se abre su ficha para confirmar dónde trabaja
+      if (isAdmin() && !lugarOk(t.value, p.store)) { const store = ptoDeTienda(t.value) ? '' : 'of'; S.sheet = { kind: 'user', id: p.id, u: { ...p, pto: t.value, store, horario: store ? suggestHor(store) : p.horario }, mov: true }; render(); return; }
+      guardaPtos([[p.id, t.value]]);
+    } return; }
   if (t.id === 'as_desde') { S.asigDesde = t.value; S.asigErr = null; S._keepScroll = true; render(); }
   if (t.id === 'as_fecha') S.asigFecha = t.value;
   if (t.id === 'ts_d' && S.sheet) { S.sheet.dia = t.value; S.sheet.con = null; render(); }
   if (t.dataset && t.dataset.espick && $('#es_n')) $('#es_n').textContent = document.querySelectorAll('[data-espick]:checked').length;
-  if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; }
+  if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; const mv = $('#u_mov'), pt = $('#u_pt'); if (mv && mv.style.display !== 'none' && pt) mv.innerHTML = movTxt(pt.value, t.value); }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
   if ((t.id === 'p_de' || t.id === 'p_a') && S.sheet && S.sheet.kind === 'permiso') { permKeep(S.sheet); render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
