@@ -340,16 +340,28 @@ async function checkBadges() {
   S.sheet = { kind: 'insignia', keys: nue }; render();
 }
 const fireDots = days => days.slice(-7).map(x => { const wd = DIAS_C[new Date(x.d + 'T12:00:00').getDay()][0]; const ic = { ok: '🔥', com: '🛡️', late: '✕', miss: '✕', off: '·', pend: '' }[x.s]; return `<div class="rd ${x.s}"><i>${ic}</i><span>${wd}</span></div>`; }).join('');
-function rachaCard() {
+// Inicio limpio: la racha es una franja corta pegada a la tarjeta de jornada; el detalle (semana, comodines, ranking) vive en Perfil
+function rachaStrip() {
   if (isSup() || !inRacha(S.me)) return '';
-  const r = rachas(); if (!r) return `<div class="rcard"><div class="rfire">🔥<b>…</b></div><div class="rtx"><b>Calculando tu racha…</b></div></div>`;
+  const r = rachas(); if (!r) return `<button class="hstrip" data-tab="perfil"><span>🔥 <b>…</b> Calculando tu racha…</span></button>`;
+  const m = r.per[S.me.id], sr = r.stores[S.me.store];
+  return `<button class="hstrip" data-tab="perfil"><span class="hsf ${m.cur ? 'on' : ''}">🔥 <b>${m.cur}</b> ${m.cur ? (m.cur === 1 ? 'día de racha' : 'días de racha') : 'Empieza tu racha hoy'}</span><span class="hsx">🛡️ ${m.left}</span>${sr && sr.cur ? `<span class="hsx">🏪 ${esc(storeN(S.me.store))} 🔥${sr.cur}</span>` : ''}<i>›</i></button>`;
+}
+// Solo cuando hay algo que hacer: racha en peligro o racha apagada
+function rachaAvisos() {
+  if (isSup() || !inRacha(S.me)) return '';
+  const m = myRacha(); return m ? rachaPeligro(m) + compromisoCard(m) : '';
+}
+// Detalle de la racha para Perfil (antes estaba en Inicio)
+function rachaDetalle() {
+  if (isSup() || !inRacha(S.me)) return '';
+  const r = rachas(); if (!r) return '';
   const m = r.per[S.me.id], sr = r.stores[S.me.store];
   const top = Object.entries(r.stores).filter(([, x]) => x.cur > 0).sort((a, b) => b[1].cur - a[1].cur).slice(0, 6);
-  return `<div class="rcard" data-tab="perfil"><div class="rfire ${m.cur ? 'on' : ''}">🔥<b>${m.cur}</b></div><div class="rtx"><b>${m.cur ? `${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha` : 'Empieza tu racha hoy'}</b>
+  return `<div class="h3">Mi racha</div><div class="rcard" style="margin:0!important;cursor:default"><div class="rfire ${m.cur ? 'on' : ''}">🔥<b>${m.cur}</b></div><div class="rtx"><b>${m.cur ? `${m.cur} ${m.cur === 1 ? 'día' : 'días'} de racha` : 'Empieza tu racha hoy'}</b>
     <small>🛡️ ${m.left} ${m.left === 1 ? 'comodín' : 'comodines'} este mes · cubren hasta ${COMODIN_MAX} min</small><div class="rweek">${fireDots(m.days)}</div></div></div>
-    ${sr ? `<div class="rstore">🏪 <b>${esc(storeN(S.me.store))}</b> · ${sr.cur ? `🔥 ${sr.cur} ${sr.cur === 1 ? 'día' : 'días'} con todo el equipo a tiempo` : 'el equipo empieza su racha hoy'}</div>` : ''}
-    ${top.length ? `<div class="rtop">${top.map(([id, x], i) => `<span class="${id === S.me.store ? 'me' : ''}">${['🥇', '🥈', '🥉'][i] || '🔥'} ${esc(storeN(id))} <b>${x.cur}</b></span>`).join('')}</div>` : ''}
-    ${rachaPeligro(m)}${compromisoCard(m)}`;
+    ${sr ? `<div class="rstore" style="margin:8px 0 0!important">🏪 <b>${esc(storeN(S.me.store))}</b> · ${sr.cur ? `🔥 ${sr.cur} ${sr.cur === 1 ? 'día' : 'días'} con todo el equipo a tiempo` : 'el equipo empieza su racha hoy'}</div>` : ''}
+    ${top.length ? `<div class="rtop" style="margin:8px 0 0!important">${top.map(([id, x], i) => `<span class="${id === S.me.store ? 'me' : ''}">${['🥇', '🥈', '🥉'][i] || '🔥'} ${esc(storeN(id))} <b>${x.cur}</b></span>`).join('')}</div>` : ''}`;
 }
 /* ---- Racha en peligro: le toca entrar pronto y todavía no marca ---- */
 function rachaPeligro(m) {
@@ -558,7 +570,7 @@ function heroCard() {
     const o = jm.filter(x => x.type === 'permsal').pop(), ph = hor.perm, rest = ph ? toMin(ph.hasta) - np.min : 0;
     return `<div class="hero h-lunch"><small>📝 Con permiso</small><h2>${!ph ? 'Fuera con permiso' : rest >= 0 ? `Regresas a las ${ph.hasta}` : `Tu regreso era a las ${ph.hasta}`}</h2><p>Saliste a las ${o.hm}</p><button class="hbtn" data-mark="permreg" ${S.busy ? 'disabled' : ''}>${ico('back')} ${S.busy ? 'Verificando ubicación…' : 'Ya regresé'}</button></div>`;
   }
-  if (st === 'salio') return `<div class="hero h-done"><small>Hasta mañana</small><h2>Jornada terminada</h2><p>¡Gracias por tu día, ${esc(first(u.n))}! 🌙${extraMin(S.myMarks, day) ? ` · Extra hoy: ${hmin(extraMin(S.myMarks, day))}` : ''}</p>${xbtn}</div>`;
+  if (st === 'salio') return `<div class="hero h-done hmini"><h2>Jornada terminada 🌙</h2><p>¡Gracias por tu día, ${esc(first(u.n))}! Hasta mañana${extraMin(S.myMarks, day) ? ` · Extra hoy: ${hmin(extraMin(S.myMarks, day))}` : ''}</p>${xbtn}</div>`;
   if (jm !== S.myMarks) { const e = jm.find(x => x.type === 'entrada');
     return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ayer a las ${e.hm} · tu salida cuenta para la jornada de ayer</p><div class="hrow">${salBtn()}</div></div>`; }
   const e = S.myMarks.find(x => x.type === 'entrada'), lunchOk = LUNCH_ON && hor.lunch > 0 && !S.myMarks.some(x => x.type === 'almuerzo');
@@ -1125,15 +1137,13 @@ function birthdayCards() {
     <div class="pbody"><div class="pimg g-cumple"><div class="rav">${av(dirP(p.id))}<span>🎂</span></div><div class="rtt">Hoy cumple años <b>${esc(p.n)}</b></div><div class="rcat">${esc(storeN(p.store))}</div><div class="rq">🎉 ¡Escríbele un saludo!</div></div></div></article>`).join('');
 }
 function practicaCard() {
-  if (!S.me || !practica()) return '';
-  const tx = isSup() || canSeeLive()
-    ? `Hasta el domingo, los marcajes del equipo son <b>de práctica</b>: no cuentan en rachas, planilla ni reportes. El <b>${inicioTx()}</b> empieza en serio.`
-    : `Esta semana tus marcajes son <b>de práctica</b> para que te acostumbres: no cuentan para tu racha ni para la planilla. Practica marcar tu <b>entrada al llegar</b> y tu <b>salida al irte</b>. El <b>${inicioTx()}</b> empieza en serio.`;
-  return `<div class="note" style="margin:0 0 12px;border-left:4px solid #f400a1">🧪 ${tx}</div>`;
+  if (!S.me || !practica() || localStorage.getItem('rp_prac_x') === inicioTx()) return '';
+  return `<div class="pracchip">🧪 <span><b>De práctica</b> hasta el domingo · no cuenta todavía</span><button class="x" data-pracx aria-label="Cerrar">✕</button></div>`;
 }
 function viewInicio() {
   const u = S.me;
-  let h = trayRow() + practicaCard() + `<div class="hwrap">${heroCard()}</div>` + visitaCard() + codigoCard() + rachaCard();
+  const strip = rachaStrip();
+  let h = trayRow() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
   h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
@@ -1186,6 +1196,7 @@ function viewPerfil() {
     <h3>${esc(u.n)}</h3><p>${esc(u.puesto || '')}${isSup() ? '' : ` · ${esc(storeN(u.store))}`}</p>
     ${bioOf(u.id) ? `<button class="bio" data-bio>“${esc(bioOf(u.id))}”</button>` : `<button class="bio add" data-bio>＋ Agrega una frase</button>`}<label class="chgph">${u.photo ? 'Cambiar foto' : 'Agregar foto de perfil'}<input type="file" accept="image/*" data-photo hidden></label></div>
     ${recos.length ? `<div class="h3">Reconocimientos</div><div class="hl">${Object.entries(cnt).map(([k, n]) => { const c = RCATS.find(x => x[0] === k) || RCATS[0]; return `<div><div class="hlc">${c[1]}${n > 1 ? `<i>${n}</i>` : ''}</div><span>${c[2]}</span></div>`; }).join('')}</div>` : ''}
+    ${rachaDetalle()}
     ${isSup() || !inRacha(u) ? '' : badgeGrid(u.id)}
     <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button><button class="wide ghost" data-bvver style="margin-top:8px">🌷 Ver la bienvenida de Rosita</button>
     <div class="h3">Avisos al celular</div>${pushState() === 'granted' ? '<div class="note" style="margin-top:0">🔔 Activados en este celular. Te avisamos de comentarios, menciones, reconocimientos, anuncios y Rosita Noticias.</div>' : pushCard(true) || '<div class="note" style="margin-top:0">Este navegador no permite avisos.</div>'}
@@ -3027,15 +3038,15 @@ const visUrl = (st, c) => `${location.origin}${location.pathname}?${EMU ? 'emu=1
 function visitaCard() {
   if (!canVisitar() || !lugaresVis().length) return '';
   const a = visAbierta(), hoy = (S.visitas || []).filter(v => v.sid === S.me.id && v.day === nowParts().day && v.out);
-  const hist = hoy.length ? `<small style="margin-top:4px">Hoy: ${hoy.map(v => `${esc(visLugar(v))} ${v.hmIn}–${v.hmOut}`).join(' · ')}</small>` : '';
+  const hist = hoy.length ? `<small>Hoy: ${hoy.map(v => `${esc(visLugar(v))} ${v.hmIn}–${v.hmOut}`).join(' · ')}</small>` : '';
   if (a) return `<div class="vcard on"><span>📍</span><div><b>${a.via === 'otro' ? '' : 'De visita en '}${esc(visLugar(a))}</b><small>Llegaste a las ${a.hmIn} · llevas ${hmin(visMin(a))}${a.via === 'otro' ? '' : '<br>Al irte, escanea el QR o escribe el código otra vez.'}</small>${hist}
     <div class="vbtns"><button class="pbtn" data-visout ${S.busy ? 'disabled' : ''}>Marcar salida</button><button class="pbtn g" data-visnew>Pasar a otro lugar</button></div></div></div>`;
-  return `<div class="vcard"><span>🏬</span><div><b>¿Visitas una tienda?</b><small>Al llegar, escanea el QR o escribe el código que te muestra el personal.</small>${hist}<div class="vbtns"><button class="pbtn" data-visnew>Registrar mi llegada</button></div></div></div>`;
+  return `<div class="vline"><span>🏬</span><div><b>¿Visitas una tienda?</b>${hist || '<small>Escanea el QR al llegar</small>'}</div><button class="pbtn" data-visnew>Registrar llegada</button></div>`;
 }
 // Inicio del personal de una tienda de centro comercial: mostrar el código
 function codigoCard() {
   if (!muestraCodigo()) return '';
-  return `<div class="vcard cod"><span>🔐</span><div><b>Código de visita</b><small>Si llega un jefe de área, alguien de Sistemas o de Contabilidad, muéstrale este código para que registre su llegada.</small><div class="vbtns"><button class="pbtn" data-viscod>Mostrar código</button></div></div></div>`;
+  return `<div class="vline cod"><span>🔐</span><div><b>Código de visita</b><small>Para jefes que llegan a la tienda</small></div><button class="pbtn" data-viscod>Mostrar</button></div>`;
 }
 
 /* ----- Personal de la tienda: muestra el QR y el código, que cambian cada minuto ----- */
@@ -3824,6 +3835,7 @@ document.addEventListener('click', async e => {
     if (S.pinbuf.length === 4) tryPin();
     return;
   }
+  if (d.pracx !== undefined) { localStorage.setItem('rp_prac_x', inicioTx()); render(); return; }
   if (d.comp) return comprometerme(d.comp);
   if (d.tab) { S.tab = d.tab; S.sheet = null; render(); $('.sbody') && ($('.sbody').scrollTop = 0); return; }
   if (d.sub) { S.sub = d.sub; render(); return; }
