@@ -2642,12 +2642,14 @@ function viewStores() {
 const canSalTo = sid => canGrant(sid) || (role() === 'sistemas' && !!S.me && sid !== S.me.id && !isSup(S.staff[sid]));
 const canGrant = sid => { const p = S.staff[sid] || {}; if (!S.me || sid === S.me.id) return false; if (isAdmin()) return true; return role() === 'jefe' && p.dept === S.me.dept && !['jefe', 'admin', 'fundador'].includes(p.role); };
 const canDecide = c => canGrant(c.sid);
+// Registro de permisos y descansos (dic 2026): Gerencia ve los de todos; un jefe, solo los de su área y los suyos
+const veCambio = c => isAdmin() || (!!S.me && (c.sid === S.me.id || canGrant(c.sid)));
 function viewCambios(parte) {
-  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)), rest = S.cambios.filter(c => !['pendiente', 'espera'].includes(c.estado)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 40);
+  const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)), rest = S.cambios.filter(c => !['pendiente', 'espera'].includes(c.estado) && veCambio(c)).sort((a, b) => b.rest.localeCompare(a.rest)).slice(0, 40);
   if (parte === 'pend') return pend.length ? pend.map(c => cambioRow(c, true)).join('') : '';
   let h = `<div style="display:flex;gap:8px;margin-bottom:12px"><button class="wide" data-cnew2 style="margin:0;flex:1">${ico('swap')} Mover descanso</button><button class="wide ghost" data-pnew2 style="margin:0;flex:1">${ico('cal')} Dar permiso</button></div><div class="note" style="margin:0 0 12px">Cuando alguien necesita faltar, hay dos caminos: <b>mover su descanso</b> (descansa ese día y trabaja otro, sin descuento) o darle un <b>permiso</b> de día completo, medio día o por horas.</div>`;
   // Registro de ausencias: lo que viene (aprobado) agrupado por día, y el historial de lo que ya pasó
-  const hoy = nowParts().day, prox = S.cambios.filter(c => c.estado === 'aprobado' && c.rest >= hoy).sort((a, b) => a.rest.localeCompare(b.rest));
+  const hoy = nowParts().day, prox = S.cambios.filter(c => c.estado === 'aprobado' && c.rest >= hoy && veCambio(c)).sort((a, b) => a.rest.localeCompare(b.rest));
   h += `<div class="h3">Próximas ausencias <span>${prox.length}</span></div>`;
   if (!prox.length) h += '<div class="empty">Nadie tiene permiso ni descanso movido en los próximos días.</div>';
   let dcur = null;
