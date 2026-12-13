@@ -936,3 +936,20 @@ img.e3.big{width:52px;height:52px}
 .offhead{display:flex;align-items:center;gap:10px;width:100%;margin:26px 0 0;padding:12px 14px;border:1px dashed #cfd2d8;border-radius:14px;background:#f6f7f9;color:#4b4f56;text-align:left;font:inherit}
 .offhead span{font-size:13.5px;font-weight:700}.offhead small{flex:1;font-size:12px;color:#737373;text-align:right}.offhead i{font-style:normal;color:#8a8d91}
 .offlist{margin-top:6px;padding:2px 10px 8px;border-radius:14px;background:#f6f7f9}.offlist .urow{background:transparent}
+/* Modo prueba (solo el Administrador): franja "Viendo como" y hoja para elegir puesto */
+.prbar{display:flex;align-items:center;gap:8px;background:#1f1420;color:#fff;padding:8px 10px 8px 12px;font-size:13px;flex-shrink:0}
+.prbar>span{font-size:20px}
+.prbar>div{flex:1;min-width:0}
+.prbar b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prbar small{display:block;opacity:.75;font-size:11px;line-height:1.25}
+.prbar button{border:0;border-radius:999px;padding:7px 11px;font-weight:700;font-size:12.5px;cursor:pointer;background:#ffffff26;color:#fff}
+.prbar button[data-prsalir]{background:#ffd34d;color:#1f1420}
+#app.prueba .topbar{padding-top:8px}
+.prsheet .prrow{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:8px 0}
+.prsheet .prrow.on{border-color:#c2187a;background:#fff3f9}
+.prsheet .prh b{display:block;font-size:14.5px}
+.prsheet .prh small{color:#65676b;font-size:12px}
+.prsheet .prchs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.prsheet .prch{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
+.prsheet .prch.on{background:#c2187a;color:#fff;border-color:#c2187a}
+.prsheet .prchs small{color:#65676b;font-size:12px}
