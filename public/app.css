@@ -932,3 +932,7 @@ img.e3.big{width:52px;height:52px}
 .pok h4{font-size:21px!important;margin-top:8px!important}
 .pokres{display:flex;align-items:center;gap:12px;text-align:left;margin:4px 0 14px;padding:12px 14px;border-radius:16px;background:#fff1f8;border:1px solid #ffd3ec}
 .pokres b{display:block;font-size:14.5px}.pokres small{color:var(--ink-2);font-size:12.5px}
+/* Gestión → Personal: desactivados aparte, plegados al final */
+.offhead{display:flex;align-items:center;gap:10px;width:100%;margin:26px 0 0;padding:12px 14px;border:1px dashed #cfd2d8;border-radius:14px;background:#f6f7f9;color:#4b4f56;text-align:left;font:inherit}
+.offhead span{font-size:13.5px;font-weight:700}.offhead small{flex:1;font-size:12px;color:#737373;text-align:right}.offhead i{font-style:normal;color:#8a8d91}
+.offlist{margin-top:6px;padding:2px 10px 8px;border-radius:14px;background:#f6f7f9}.offlist .urow{background:transparent}
