@@ -154,7 +154,8 @@ service cloud.firestore {
     // visitaCod/{tienda}: el código que muestra el personal de esa tienda (cambia cada minuto). Quien visita no lo puede leer:
     // solo lo escribe en su visita y la regla lo compara. Vale 90 s; el anterior, 20 s más después de cambiar.
     // Visitan: jefes de área, Sistemas y el auxiliar contable (apoyo de Contabilidad). Gerencia y fundadores solo las ven
-    function visitante() { return hasMe() && (role() in ['jefe', 'sistemas'] || (role() == 'apoyo' && me().get('dept', '') == 'contabilidad')); }
+    function visitante() { return hasMe() && (role() in ['jefe', 'sistemas'] || (role() == 'apoyo' && me().get('dept', '') == 'contabilidad')
+      || (exists(/databases/$(db)/documents/meta/visitantes) && me().sid in get(/databases/$(db)/documents/meta/visitantes).data.sids)); }
     function codDoc(st) { return /databases/$(db)/documents/visitaCod/$(st); }
     function codVale(st, c) {
       return exists(codDoc(st)) && (
@@ -400,6 +401,13 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['sids', 'ver', 'por', 'en'])
         && request.resource.data.sids is list && request.resource.data.sids.size() <= 10
         && request.resource.data.get('ver', []) is list && request.resource.data.get('ver', []).size() <= 10;
+    }
+
+    // Quién más registra visitas a tiendas (además de jefes, Sistemas y Contabilidad): lo elige Gerencia
+    match /meta/visitantes {
+      allow read: if hasMe();
+      allow write: if isAdmin() && request.resource.data.keys().hasOnly(['sids', 'por', 'en'])
+        && request.resource.data.sids is list && request.resource.data.sids.size() <= 20;
     }
 
     // Estado del envío de avisos (lo maneja solo el servidor)

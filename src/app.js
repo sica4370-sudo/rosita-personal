@@ -299,7 +299,11 @@ function startListeners() {
   S.liveMarks = []; S.liveQ = liveQ; S.liveOn = false;
   // Visitas a tiendas (quien visita, Gerencia y fundadores): las de los últimos 7 días
   S.visitas = []; S.visOk = false;
-  if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); S.visOk = true; rerender(); }, e => console.error('visitas', e)));
+  S.visSub = false;
+  const visListen = () => { if (S.visSub || !canVerVisitas()) return; S.visSub = true; S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); S.visOk = true; rerender(); }, e => console.error('visitas', e))); };
+  visListen();
+  // Personas que Gerencia autoriza a registrar visitas aunque su puesto no lo traiga (meta/visitantes)
+  S.unsub.push(onSnapshot(D('meta', 'visitantes'), s => { S.visAcc = s.exists() ? s.data() : { sids: [] }; visListen(); rerender(); }, () => { S.visAcc = { sids: [] }; }));
   const from = addDays(day, -(VENTANA + 5));
   loadHist();
   S.unsub.push(onSnapshot(query(C('cambios'), where('rest', '>=', from)), s => { S.cambios = s.docs.map(d => ({ id: d.id, ...d.data() })); conMot(); rerender(); }));
@@ -2877,6 +2881,7 @@ function sheetHtml() {
   if (sh.kind === 'esnew') return esnewSheet(sh);
   if (sh.kind === 'tswap') return tswapSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
+  if (sh.kind === 'visacc') return visAccSheet(sh);
   if (sh.kind === 'plcod') return plCodSheet(sh);
   if (sh.kind === 'hor') return horSheet(sh);
   if (sh.kind === 'bienv') return bienvSheet(sh);
@@ -3240,7 +3245,10 @@ function renderApp() {
    visitas/{id} = { sid, store, day, hmIn, in, cod, via: 'qr'|'codigo', gps, hmOut?, out?, outVia? } */
 const VIS_SEG = 60;
 // Quién visita: jefes de área, Sistemas y la gente de Contabilidad (auxiliar contable). Gerencia y fundadores solo ven dónde están
-const esVisitante = (p = S.me) => !!p && (['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad'));
+const visPorPuesto = p => ['jefe', 'sistemas'].includes(p.role) || (p.role === 'apoyo' && p.dept === 'contabilidad');
+// ...y quien Gerencia autoriza a mano en Gestión → Visitas → Quién registra (meta/visitantes)
+const visAutorizado = p => ((S.visAcc || {}).sids || []).includes(p.id);
+const esVisitante = (p = S.me) => !!p && (visPorPuesto(p) || visAutorizado(p));
 const canVisitar = () => esVisitante();
 const canVerVisitas = () => canVisitar() || ['admin', 'fundador'].includes(role()); // igual que la regla de visitas (la administradora de planilla no las ve)
 const tiendasVis = () => Object.values(S.stores).filter(s => s.mall).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
@@ -3550,8 +3558,26 @@ function viewVisitas() {
   if (otros.length) h += `<div class="vzcard"><div class="vzh"><div class="hic">📍</div><b>Eventos y otros lugares</b><span class="st b">${otros.length}</span></div>${otros.map(v => visRow(v, hoy)).join('')}</div>`;
   if (!vs.length) h += `<div class="vzempty"><div>🏬</div><b>${day === hoy ? 'Todavía no hay visitas hoy' : 'No hubo visitas ese día'}</b><small>Cuando alguien registre su llegada a una tienda, aparece aquí.</small></div>`;
   if (sinVis.length && vs.length) h += `<div class="vzsin"><b>Sin visitas${day === hoy ? ' hoy' : ''}:</b> ${sinVis.map(s => esc(s.n)).join(' · ')}</div>`;
-  h += `<p class="rsmall vzpie">Registran visitas los jefes de área, Sistemas y Contabilidad, con el QR o el código que muestra el personal de la tienda (cambia cada minuto). En la bodega usan el QR impreso.</p>`;
+  h += `<p class="rsmall vzpie">Registran visitas los jefes de área, Sistemas, Contabilidad y quien Gerencia autorice, con el QR o el código que muestra el personal de la tienda (cambia cada minuto). En la bodega usan el QR impreso.</p>`;
+  if (isAdmin()) h += `<button class="wide ghost" data-visacc>👥 Quién registra visitas</button>`;
   return h;
+}
+
+// Gerencia elige a mano quién más registra visitas (además de jefes, Sistemas y Contabilidad)
+const visCandidatos = () => Object.values(S.staff).filter(p => p.active !== false && !['admin', 'fundador'].includes(p.role) && !(PUESTOS[p.pto] || {}).noMarca && !['asesora', 'encargada'].includes(p.role)).sort((a, b) => a.n.localeCompare(b.n));
+function visAccSheet(sh) {
+  const sel = new Set(sh.sids), gente = visCandidatos(), fijos = gente.filter(visPorPuesto), otros = gente.filter(p => !visPorPuesto(p));
+  const fila = (p, on, fijo) => `<label class="urow vaccr">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l || '')}${fijo ? ' · por su puesto' : ''}</small></div><input type="checkbox" data-visaccp="${p.id}" ${on ? 'checked' : ''} ${fijo ? 'disabled' : ''}></label>`;
+  return sheetWrap(`<h4>👥 Quién registra visitas</h4><div class="sub">Los jefes de área, Sistemas y Contabilidad ya registran por su puesto. Activa aquí a alguien más de oficina que también visite tiendas.</div>
+  <div class="placc">${otros.map(p => fila(p, sel.has(p.id), false)).join('') || '<div class="note">No hay más personal de oficina.</div>'}</div>
+  ${fijos.length ? `<div class="h3">Ya registran por su puesto</div><div class="placc">${fijos.map(p => fila(p, true, true)).join('')}</div>` : ''}
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-visaccsave ${S.busy ? 'disabled' : ''}>Guardar</button><button class="wide ghost" data-close>Cancelar</button>`);
+}
+async function visAccGuardar() {
+  const sh = S.sheet, sids = [...document.querySelectorAll('[data-visaccp]:not([disabled])')].filter(x => x.checked).map(x => x.dataset.visaccp).slice(0, 20);
+  S.busy = true; render();
+  try { await setDoc(D('meta', 'visitantes'), { sids, por: S.me.id, en: serverTimestamp() }); S.busy = false; S.sheet = null; render(); toast('Listo: quién registra visitas'); }
+  catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 
 document.addEventListener('click', e => {
@@ -3564,6 +3590,8 @@ document.addEventListener('click', e => {
   if (d.visscanx !== undefined) { visScanStop(); S.sheet = (S.sheet && S.sheet.back) || { kind: 'visnueva' }; render(); return; }
   if (d.viscodok !== undefined) { const c = (($('#vis_cod') || {}).value || '').replace(/\D/g, ''); S.sheet.cod = c; return visRegistrar(S.sheet.store, c, 'codigo'); }
   if (d.visdia) { S.visDia = d.visdia; render(); return; }
+  if (d.visacc !== undefined) { S.sheet = { kind: 'visacc', sids: [...((S.visAcc || {}).sids || [])] }; render(); return; }
+  if (d.visaccsave !== undefined) return visAccGuardar();
   if (d.visotrox !== undefined) { S.sheet.otro = false; S.sheet.err = null; render(); return; }
   if (d.visout !== undefined) { S.sheet = { kind: 'vissal' }; render(); return; }
   if (d.visalok !== undefined) { const c = (($('#vis_cod') || {}).value || '').replace(/\D/g, ''); S.sheet.cod = c; return visSalidaCod((visAbierta() || {}).store, c, 'codigo'); }
