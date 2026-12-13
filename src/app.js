@@ -2934,26 +2934,72 @@ function cambioSheet(sh) {
   <label class="lbl">Motivo</label><input id="c_mot" class="fin" value="${esc(sh.mot || '')}" placeholder="Ej.: trámite personal">` : ''}
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-csave ${S.busy || !who ? 'disabled' : ''}>${forOther ? 'Guardar y aprobar' : 'Enviar solicitud'}</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
+// Pedir permiso: tarjetas con emojis 3D, días en tira, "así queda tu día" y motivos rápidos
+const PERM_DUR = [
+  ['', 'palmera', 'Día completo', 'No me presento'],
+  ['am', 'amanecer', 'Mañana libre', 'Entro a mediodía'],
+  ['pm', 'atardecer', 'Tarde libre', 'Me voy a mediodía'],
+  ['h-entra', 'alarma', 'Llego más tarde', 'Solo unas horas'],
+  ['h-sale', 'corre', 'Me voy antes', 'Solo unas horas'],
+  ['h-media', 'ida', 'Salgo y regreso', 'A media jornada']
+];
+const PERM_MOT = [['cita', 'Cita médica'], ['tramite', 'Trámite'], ['familia', 'Familia'], ['hijos', 'Mis hijos'], ['estudios', 'Estudios']];
+const e3 = (n, c = '') => `<img class="e3 ${c}" src="emoji/${n}.png" alt="" draggable="false">`;
+// Guarda lo escrito antes de volver a dibujar la hoja
+function permKeep(sh) {
+  if ($('#p_day')) sh.day = $('#p_day').value; if ($('#p_mot')) sh.mot = $('#p_mot').value;
+  if ($('#p_de')) sh.desde = $('#p_de').value; if ($('#p_a')) sh.hasta = $('#p_a').value;
+}
+// Barra del turno con la parte que tendrá libre
+function permLinea(p, hb, dur, sh) {
+  if (!hb || hb.flex) return '';
+  const a = toMin(hb.ini), b = toMin(hb.fin); if (b <= a) return '';
+  const cut = toMin(corte(p, hb)), cl = v => Math.min(b, Math.max(a, v));
+  let x = a, y = b;
+  if (dur === 'am') y = cut; else if (dur === 'pm') x = cut;
+  else if (dur === 'h-entra') y = sh.hasta ? cl(toMin(sh.hasta)) : a + (b - a) * .25;
+  else if (dur === 'h-sale') x = sh.desde ? cl(toMin(sh.desde)) : b - (b - a) * .25;
+  else if (dur === 'h-media') { x = sh.desde ? cl(toMin(sh.desde)) : a + (b - a) * .4; y = sh.hasta ? cl(toMin(sh.hasta)) : a + (b - a) * .6; if (y < x) y = x; }
+  const pc = v => ((v - a) / (b - a) * 100).toFixed(1) + '%';
+  const txt = dur === '' ? 'Todo el día libre' : dur === 'am' ? `Libre hasta las ${fmtMin(cut)}` : dur === 'pm' ? `Libre desde las ${fmtMin(cut)}` : (dur === 'h-entra' && sh.hasta) ? `Libre hasta las ${sh.hasta}` : (dur === 'h-sale' && sh.desde) ? `Libre desde las ${sh.desde}` : (dur === 'h-media' && sh.desde && sh.hasta) ? `Libre de ${sh.desde} a ${sh.hasta}` : 'Escribe la hora para verlo';
+  return `<div class="plinea"><div class="plh"><b>Así queda ${sh.other ? 'su' : 'tu'} día</b><span>${txt}</span></div>
+  <div class="plbar"><i style="left:${pc(x)};width:calc(${pc(y)} - ${pc(x)})"></i></div><div class="plt"><span>${hb.ini}</span><span>${hb.fin}</span></div></div>`;
+}
 function permisoSheet(sh) {
+  if (sh.ok) return sheetWrap(`<div class="pok">${e3('fiesta', 'big')}<h4>¡Listo, ${esc(first(S.me.n))}!</h4><div class="sub">Tu permiso va en camino a tu jefe. Te avisamos cuando lo apruebe.</div>
+    <div class="pokres">${e3(sh.ok.ic)}<div><b>${esc(sh.ok.t)}</b><small>${esc(sh.ok.d)}</small></div></div>
+    <button class="wide" data-close>¡Gracias!</button></div>`, 'perm');
   const forOther = sh.other, today = nowParts().day;
   const who = forOther ? (sh.sid ? S.staff[sh.sid] : null) : S.me;
   const pool = forOther ? Object.values(S.staff).filter(p => p.active !== false && canGrant(p.id)) : [];
-  let dayOpts = '';
-  if (who) { const hor = horP(who); for (let i = 0; i < 31; i++) { const d = addDays(today, i); if (worksOn(who, hor, d, S.cambios)) dayOpts += opt(d, niceDate(d) + (i === 0 ? ' · hoy' : ''), sh.day); } }
+  const dias = [];
+  if (who) { const hor = horP(who); for (let i = 0; i < 31; i++) { const d = addDays(today, i); if (worksOn(who, hor, d, S.cambios)) dias.push([d, i]); } }
   const dur = sh.medio === 'horas' ? 'h-' + (sh.hmode || 'media') : (sh.medio || '');
-  const dSel = sh.day || ((dayOpts.match(/value="([^"]+)"/) || [])[1]), hb = who && dSel ? horBase(who, dSel) : null, fijo = hb && !hb.flex;
-  const tIn = (id, lbl, v) => `<div style="flex:1"><label class="lbl">${lbl}</label><input id="${id}" class="fin" type="time" value="${esc(v || '')}"></div>`;
-  const durBtns = (l) => l.map(([k, t]) => `<button data-pdur="${k}" class="${dur === k ? 'on' : ''}">${t}</button>`).join('');
-  return sheetWrap(`<h4>📝 ${forOther ? 'Dar permiso' : 'Pedir permiso'}</h4><div class="sub">${forOther ? 'Queda aprobado y registrado' : 'Le llega a tu jefe para aprobarlo'}</div>
+  const dSel = dias.some(([d]) => d === sh.day) ? sh.day : (dias[0] || [])[0];
+  const hb = who && dSel ? horBase(who, dSel) : null, fijo = hb && !hb.flex;
+  const tIn = (id, lbl, v) => `<div class="ptin"><label>${lbl}</label><input id="${id}" class="fin" type="time" value="${esc(v || '')}"></div>`;
+  const tira = dias.map(([d, i]) => { const x = new Date(d + 'T12:00:00'); return `<button data-pday="${d}" class="${d === dSel ? 'on' : ''}"><small>${i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : DIAS_C[x.getDay()]}</small><b>${x.getDate()}</b><small>${MESES[x.getMonth()]}</small></button>`; }).join('');
+  const otro3 = { '': ['Día completo', 'No se presenta'], am: ['Mañana libre', 'Entra a mediodía'], pm: ['Tarde libre', 'Se va a mediodía'], 'h-entra': ['Llega más tarde'], 'h-sale': ['Se va antes'], 'h-media': ['Sale y regresa'] };
+  const tiles = PERM_DUR.map(([k, ic, t, s]) => { if (forOther) { t = otro3[k][0]; s = otro3[k][1] || s; } return `<button data-pdur="${k}" class="${dur === k ? 'on' : ''}">${e3(ic)}<b>${t}</b><small>${s}</small></button>`; }).join('');
+  const motTx = (sh.mot || '').trim();
+  return sheetWrap(`<div class="phead">${e3('calendario', 'big')}<div><h4>${forOther ? 'Dar permiso' : 'Pedir permiso'}</h4><div class="sub">${forOther ? 'Queda aprobado y registrado al instante' : 'Le llega a tu jefe para aprobarlo'}</div></div></div>
   ${forOther ? `<label class="lbl">Persona</label><select id="p_sid" class="fin">${opt('', 'Elige a la persona', sh.sid || '')}${pool.map(p => opt(p.id, p.n + ' · ' + storeN(p.store), sh.sid)).join('')}</select>` : ''}
-  ${who ? `<label class="lbl">Día del permiso</label><select id="p_day" class="fin">${dayOpts || opt('', 'No hay días de trabajo próximos', '')}</select>
-  <label class="lbl">¿Todo el día?</label><div class="ideas" style="margin-bottom:6px">${durBtns([['', 'Día completo'], ['am', 'Medio día · mañana'], ['pm', 'Medio día · tarde']])}</div>
-  <label class="lbl">¿Solo unas horas?</label><div class="ideas" style="margin-bottom:6px">${durBtns([['h-entra', '⏰ Entrar más tarde'], ['h-sale', '🏃 Salir más temprano'], ['h-media', '↔️ Salir y regresar']])}</div>
-  ${fijo && dur.startsWith('h-') ? `<div class="rsmall" style="margin:0 0 4px">Su turno ese día: <b>${hb.ini}–${hb.fin}</b></div>` : ''}
-  ${dur === 'h-entra' ? `<div style="display:flex;gap:8px">${tIn('p_a', 'Llega a las', sh.hasta)}</div>` : dur === 'h-sale' ? `<div style="display:flex;gap:8px">${tIn('p_de', 'Se va a las', sh.desde)}</div>` : dur === 'h-media' ? `<div style="display:flex;gap:8px">${tIn('p_de', 'Sale a las', sh.desde)}${tIn('p_a', 'Regresa a las', sh.hasta)}</div>` : ''}
-  <div class="rsmall" style="margin:0 0 6px">${dur === 'am' ? 'Falta en la mañana y entra a trabajar a mediodía.' : dur === 'pm' ? 'Trabaja la mañana y se retira a mediodía.' : dur === 'h-entra' ? 'Solo marca su entrada al llegar. No cuenta como tardanza ni rompe la racha.' : dur === 'h-sale' ? 'Marca su salida a esa hora, como un día normal.' : dur === 'h-media' ? 'Marca en la app cuando sale y cuando regresa.' : 'No se presenta ese día.'}</div>
-  <label class="lbl">Motivo</label><input id="p_mot" class="fin" value="${esc(sh.mot || '')}" placeholder="Ej.: cita médica, trámite personal">` : ''}
-  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-psave ${S.busy || !who ? 'disabled' : ''}>${forOther ? 'Guardar y aprobar' : 'Enviar solicitud'}</button><button class="wide ghost" data-close>Cancelar</button>`);
+  ${who ? `<div class="pstep"><span>1</span>¿Qué día?</div>
+  <input type="hidden" id="p_day" value="${esc(dSel || '')}">
+  ${tira ? `<div class="pdias">${tira}</div>` : '<div class="rsmall">No hay días de trabajo próximos.</div>'}
+  <div class="pstep"><span>2</span>¿Cuánto tiempo?</div>
+  <div class="pdur">${tiles}</div>
+  ${dur === 'h-entra' ? `<div class="ptimes">${tIn('p_a', forOther ? 'Llega a las' : 'Llego a las', sh.hasta)}</div>` : dur === 'h-sale' ? `<div class="ptimes">${tIn('p_de', forOther ? 'Se va a las' : 'Me voy a las', sh.desde)}</div>` : dur === 'h-media' ? `<div class="ptimes">${tIn('p_de', forOther ? 'Sale a las' : 'Salgo a las', sh.desde)}${tIn('p_a', forOther ? 'Regresa a las' : 'Regreso a las', sh.hasta)}</div>` : ''}
+  ${fijo ? permLinea(who, hb, dur, sh) : ''}
+  <div class="pnota">${dur === 'am' ? 'Falta en la mañana y entra a trabajar a mediodía.' : dur === 'pm' ? 'Trabaja la mañana y se retira a mediodía.' : dur === 'h-entra' ? 'Solo marca su entrada al llegar. No cuenta como tardanza ni rompe la racha 🔥' : dur === 'h-sale' ? 'Marca su salida a esa hora, como un día normal.' : dur === 'h-media' ? 'Marca en la app cuando sale y cuando regresa.' : 'No se presenta ese día.'}</div>
+  <div class="pstep"><span>3</span>¿Por qué?</div>
+  <div class="pmots">${PERM_MOT.map(([ic, t]) => `<button data-pmot="${t}" class="${motTx === t ? 'on' : ''}">${e3(ic)}${t}</button>`).join('')}</div>
+  <input id="p_mot" class="fin pmot" value="${esc(sh.mot || '')}" placeholder="O escríbelo tú: cita, trámite, familia…">` : ''}
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide pgo" data-psave ${S.busy || !who ? 'disabled' : ''}>${S.busy ? 'Enviando…' : forOther ? 'Guardar y aprobar' : `Enviar a mi jefe ${e3('avion')}`}</button><button class="wide ghost" data-close>Cancelar</button>`, 'perm');
+}
+function permConfeti() {
+  const box = $('.sheet.perm'); if (!box) return;
+  for (let k = 0; k < 18; k++) { const i = document.createElement('i'); i.className = 'bvconf'; i.textContent = ['🎉', '✨', '🌷', '💖'][k % 4]; i.style.left = Math.random() * 90 + '%'; i.style.animationDelay = Math.random() * .3 + 's'; box.appendChild(i); setTimeout(() => i.remove(), 1600); }
 }
 async function savePermiso() {
   const sh = S.sheet, sid = sh.other ? $('#p_sid').value : S.me.id, day = $('#p_day') && $('#p_day').value, mot = (($('#p_mot') || {}).value || '').trim();
@@ -2982,13 +3028,20 @@ async function savePermiso() {
     b.set(ref, { tipo: 'permiso', sid, dept: p.dept, store: p.store, rest: day, work: null, medio: sh.medio || null, ...(sh.medio === 'horas' ? { desde, hasta } : {}), mot: '', estado: auto ? 'aprobado' : 'pendiente', by: S.me.id, at: serverTimestamp(), ...(auto ? { decidedBy: S.me.id } : {}) });
     motSet(b, ref, { sid, dept: p.dept, rest: day, mot });
     await b.commit();
-    S.busy = false; S.sheet = null; render(); toast(auto ? 'Permiso registrado' : 'Permiso enviado a tu jefe');
+    S.busy = false;
+    if (auto) { S.sheet = null; render(); toast('Permiso registrado'); return; }
+    const dk = sh.medio === 'horas' ? 'h-' + (sh.hmode || 'media') : (sh.medio || ''), pd = PERM_DUR.find(x => x[0] === dk) || PERM_DUR[0];
+    const hrs = dk === 'h-entra' ? ` · llego a las ${hasta}` : dk === 'h-sale' ? ` · me voy a las ${desde}` : dk === 'h-media' ? ` · ${desde}–${hasta}` : '';
+    S.sheet = { kind: 'permiso', ok: { ic: pd[1], t: pd[2], d: niceDate(day) + hrs } }; render(); permConfeti();
   } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
 
 /* ================== RENDER ================== */
 function render() {
   const root = $('#app');
+  // La hoja de permiso se redibuja al tocar: conserva dónde estaba (tira de días y desplazamiento)
+  const pk = $('.sheet.perm') ? [$('.sheet.perm').scrollTop, ($('.pdias') || {}).scrollLeft || 0] : null;
+  if (pk) requestAnimationFrame(() => { const sp = $('.sheet.perm'); if (sp) { sp.scrollTop = pk[0]; if ($('.pdias')) $('.pdias').scrollLeft = pk[1]; } });
   if (!(S.sheet && ['nota', 'vernota'].includes(S.sheet.kind))) pararMusica();
   else requestAnimationFrame(() => notaAlto($('#n_tx')));
   if (S.phase === 'boot' || S.phase === 'loading') { root.innerHTML = loadView(); return; }
@@ -4023,7 +4076,9 @@ document.addEventListener('click', async e => {
   if (d.pnew !== undefined) { S.sheet = { kind: 'permiso' }; render(); return; }
   if (d.gcalsave !== undefined) { const id = ($('#gcal_id').value || '').trim(); if (id && !/^[^\s@]+@[^\s@]+$/.test(id)) { toast('Ese ID no parece válido'); return; } try { await setDoc(D('meta', 'calendario'), { id, estado: 'pendiente', msg: '' }, { merge: true }); toast(id ? 'Calendario guardado' : 'Calendario desconectado'); } catch (er) { toast('No se pudo guardar'); } return; }
   if (d.pnew2 !== undefined) { S.sheet = { kind: 'permiso', other: true }; render(); return; }
-  if (d.pdur !== undefined) { const sh = S.sheet; if ($('#p_day')) sh.day = $('#p_day').value; if ($('#p_mot')) sh.mot = $('#p_mot').value; if ($('#p_de')) sh.desde = $('#p_de').value; if ($('#p_a')) sh.hasta = $('#p_a').value; if ((d.pdur || '').startsWith('h-')) { sh.medio = 'horas'; sh.hmode = d.pdur.slice(2); } else { sh.medio = d.pdur || null; sh.hmode = null; } render(); return; }
+  if (d.pday) { permKeep(S.sheet); S.sheet.day = d.pday; S.sheet.err = null; render(); return; }
+  if (d.pmot) { permKeep(S.sheet); S.sheet.mot = d.pmot; S.sheet.err = null; render(); return; }
+  if (d.pdur !== undefined) { const sh = S.sheet; permKeep(sh); sh.err = null; if ((d.pdur || '').startsWith('h-')) { sh.medio = 'horas'; sh.hmode = d.pdur.slice(2); } else { sh.medio = d.pdur || null; sh.hmode = null; } render(); return; }
   if (d.psave !== undefined) return savePermiso();
   if (d.canul) { if (!confirmAnul()) return; try { await updateDoc(D('cambios', d.canul), { estado: 'anulado', decidedBy: S.me.id }); toast('Anulado: ya no cuenta y se quita del calendario'); } catch (er) { toast('No se pudo anular'); } return; }
   if (d.cok || d.cno) { try { await updateDoc(D('cambios', d.cok || d.cno), { estado: d.cok ? 'aprobado' : 'rechazado', decidedBy: S.me.id }); toast(d.cok ? 'Aprobado' : 'Rechazado'); } catch (er) { toast('No se pudo guardar'); } return; }
@@ -4188,6 +4243,7 @@ document.addEventListener('change', async e => {
   if (t.dataset && t.dataset.espick && $('#es_n')) $('#es_n').textContent = document.querySelectorAll('[data-espick]:checked').length;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; }
   if (t.id === 'c_sid' || t.id === 'p_sid') { S.sheet.sid = t.value; render(); }
+  if ((t.id === 'p_de' || t.id === 'p_a') && S.sheet && S.sheet.kind === 'permiso') { permKeep(S.sheet); render(); }
   if (t.id === 'p_day' && S.sheet) { S.sheet.day = t.value; if ($('#p_mot')) S.sheet.mot = $('#p_mot').value; if ($('#p_de')) S.sheet.desde = $('#p_de').value; if ($('#p_a')) S.sheet.hasta = $('#p_a').value; render(); }
   if (t.id === 'h_flex' || t.id === 'h_fi') { const sh = S.sheet; sh.h = { ...(sh.h || { ini: '08:00', fin: '17:00', lunch: 0, dias: [1, 2, 3, 4, 5, 6], tol: 5 }), n: $('#h_n').value, flex: $('#h_flex').checked, flexIni: $('#h_fi') ? $('#h_fi').checked : true }; render(); }
   if (t.id === 'f_st') { readFoto(); render(); if (t.value === 'fuera') setTimeout(() => { const i = $('#f_lugar'); i && i.focus(); }, 50); }

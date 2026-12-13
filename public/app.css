@@ -853,3 +853,55 @@ body{position:fixed;inset:0;min-height:0;width:100%}
 .vline>div{flex:1;min-width:0}.vline b{display:block;font-size:13.5px}.vline small{display:block;font-size:11.5px;color:#65676b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vline .pbtn{flex:none;margin:0;padding:8px 12px;font-size:12.5px}
 .cumsel{display:flex;gap:8px}.cumsel .fin{flex:1;min-width:0;appearance:auto}
+
+/* ---------- Pedir permiso (dic 2026): tarjetas con emojis 3D ---------- */
+img.e3{width:30px;height:30px;object-fit:contain;flex:none;-webkit-user-drag:none;user-select:none;pointer-events:none}
+img.e3.big{width:52px;height:52px}
+.sheet.perm{position:relative;padding-bottom:20px}
+.sheet.perm .phead{display:flex;align-items:center;gap:12px;margin:0 -18px 6px;padding:4px 18px 14px;background:linear-gradient(180deg,#fff1f8,#fff0);text-align:left}
+.sheet.perm .phead h4{text-align:left;font-size:20px;font-weight:800;margin:0}
+.sheet.perm .phead .sub{text-align:left;margin:2px 0 0}
+.sheet.perm .phead img{filter:drop-shadow(0 6px 10px #f400a12e);animation:pbob 2.6s ease-in-out infinite}
+@keyframes pbob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+.pstep{display:flex;align-items:center;gap:8px;font-weight:800;font-size:15px;margin:14px 0 8px}
+.pstep span{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#ff4fbf,#f400a1);color:#fff;font-size:12px;display:grid;place-items:center}
+.pdias{display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:2px 18px 6px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:0 18px}
+.pdias::-webkit-scrollbar{display:none}
+.pdias button{flex:none;scroll-snap-align:start;width:58px;padding:8px 0 7px;border-radius:16px;border:1.5px solid var(--line);background:#fff;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--ink)}
+.pdias button small{font-size:10.5px;font-weight:600;color:var(--ink-2)}
+.pdias button b{font-size:20px;font-weight:800;line-height:1.15}
+.pdias button.on{background:linear-gradient(160deg,#ff4fbf,#f400a1);border-color:transparent;color:#fff;box-shadow:0 8px 16px -8px #f400a1aa;transform:translateY(-1px)}
+.pdias button.on small{color:#ffe3f3}
+.pdur{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pdur button{position:relative;border:1.5px solid var(--line);background:#fff;border-radius:18px;padding:10px 4px 9px;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--ink);transition:transform .12s}
+.pdur button:active{transform:scale(.96)}
+.pdur button img.e3{width:34px;height:34px;margin-bottom:2px}
+.pdur button b{font-size:12.5px;font-weight:700;line-height:1.15}
+.pdur button small{font-size:10.5px;color:var(--ink-2);line-height:1.15}
+.pdur button.on{border-color:var(--rosa);background:#fff1f8;box-shadow:0 0 0 3px #f400a11f}
+.pdur button.on::after{content:"✓";position:absolute;top:6px;right:7px;width:17px;height:17px;border-radius:50%;background:var(--rosa);color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center}
+.pdur button.on img.e3{animation:ppop .35s}
+@keyframes ppop{0%{transform:scale(.7)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+.ptimes{display:flex;gap:8px;margin-top:10px}
+.ptin{flex:1}.ptin label{display:block;font-size:12px;font-weight:700;color:var(--ink-2);margin:0 0 4px}
+.ptin .fin{margin:0;font-size:16px;font-weight:700;text-align:center;border-radius:14px}
+.plinea{margin-top:10px;padding:10px 12px;border-radius:14px;background:var(--soft);border:1px solid var(--line-2)}
+.plh{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}.plh span{color:var(--rosa-dk);font-weight:700;text-align:right}
+.plbar{position:relative;height:12px;border-radius:99px;background:repeating-linear-gradient(90deg,#d9f1e6 0 10px,#cfeadf 10px 20px);margin:8px 0 4px;overflow:hidden}
+.plbar i{position:absolute;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#ff4fbf,#f400a1);transition:left .25s,width .25s}
+.plt{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-3);font-weight:600}
+.pnota{font-size:12px;color:var(--ink-2);margin:8px 2px 0}
+.pmots{display:flex;gap:6px;overflow-x:auto;margin:0 -18px 8px;padding:0 18px 2px;scrollbar-width:none}
+.pmots::-webkit-scrollbar{display:none}
+.pmots button{flex:none;display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:5px 12px 5px 6px;font-size:13px;font-weight:600;color:var(--ink)}
+.pmots button img.e3{width:22px;height:22px}
+.pmots button.on{border-color:var(--rosa);background:#fff1f8;color:var(--rosa-dk)}
+.fin.pmot{border-radius:14px;padding:12px 14px}
+.wide.pgo{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:14px;padding:13px;font-weight:800;font-size:15.5px;background:linear-gradient(90deg,#ff4fbf,#f400a1);box-shadow:0 10px 20px -10px #f400a1aa;margin-top:6px}
+.wide.pgo img.e3{width:24px;height:24px}
+.wide.pgo:disabled{opacity:.6}
+.pok{text-align:center;padding:6px 0 0}
+.pok img.e3.big{width:84px;height:84px;animation:ppop .5s}
+.pok h4{font-size:21px!important;margin-top:8px!important}
+.pokres{display:flex;align-items:center;gap:12px;text-align:left;margin:4px 0 14px;padding:12px 14px;border-radius:16px;background:#fff1f8;border:1px solid #ffd3ec}
+.pokres b{display:block;font-size:14.5px}.pokres small{color:var(--ink-2);font-size:12.5px}
