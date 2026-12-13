@@ -252,6 +252,7 @@ async function enter(sid) {
   S.me = S.staff[sid];
   if (!S.me) { await signOut(auth); return; }
   S.me.photo = (S.dir.find(x => x.id === sid) || {}).photo;
+  cargarBorrador();
   pushRecent(sid);
   startListeners();
   setTimeout(() => { S.phase = 'app'; S.tab = 'inicio'; render(); handleDeep(); checkSalGer(); autoCodigos(); promoverAsig(); if (PUSH_OK() && Notification.permission === 'granted') pushToken(false); }, 600);
@@ -3208,7 +3209,25 @@ async function savePermiso() {
 }
 
 /* ================== RENDER ================== */
-function render() { return conLentePrueba(renderApp); }
+function render() { guardarBorrador(); return conLentePrueba(renderApp); }
+// Cambios de horario sin enviar: se guardan en el celular para no perderlos si la app se cierra o se recarga sola
+// (13 dic 2026, Alan). Duran 14 días; en modo prueba no se tocan.
+const bKey = () => S.me && !S.prueba ? 'rp_asig_v1_' + S.me.id : null;
+function cargarBorrador() {
+  try {
+    const k = bKey(), x = k && JSON.parse(localStorage.getItem(k) || 'null');
+    if (x && x.d && Date.now() - (x.t || 0) < 14 * 864e5) { S.asigDraft = x.d; S._asigLs = JSON.stringify(x.d); }
+    else { S.asigDraft = {}; S._asigLs = '{}'; if (k) localStorage.removeItem(k); }
+  } catch (e) { }
+}
+function guardarBorrador() {
+  try {
+    const k = bKey(); if (!k) return;
+    const d = Object.fromEntries(Object.entries(S.asigDraft || {}).filter(([, v]) => v && Object.keys(v).length)), v = JSON.stringify(d);
+    if (v === S._asigLs) return; S._asigLs = v;
+    if (v === '{}') localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify({ t: Date.now(), d }));
+  } catch (e) { }
+}
 function renderApp() {
   const root = $('#app');
   // La hoja de permiso se redibuja al tocar: conserva dónde estaba (tira de días y desplazamiento)
