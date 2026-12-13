@@ -249,7 +249,8 @@ service cloud.firestore {
 
     // Salidas que marcó Gerencia, un jefe o Sistemas: la persona ve el aviso y confirma que lo leyó
     match /salidasGer/{id} {
-      allow read: if hasMe() && (resource.data.sid == me().sid || isMgr() || role() == 'sistemas');
+      // La ven la persona, Gerencia, Sistemas, la jefa de Ventas y el jefe del área de esa persona
+      allow read: if hasMe() && (resource.data.sid == me().sid || isAdmin() || role() == 'sistemas' || isJefeVentas() || canGrant(resource.data.sid));
       allow create: if hasMe() && request.resource.data.por == me().sid && canSalida(request.resource.data.sid)
         && request.resource.data.keys().hasOnly(['sid', 'day', 'hm', 'ent', 'por', 'at', 'visto'])
         && request.resource.data.visto == null;
