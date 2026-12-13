@@ -953,3 +953,4 @@ img.e3.big{width:52px;height:52px}
 .prsheet .prch{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
 .prsheet .prch.on{background:#c2187a;color:#fff;border-color:#c2187a}
 .prsheet .prchs small{color:#65676b;font-size:12px}
+.vaccr{cursor:pointer}.vaccr input{width:22px;height:22px;accent-color:#c2185b;flex:none}
