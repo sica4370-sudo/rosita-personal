@@ -231,15 +231,23 @@ function stopListeners() { S.unsub.forEach(f => { try { f(); } catch (e) { } });
 let lastSeenAt = 0;
 function markVisto() { if (!S.me || document.hidden || Date.now() - lastSeenAt < 180e3) return; lastSeenAt = Date.now(); setDoc(D('visto', S.me.id), { at: serverTimestamp() }).catch(() => { lastSeenAt = 0; }); }
 const seenTxt = sid => { const v = (S.visto || {})[sid]; if (!v) return '<span style="color:#9a9a9a">sin conexión registrada aún</span>'; const m = tsMs(v.at), mins = (Date.now() - m) / 60000; return mins < 5 ? '<span style="color:#1a7f37">● en línea</span>' : `visto ${ago(m)}`; };
+// La campanita se relee completa cada vez que alguien vuelve a la app: cada quien borra sus avisos de más de 14 días (una vez por sesión)
+let avisosLimpios = false;
+function limpiarAvisos() {
+  if (avisosLimpios || !S.me) return; const lim = Date.now() - 14 * 864e5, viejos = (S.avisos || []).filter(a => a.at && tsMs(a.at) < lim);
+  avisosLimpios = true; if (!viejos.length) return;
+  const b = writeBatch(db); viejos.slice(0, 400).forEach(a => b.delete(D('avisos', a.id))); b.commit().catch(e => { console.error('limpiar avisos', e); });
+}
 function startListeners() {
   stopListeners();
   const day = nowParts().day; S.listenDay = day;
   markVisto();
   // Última conexión: Gerencia la ve de todos; cada jefe, solo de la gente de su área
-  if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
+  // Gerencia: la última conexión de todos se escucha al abrir la pestaña de equipo (ver liveOn)
+  if (isAdmin()) { S.visto = null; }
   else if (role() === 'jefe') { S.visto = {}; teamGente().forEach(p => S.unsub.push(onSnapshot(D('visto', p.id), s => { if (s.exists()) S.visto[p.id] = s.data(); else delete S.visto[p.id]; rerender(); }, () => { }))); }
   S.unsub.push(onSnapshot(query(C('posts'), orderBy('at', 'desc'), limit(25)), s => { S.posts = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); handleDeep(); }));
-  S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); }, e => console.error('avisos', e)));
+  S.unsub.push(onSnapshot(query(C('avisos'), where('to', '==', S.me.id)), s => { S.avisos = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.at) - tsMs(a.at)); rerender(); appBadge(); limpiarAvisos(); }, e => console.error('avisos', e)));
   S.unsub.push(onSnapshot(C('notes'), s => { S.notes = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }));
   S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; if (!s.metadata.fromCache) healDay(); rerender(); }));
   // El directorio (nombres y fotos) ya se leyó al abrir la app (loadPublic): no se escucha en vivo para no releerlo
@@ -255,8 +263,8 @@ function startListeners() {
   // Marcas de todos: Gerencia, fundadores, Sistemas y la jefa de Ventas; los demás jefes, solo las de su área
   const liveQ = !canSeeLive() ? null : (role() !== 'jefe' || isJefeVentas()) ? query(C('marks'), where('day', 'in', [yday, day]))
     : (ids => ids.length ? query(C('marks'), where('sid', 'in', ids), where('day', 'in', [yday, day])) : null)(teamGente().map(p => p.id).slice(0, 30));
-  if (!liveQ) S.liveMarks = [];
-  if (liveQ) S.unsub.push(onSnapshot(liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }));
+  // Se escucha solo cuando la persona abre la pestaña de equipo (ver liveOn): Inicio no las necesita y son ~180 lecturas cada vez
+  S.liveMarks = []; S.liveQ = liveQ; S.liveOn = false;
   // Visitas a tiendas (quien visita, Gerencia y fundadores): las de los últimos 7 días
   S.visitas = []; S.visOk = false;
   if (canVerVisitas()) S.unsub.push(onSnapshot(query(C('visitas'), where('day', '>=', addDays(day, -7))), s => { S.visitas = s.docs.map(d => ({ id: d.id, ...d.data() })); S.visOk = true; rerender(); }, e => console.error('visitas', e)));
@@ -267,7 +275,7 @@ function startListeners() {
   S.mots = {}; S.motPedidos = new Set();
   if (isAdmin()) S.unsub.push(onSnapshot(query(C('cambiosMot'), where('rest', '>=', from)), s => { s.docs.forEach(d => { S.mots[d.id] = d.data().mot; }); conMot(); rerender(); }, e => console.error('motivos', e)));
   // Cambios de horario (asignación por la jefa de Ventas, aprobación de Gerencia)
-  if (canAsig()) S.unsub.push(onSnapshot(query(C('hcambios'), orderBy('en', 'desc'), limit(80)), s => { S.hcam = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('hcambios', e)));
+  if (canAsig()) S.unsub.push(onSnapshot(query(C('hcambios'), orderBy('en', 'desc'), limit(30)), s => { S.hcam = s.docs.map(d => ({ id: d.id, ...d.data() })); rerender(); }, e => console.error('hcambios', e)));
   // Novedades que ya vio esta persona
   S.novVistas = null;
   S.bienvSeen = null;
@@ -3006,6 +3014,7 @@ function render() {
   const t = S.tab, gt = gestionTabs().length, bc = bellCount();
   const title = { inicio: '', marcar: 'Marcar', equipo: gt ? 'Gestión' : 'Mi tienda', perfil: 'Perfil' }[t];
   const pend = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length + xPendCount();
+  if (t === 'equipo') liveOn();
   const body = { inicio: viewInicio, marcar: viewMarcar, equipo: viewGestion, perfil: viewPerfil }[t]();
   // Conserva la posición de la pantalla en cada actualización (reacciones, datos en vivo, reloj); solo vuelve arriba al cambiar de pestaña
   const sc = $('.sbody') ? $('.sbody').scrollTop : 0, keep = S._keepScroll || S._lastTab === t; S._keepScroll = false; S._lastTab = t;
@@ -3541,6 +3550,13 @@ function arrPub(sid, day, hm, late, st, far) {
   return { st, late: lateCat(late), far: !!far, ...(e ? { e: 1 } : {}) };
 }
 // Hora real de entrada (de /marks) para quien puede verla; si no está a la mano, la del día (registros viejos)
+// Marcas de todo el equipo: se empiezan a escuchar al abrir la pestaña de equipo y siguen hasta cerrar sesión
+function liveOn() {
+  if (S.liveOn || !(S.liveQ || isAdmin())) return; S.liveOn = true;
+  if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
+  if (!S.liveQ) return;
+  S.unsub.push(onSnapshot(S.liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }, e => { console.error('marcas', e); S.liveOn = false; }));
+}
 const entDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === sid && x.day === day && x.type === 'entrada') || (sid === (S.me || {}).id ? (S.myMarks || []).concat(S.myMarksY || []).find(x => x.day === day && x.type === 'entrada') : null); return m ? m.hm : ((((day === nowParts().day ? S.today : (S.pendDays || {})[day]) || {}).arr || {})[sid] || {}).t || ''; };
 const lateDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === sid && x.day === day && x.type === 'entrada'); return m ? (m.late || 0) : null; };
 async function doMark(type, ok) {
