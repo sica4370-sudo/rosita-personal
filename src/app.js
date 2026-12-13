@@ -1,6 +1,6 @@
 import { initializeApp, deleteApp } from 'firebase/app';
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, connectAuthEmulator, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath, getCountFromServer } from 'firebase/firestore';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword as _createUser, signOut, onAuthStateChanged, updatePassword as _updatePassword, connectAuthEmulator, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc as _setDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, addDoc as _addDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch as _writeBatch, serverTimestamp, deleteField, documentId, increment, FieldPath, getCountFromServer } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported as msgSupported } from 'firebase/messaging';
 import { streak, storeStreak, earned, BADGES, COMODINES_MES, COMODIN_MAX, VENTANA } from './rachas.js';
 import qrcode from 'qrcode-generator';
@@ -70,7 +70,7 @@ const ICONS = {
   store: '<path d="M3 9h18l-1.5-5h-15Z"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>'
 };
 const ico = k => `<svg class="i" viewBox="0 0 24 24">${ICONS[k] || ''}</svg>`;
-function toast(t) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2800); }
+function toast(t) { if (S.prueba && Date.now() - pruebaBloq < 4000) t = '🧪 Modo prueba: no se guardó nada'; document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2800); }
 function compress(file, size, q) {
   return new Promise((res, rej) => {
     const r = new FileReader(); r.onerror = rej;
@@ -90,6 +90,31 @@ const S = {
   pick: null, pinbuf: '', zone: 'Todas', q: '', tab: 'inicio', sub: null, sheet: null, busy: false,
   posts: [], notes: {}, today: null, myMarks: [], cambios: [], scope: 'todo', liveMarks: [], unsub: []
 };
+
+/* ===== MODO PRUEBA (solo el Administrador) =====
+   Gerencia ve la app como la vería cada puesto: el menú, las pestañas y los botones cambian según ese puesto.
+   Mientras está activo NO se guarda nada: toda escritura a la base de datos y a las cuentas se bloquea aquí.
+   No hace lecturas nuevas: usa lo que la app de Gerencia ya tiene cargado y lo filtra como lo haría para ese puesto. */
+let ultToque = 0;
+document.addEventListener('pointerdown', () => { ultToque = Date.now(); }, true);
+let pruebaAviso = 0, pruebaBloq = 0;
+const bloqueo = () => {
+  if (Date.now() - ultToque < 4000) pruebaBloq = Date.now();
+  // Solo avisa si la persona tocó algo (las escrituras automáticas se bloquean en silencio)
+  if (Date.now() - ultToque < 4000 && Date.now() - pruebaAviso > 1500) { pruebaAviso = Date.now(); toast('🧪 Modo prueba: no se guardó nada'); }
+  const e = new Error('Modo prueba: no se guarda nada'); e.code = 'modo-prueba'; return Promise.reject(e);
+};
+const setDoc = (...a) => S.prueba ? bloqueo() : _setDoc(...a);
+const updateDoc = (...a) => S.prueba ? bloqueo() : _updateDoc(...a);
+const deleteDoc = (...a) => S.prueba ? bloqueo() : _deleteDoc(...a);
+const addDoc = (...a) => S.prueba ? bloqueo() : _addDoc(...a);
+const updatePassword = (...a) => S.prueba ? bloqueo() : _updatePassword(...a);
+const createUserWithEmailAndPassword = (...a) => S.prueba ? bloqueo() : _createUser(...a);
+function writeBatch(d) {
+  if (!S.prueba) return _writeBatch(d);
+  const b = { set: () => b, update: () => b, delete: () => b, commit: bloqueo };
+  return b;
+}
 const RECENT_KEY = 'rp_recent';
 const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; } };
 const pushRecent = sid => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([sid, ...recent().filter(x => x !== sid)].slice(0, 4))); } catch (e) { } };
@@ -243,6 +268,8 @@ function limpiarAvisos() {
   const b = writeBatch(db); viejos.slice(0, 400).forEach(a => b.delete(D('avisos', a.id))); b.commit().catch(e => { console.error('limpiar avisos', e); });
 }
 function startListeners() {
+  // Si se vuelven a abrir las escuchas (cambio de día), se sale del modo prueba para escuchar como la persona real
+  if (S.prueba) { S.me = S.prueba.real; S.prueba = null; delete S.staff[PR_FAKE]; }
   stopListeners();
   const day = nowParts().day; S.listenDay = day;
   markVisto();
@@ -1217,10 +1244,77 @@ function viewPerfil() {
     <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button><button class="wide ghost" data-bvver style="margin-top:8px">🌷 Ver la bienvenida de Rosita</button>
     <div class="h3">Avisos al celular</div>${pushState() === 'granted' ? '<div class="note" style="margin-top:0">🔔 Activados en este celular. Te avisamos de comentarios, menciones, reconocimientos, anuncios y Rosita Noticias.</div>' : pushCard(true) || '<div class="note" style="margin-top:0">Este navegador no permite avisos.</div>'}
     <button class="wide ghost" data-prof="${u.id}" style="margin-top:8px">Ver mi perfil como lo ven los demás</button>
+    ${puedePrueba() && !S.prueba ? `<div class="h3">Modo prueba</div><button class="wide ghost" data-prueba>🧪 Ver la app como otro puesto</button>` : ''}
     <div class="h3">Cuenta</div>
     <button class="wide ghost" data-pinchg>Cambiar mi PIN</button>
     <button class="wide ghost" data-logout style="margin-top:8px">Cerrar sesión</button>
     ${firma('pfirma')}</div>`;
+}
+
+/* ===== MODO PRUEBA: ver la app como cada puesto ===== */
+const yoReal = () => S.prueba ? S.prueba.real : S.me;
+// Solo el Administrador (no la administradora de planilla ni otros de Gerencia)
+const puedePrueba = () => { const r = yoReal(); return !!r && r.role === 'admin' && ptoOf(r) === 'administrador'; };
+const PR_FAKE = '__prueba';
+const PR_ORDEN = ['asesora', 'marsab', 'encargada', 'oficina', 'auxiliar', 'contadora', 'jventas', 'jmercadeo', 'joperaciones', 'sistemas', 'planilla', 'fundador'];
+const prGente = k => Object.values(S.staff).filter(p => p.id !== PR_FAKE && p.active !== false && p.id !== yoReal().id && ptoOf(p) === k).sort((a, b) => a.n.localeCompare(b.n));
+function entrarPrueba(sid, k) {
+  if (!puedePrueba()) return;
+  const real = yoReal();
+  delete S.staff[PR_FAKE];
+  let base = sid && S.staff[sid];
+  if (!base) {
+    // Nadie tiene ese puesto: se arma una persona de ejemplo con lo que el puesto fija
+    const P = PUESTOS[k], tienda = ptoDeTienda(k) ? (Object.values(S.stores).find(x => x.id !== 'of' && x.id !== 'ol') || {}).id || 'of' : 'of';
+    base = { id: PR_FAKE, n: `Prueba ${P.l}`, puesto: P.l, pto: k, role: P.role, dept: P.dept || 'gerencia', store: tienda, horario: suggestHor(tienda), descanso: -1, medios: [], active: true };
+    S.staff[PR_FAKE] = base;
+  }
+  S.prueba = { real, k: k || ptoOf(base), sid: base.id };
+  S.me = { ...base, perfilOk: true, pinTemp: false, photo: (S.dir.find(x => x.id === base.id) || {}).photo };
+  S.tab = 'inicio'; S.sub = null; S.sheet = null; render();
+}
+function salirPrueba() {
+  if (!S.prueba) return;
+  S.me = S.prueba.real; S.prueba = null; delete S.staff[PR_FAKE];
+  S.tab = 'perfil'; S.sub = null; S.sheet = null; render();
+}
+// Lo que ya cargó Gerencia, recortado a lo que la app le muestra a ese puesto (mismas condiciones que startListeners)
+function pruebaDatos() {
+  const day = nowParts().day, yday = addDays(day, -1), me = S.me.id, team = new Set(teamGente().map(p => p.id));
+  const todas = isAdmin() || role() === 'sistemas' || isJefeVentas();
+  const marks = (S.liveMarks || []).filter(m => m.sid === me);
+  return {
+    avisos: [], salGer: [], novVistas: Object.fromEntries(NOVEDADES.map(n => [n.id, 1])), bienvSeen: '9999-12-31',
+    myMarks: marks.filter(m => m.day === day), myMarksY: marks.filter(m => m.day === yday), myMarksOk: true,
+    extras: isAdmin() ? S.extras : (S.extras || []).filter(x => x.sid === me),
+    hcam: canAsig() ? S.hcam : [], pinReqs: canUsers() ? S.pinReqs : [], gcal: isAdmin() ? S.gcal : null,
+    visitas: canVerVisitas() ? S.visitas : [],
+    liveMarks: !canSeeLive() ? [] : (role() !== 'jefe' || isJefeVentas()) ? S.liveMarks : (S.liveMarks || []).filter(m => team.has(m.sid)),
+    salDadas: !canSal() ? [] : todas ? S.salDadas : (S.salDadas || []).filter(x => team.has(x.sid)),
+    pendDays: canSal() ? S.pendDays : {},
+    visto: isAdmin() ? S.visto : role() === 'jefe' ? Object.fromEntries(Object.entries(S.visto || {}).filter(([k]) => team.has(k))) : undefined
+  };
+}
+// Dibuja la pantalla con los datos recortados y los devuelve como estaban (las escuchas de Gerencia siguen igual)
+function conLentePrueba(fn) {
+  if (!S.prueba || !S.me) return fn();
+  const F = pruebaDatos(), antes = {};
+  for (const k in F) { antes[k] = S[k]; S[k] = F[k]; }
+  try { return fn(); } finally { for (const k in F) { if (S[k] === F[k]) S[k] = antes[k]; } }
+}
+const pruebaBarra = () => S.prueba ? `<div class="prbar"><span>🧪</span><div><b>Viendo como ${esc(first(S.me.n))} · ${esc(PUESTOS[S.prueba.k] ? PUESTOS[S.prueba.k].l : '')}</b><small>Solo para ver · no se guarda nada</small></div><button data-prcambiar>Cambiar</button><button data-prsalir>Salir</button></div>` : '';
+function pruebaSheet() {
+  const act = S.prueba ? S.prueba.k : null;
+  const fila = k => {
+    const P = PUESTOS[k], g = prGente(k), sel = act === k;
+    const chips = g.length ? g.slice(0, 12).map(p => `<button class="prch${S.prueba && S.prueba.sid === p.id ? ' on' : ''}" data-prsid="${p.id}" data-prk="${k}">${esc(first(p.n))}</button>`).join('') + (g.length > 12 ? `<small>y ${g.length - 12} más</small>` : '')
+      : `<button class="prch" data-prk="${k}" data-prsid="">Persona de ejemplo</button>`;
+    return `<div class="prrow${sel ? ' on' : ''}"><div class="prh"><b>${esc(P.l)}</b><small>${esc((ROLES[P.role] || {}).l || '')}${P.dept ? ' · ' + esc(DEPTS[P.dept] || P.dept) : ''} · ${g.length} ${g.length === 1 ? 'persona' : 'personas'}</small></div><div class="prchs">${chips}</div></div>`;
+  };
+  return sheetWrap(`<h4>🧪 Modo prueba</h4><div class="sub">Elige un puesto y una persona para ver la app como la ve. Mientras esté activo no se guarda nada (marcar, aprobar, publicar y demás quedan bloqueados).</div>
+  ${PR_ORDEN.filter(k => PUESTOS[k]).map(fila).join('')}
+  <div class="note">Usa lo que tu app ya tiene cargado, sin lecturas extra. Por eso algunas pantallas pueden verse más completas que lo que ese puesto realmente puede leer (por ejemplo, su campana de avisos sale vacía y sus marcas de hoy solo aparecen si abriste antes En vivo).</div>
+  ${S.prueba ? '<button class="wide" data-prsalir>Salir del modo prueba</button>' : ''}<button class="wide ghost" data-close>Cerrar</button>`, 'prsheet');
 }
 
 /* ===== PLANILLA Y CONTROL DE PERSONAL =====
@@ -2389,7 +2483,7 @@ function conMot() {
   const me = S.me.id, jefe = role() === 'jefe' && S.me.dept;
   for (const c of S.cambios || []) {
     if (!c.mot && (S.mots || {})[c.id]) { c.mot = S.mots[c.id]; continue; }
-    if (c.mot || isAdmin() || !S.motPedidos || S.motPedidos.has(c.id)) continue;
+    if (c.mot || isAdmin() || S.prueba || !S.motPedidos || S.motPedidos.has(c.id)) continue;
     // Igual que la regla de cambiosMot: la persona, su compañera, quien lo registró y los jefes de su área
     if (!(c.sid === me || c.con === me || c.by === me || (jefe && (c.dept || '') === S.me.dept))) continue;
     S.motPedidos.add(c.id);
@@ -2747,6 +2841,7 @@ const sheetWrap = (inner, cls = '') => `<div class="sheet-bg" data-bgclose><div 
 const opt = (v, l, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
 function sheetHtml() {
   const sh = S.sheet; if (!sh) return '';
+  if (sh.kind === 'prueba') return pruebaSheet();
   if (sh.kind === 'coms') return comsSheet(sh);
   if (sh.kind === 'viscod') return visCodSheet(sh);
   if (sh.kind === 'visnueva') return visNuevaSheet(sh);
@@ -3088,7 +3183,8 @@ async function savePermiso() {
 }
 
 /* ================== RENDER ================== */
-function render() {
+function render() { return conLentePrueba(renderApp); }
+function renderApp() {
   const root = $('#app');
   // La hoja de permiso se redibuja al tocar: conserva dónde estaba (tira de días y desplazamiento)
   const pk = $('.sheet.perm') ? [$('.sheet.perm').scrollTop, ($('.pdias') || {}).scrollLeft || 0] : null;
@@ -3114,11 +3210,12 @@ function render() {
   const body = { inicio: viewInicio, marcar: viewMarcar, equipo: viewGestion, perfil: viewPerfil }[t]();
   // Conserva la posición de la pantalla en cada actualización (reacciones, datos en vivo, reloj); solo vuelve arriba al cambiar de pestaña
   const sc = $('.sbody') ? $('.sbody').scrollTop : 0, keep = S._keepScroll || S._lastTab === t; S._keepScroll = false; S._lastTab = t;
-  root.innerHTML = `<div class="topbar">${t === 'inicio' ? `<div class="wordmark"><span class="rlmark"></span><span>rosita</span></div>` : `<div class="ttl">${title}</div>`}<div class="sp"></div>${pend ? `<button class="tbi" data-tab="equipo">${ico('cal')}<i>${pend}</i></button>` : ''}<button class="tbi" data-bell title="Notificaciones">${ico('bell')}${bc ? `<i>${bc > 9 ? '9+' : bc}</i>` : ''}</button></div>
+  root.innerHTML = pruebaBarra() + `<div class="topbar">${t === 'inicio' ? `<div class="wordmark"><span class="rlmark"></span><span>rosita</span></div>` : `<div class="ttl">${title}</div>`}<div class="sp"></div>${pend ? `<button class="tbi" data-tab="equipo">${ico('cal')}<i>${pend}</i></button>` : ''}<button class="tbi" data-bell title="Notificaciones">${ico('bell')}${bc ? `<i>${bc > 9 ? '9+' : bc}</i>` : ''}</button></div>
   <div class="body sbody${t === 'equipo' ? ' gest' : ''}">${body}</div>
   <nav class="bnav"><button data-tab="inicio" class="${t === 'inicio' ? 'on' : ''}">${ico('home')}</button><button data-tab="equipo" class="${t === 'equipo' ? 'on' : ''}">${ico('users')}${pend ? `<i>${pend}</i>` : ''}</button>
   ${isSup() ? `<button data-crear class="mark">${ico('plus')}</button>` : `<button data-tab="marcar" class="mark ${['trabajando', 'extra'].includes(myState()) ? 'working' : ''}">${ico(myState() === 'fuera' ? 'in' : myState() === 'salio' ? 'check' : 'clock')}</button>`}
   <button data-tab="perfil" class="pfnav ${t === 'perfil' ? 'on' : ''}">${av(S.me)}</button></nav>` + sheetHtml();
+  root.classList.toggle('prueba', !!S.prueba);
   root.classList.toggle('gwide', t === 'equipo' && gt > 0); root.classList.toggle('wplan', t === 'equipo' && S.sub === 'planilla');
   if (keep && $('.sbody')) $('.sbody').scrollTop = sc;
   if (!S.sheet) observeSeen();
@@ -3648,8 +3745,9 @@ function arrPub(sid, day, hm, late, st, far) {
 // Hora real de entrada (de /marks) para quien puede verla; si no está a la mano, la del día (registros viejos)
 // Marcas de todo el equipo: se empiezan a escuchar al abrir la pestaña de equipo y siguen hasta cerrar sesión
 function liveOn() {
-  if (S.liveOn || !(S.liveQ || isAdmin())) return; S.liveOn = true;
-  if (isAdmin()) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
+  const adm = (yoReal() || {}).role === 'admin';
+  if (S.liveOn || !(S.liveQ || adm)) return; S.liveOn = true;
+  if (adm) S.unsub.push(onSnapshot(C('visto'), s => { S.visto = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); rerender(); }, () => { S.visto = null; }));
   if (!S.liveQ) return;
   S.unsub.push(onSnapshot(S.liveQ, s => { S.liveMarks = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at)); rerender(); }, e => { console.error('marcas', e); S.liveOn = false; }));
 }
@@ -3990,6 +4088,9 @@ document.addEventListener('click', async e => {
   const d = t.dataset;
   if (d.bgclose !== undefined || d.close !== undefined) { S.sheet = null; S._keepScroll = true; render(); return; }
   if (d.about !== undefined) { S.sheet = { kind: 'about' }; render(); return; }
+  if (d.prueba !== undefined || d.prcambiar !== undefined) { if (puedePrueba()) { S.sheet = { kind: 'prueba' }; render(); } return; }
+  if (d.prsalir !== undefined) { salirPrueba(); return; }
+  if (d.prk !== undefined) { entrarPrueba(d.prsid, d.prk); return; }
   if (S.sheet && S.sheet.kind === 'bienv' && bienvJuego(d, t)) return;
   if (d.bvi !== undefined) { S.sheet.i = +d.bvi; render(); const el = document.querySelector('.sheet.bv'); if (el) el.scrollTop = 0; return; }
   if (d.bvfin !== undefined) { bienvMarcar(); S.sheet = null; render(); return; }
@@ -4031,7 +4132,7 @@ document.addEventListener('click', async e => {
   if (d.avok !== undefined) { const v = ($('#av_tx') || {}).value || ''; S.sheet = null; return doMark('salida', v.trim() || ' '); }
   if (d.xyes !== undefined) { S.sheet = null; return doMark('extra'); }
   if (d.xnormal !== undefined) { S.sheet = null; return doMark('entrada', true); }
-  if (d.logout !== undefined) { await pushForget(); stopListeners(); await signOut(auth); S.tab = 'inicio'; return; }
+  if (d.logout !== undefined) { if (S.prueba) { salirPrueba(); return; } await pushForget(); stopListeners(); await signOut(auth); S.tab = 'inicio'; return; }
   if (d.pinchg !== undefined) { S.sheet = { kind: 'pin' }; render(); return; }
   if (d.pinsave !== undefined) {
     const o = $('#p_old').value, n = $('#p_new').value, n2 = $('#p_new2').value;
