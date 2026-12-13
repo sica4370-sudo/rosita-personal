@@ -1644,7 +1644,10 @@ async function teamGuardar() {
 const ONB_PASOS = () => [...(S.me.pinTemp ? ['pin'] : []), ...(S.me.perfilOk || S.me.role === 'admin' ? [] : ['foto', 'datos', 'yo'])];
 const needsOnb = () => !!S.me && (!!S.me.pinTemp || (!S.me.perfilOk && S.me.role !== 'admin'));
 const onbWrap = inner => `<div class="sheet-bg"><div class="sheet tall onb" style="max-height:94%;overflow:auto">${inner}</div></div>`;
-const telOk = t => /^\+?[\d\s-]{8,15}$/.test(t || '');
+const telOk = t => /^\d{8}$|^\+\d{8,15}$/.test((t || '').replace(/\s/g, ''));
+// Celular como lo llena el iPhone o la persona: quita espacios, guiones, paréntesis y el +502 de Guatemala → "5555 1234"
+const celLimpio = t => { const raw = String(t || '').trim(), d = raw.replace(/\D/g, ''), gt = d.length === 11 && d.startsWith('502') ? d.slice(3) : d.length === 8 ? d : null;
+  return gt ? `${gt.slice(0, 4)} ${gt.slice(4)}` : d.length >= 8 && d.length <= 15 ? '+' + d : raw; };
 function onbSheet(sh) {
   // Al editar mis datos desde el perfil se muestran solo esos pasos (aunque el perfil ya esté completo)
   const pasos = sh.edit ? ['datos', 'yo'] : ONB_PASOS(), i = Math.min(sh.i || 0, pasos.length - 1), paso = pasos[i], f = sh.f || {};
@@ -1666,7 +1669,8 @@ function onbSheet(sh) {
     <label class="lbl">Tu nombre completo</label><input id="o_nc" class="fin" autocomplete="name" value="${esc(f.nc ?? (S.me.nc || ''))}" placeholder="Nombres y apellidos, como en tu DPI">
     <div class="rsmall" style="margin:-4px 0 8px">Se usa en la planilla. En la app te seguimos viendo como <b>${esc(S.me.n)}</b>.</div>
     <label class="lbl">Tu celular / WhatsApp</label><input id="o_cel" class="fin" type="tel" inputmode="tel" value="${esc(f.cel || '')}" placeholder="Ej.: 5555 1234">
-    <label class="lbl">Tu cumpleaños</label><input id="o_cum" class="fin" type="date" value="${esc(f.cum || (S.me.cumple ? '2000-' + S.me.cumple : ''))}">
+    <label class="lbl">Tu cumpleaños</label>${(() => { const c = (f.cum || (S.me.cumple ? '2000-' + S.me.cumple : '')).slice(5).split('-'), cm = Number(c[0]) || 0, cd = Number(c[1]) || 0;
+      return `<div class="cumsel"><select id="o_cumd" class="fin"><option value="">Día</option>${Array.from({ length: 31 }, (_, k) => `<option value="${k + 1}" ${cd === k + 1 ? 'selected' : ''}>${k + 1}</option>`).join('')}</select><select id="o_cumm" class="fin"><option value="">Mes</option>${MESES_PL.map((m, k) => `<option value="${k + 1}" ${cm === k + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div>`; })()}
     <div class="rsmall" style="margin:-4px 0 8px">Solo usamos el día y el mes, para felicitarte en la app 🎂</div>
     ${err}
     <button class="wide" data-onbdatos>Siguiente</button>`;
@@ -1710,11 +1714,16 @@ async function onbPin() {
     render();
   }
 }
+// Muestra el error a la vista (en el iPhone el teclado o el scroll lo tapaban)
+const onbErrVer = () => { render(); const e = $('.onb .err'); if (e) e.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 function onbDatos() {
-  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: $('#o_cel').value.trim(), cum: $('#o_cum').value };
-  if (f.nc.split(' ').filter(Boolean).length < 2 || f.nc.length > 80) { sh.err = 'Escribe tu nombre completo: nombres y apellidos'; return render(); }
-  if (!telOk(f.cel)) { sh.err = 'Escribe tu número de celular (8 números)'; return render(); }
-  if (!f.cum) { sh.err = 'Escoge tu fecha de cumpleaños'; return render(); }
+  // Día y mes con listas (el selector de fecha del iPhone se quedaba vacío) y celular en cualquier formato (+502, guiones, paréntesis)
+  const cd = Number($('#o_cumd').value) || 0, cm = Number($('#o_cumm').value) || 0;
+  const sh = S.sheet, f = sh.f = { ...(sh.f || {}), nc: $('#o_nc').value.trim().replace(/\s+/g, ' '), cel: celLimpio($('#o_cel').value), cum: cd && cm ? `2000-${String(cm).padStart(2, '0')}-${String(cd).padStart(2, '0')}` : '' };
+  if (f.nc.split(' ').filter(Boolean).length < 2 || f.nc.length > 80) { sh.err = 'Escribe tu nombre completo: nombres y apellidos'; return onbErrVer(); }
+  if (!telOk(f.cel)) { sh.err = 'Escribe tu número de celular (8 números)'; return onbErrVer(); }
+  if (!f.cum) { sh.err = 'Escoge el día y el mes de tu cumpleaños'; return onbErrVer(); }
+  if (cd > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][cm - 1]) { sh.err = `${MESES_PL[cm - 1]} no tiene ${cd} días`; return onbErrVer(); }
   sh.err = null; sh.i = (sh.i || 0) + 1; render();
 }
 async function onbFin() {
@@ -1728,7 +1737,7 @@ async function onbFin() {
     await b.commit();
     Object.assign(S.me, { cumple, nc: f.nc, perfilOk: true, pinTemp: false }); if (S.staff[sid]) S.staff[sid].nc = f.nc; S.notes[sid] = { ...(S.notes[sid] || {}), bio: f.bio, gustos: f.gus };
     S.busy = false; S.sheet = null; render(); toast(sh.edit ? 'Tus datos se actualizaron ✓' : `¡Listo, ${first(S.me.n)}! Ya estás en Rosita 🌷`);
-  } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar. Revisa tu internet e intenta otra vez.'; render(); }
+  } catch (e) { console.error(e); S.busy = false; sh.err = e.code === 'permission-denied' ? 'No se pudo guardar (permiso). Avísale a Gerencia.' : `No se pudo guardar (${e.code || 'sin internet'}). Revisa tu internet e intenta otra vez.`; onbErrVer(); }
 }
 // Datos privados en el perfil (celular para Gerencia, jefe y Planilla; emergencia solo Gerencia)
 async function loadFicha(sid) {
