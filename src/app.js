@@ -1162,7 +1162,7 @@ function viewInicio() {
 function viewMarcar() {
   const u = S.me, hor = myHor();
   let h = `<div class="hwrap" style="padding-top:14px">${heroCard()}</div><div style="padding:0 16px">`;
-  h += `<div class="h3">Mi día <span>${niceDate(nowParts().day)}${practica() ? ' · 🧪 práctica' : ''}</span></div><ul class="tl">${S.myMarks.length ? S.myMarks.map(m => `<li style="flex-wrap:wrap"><span class="tm">${m.hm}</span><span style="flex:1">${m.por ? `🔵 Salida · la marcó ${esc(first(dirP(m.por).n || 'Gerencia'))}` : { entrada: '🟢 Entrada', almuerzo: '🍽️ Salió a almorzar', regreso: '↩️ Regresó de almuerzo', salida: '🔵 Salida', extra: '🌙 Inició horas extra', extrafin: '✅ Terminó horas extra' }[m.type]}</span>${m.avance && m.avance.trim() ? `<small style="display:block;width:100%;color:#65676b;padding-left:52px">📝 ${esc(m.avance)}</small>` : ''}${m.type === 'extrafin' && m.extraMin != null ? `<span class="fl ok">${hmin(m.extraMin)}</span>` : ''}${m.fh ? '<span class="fl amb">fuera de horario</span>' : ''}${m.gps && m.gps.inside === false ? '<span class="fl amb">fuera de sitio</span>' : m.late ? `<span class="fl warn">+${m.late} min</span>` : m.type === 'entrada' && fixedIn(horP(u)) ? '<span class="fl ok">a tiempo</span>' : ''}</li>`).join('') : '<li class="empty">Todavía no marcaste hoy.</li>'}</ul>`;
+  h += `<div class="h3">Mi día <span>${niceDate(nowParts().day)}${practica() ? ' · 🧪 práctica' : ''}</span></div><ul class="tl">${S.myMarks.length ? S.myMarks.map(m => `<li style="flex-wrap:wrap"><span class="tm">${m.hm}</span><span style="flex:1">${m.por ? `🔵 Salida · la marcó ${esc(first(dirP(m.por).n || 'Gerencia'))}` : { entrada: '🟢 Entrada', almuerzo: '🍽️ Salió a almorzar', regreso: '↩️ Regresó de almuerzo', salida: '🔵 Salida', extra: '🌙 Inició horas extra', extrafin: '✅ Terminó horas extra' }[m.type]}</span>${m.avance && m.avance.trim() ? `<small style="display:block;width:100%;color:#65676b;padding-left:52px">📝 ${esc(m.avance)}</small>` : ''}${m.type === 'extrafin' && m.extraMin != null ? `<span class="fl ok">${hmin(m.extraMin)}</span>` : ''}${m.gps && m.gps.inside === false ? '<span class="fl amb">fuera de sitio</span>' : m.late ? `<span class="fl warn">+${m.late} min</span>` : m.type === 'entrada' && fixedIn(horP(u)) ? '<span class="fl ok">a tiempo</span>' : ''}</li>`).join('') : '<li class="empty">Todavía no marcaste hoy.</li>'}</ul>`;
   h += `<div class="h3">Mi horario</div><div class="note" style="margin-top:0">${hor && hor.temporal ? '<b>Solo entrada y salida</b><br>Mientras se asignan los horarios, no tienes hora fija: marca tu entrada al llegar y tu salida al irte.' : hor && hor.asig ? miAsigTxt(u, hor) : hor && hor.flex ? `<b>${esc(hor.n)}</b> · horario flexible<br>${hor.flexIni ? `Entrada fija a las <b>${hor.ini}</b> (tolerancia ${hor.tol ?? 5} min). Salida libre y días variados.` : 'Sin hora ni días fijos: marca cuando empieces y cuando termines.'}` : hor ? `<b>${esc(hor.n)}</b> · ${hor.ini}–${hor.fin}${LUNCH_ON && hor.lunch ? ` · almuerzo ${hor.lunch} min` : ''}<br>Días: ${hor.dias.map(d => DIAS_C[d]).join(', ')}${medioTxt(u) ? `<br>${medioTxt(u)}` : ''}<br>Descanso: <b>${u.descanso >= 0 ? DIAS[u.descanso] : 'según horario'}</b>` : 'Sin horario asignado'}</div>`;
   const mEsp = S.cambios.filter(c => c.tipo === 'especial' && c.estado === 'aprobado' && c.sid === u.id && c.rest >= nowParts().day).sort((a, b) => a.rest.localeCompare(b.rest));
   if (mEsp.length) h += `<div class="h3">⭐ Mis días especiales</div><div class="note mias" style="margin-top:0">${mEsp.map(c => `<div class="esp"><span>${niceDate(c.rest)}</span><b>${rango(c)}</b></div>`).join('')}</div>`;
@@ -2483,11 +2483,23 @@ function sinSalidaHoy(sid) {
 // Constancia de la salida que dio otra persona (para mostrarla en En vivo)
 const salDada = (sid, day) => (S.salDadas || []).find(x => x.sid === sid && x.day === day);
 function salPendBlock() {
-  const xs = salidasPend(), dadas = (S.salDadas || []).slice(0, 8);
-  let h = '';
-  if (xs.length) h += `<div class="h3" style="margin-top:0">⚠️ Salidas sin marcar <span>${xs.length}</span></div><div class="lcard">` + xs.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${x.day === nowParts().day ? 'Hoy' : esc(niceDate(x.day))}${x.ent ? ` · entró ${x.ent}` : ' · marcó entrada'}${x.fin ? ` · salía ${x.fin}` : ''}</small></div><button class="st y" style="border:0;cursor:pointer" data-darsal="${x.sid}|${x.day}">Dar salida</button></div>`).join('') + `</div>`;
-  if (dadas.length) h += `<div class="h3"${xs.length ? '' : ' style="margin-top:0"'}>🔵 Salidas que se dieron <span>7 días</span></div><div class="lcard">` + dadas.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${esc(niceDate(x.day))} · salida ${x.hm} · ${x.por === S.me.id ? 'la diste tú' : `la dio ${esc(first(dirP(x.por).n))}`}</small></div>${x.visto ? `<span class="st g">✓ visto ${ago(tsMs(x.visto))}</span>` : '<span class="st p">aún no lo ve</span>'}</div>`).join('') + `</div>`;
-  return h;
+  const xs = salidasPend();
+  if (!xs.length) return '';
+  return `<div class="vvsec w"><div class="vvh"><b>⚠️ Salidas sin marcar</b><span>${xs.length}</span></div><div class="vvsub">Entraron y no marcaron su salida. Toca <b>Dar salida</b> para registrarla.</div>` + xs.map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>${x.day === nowParts().day ? 'Hoy' : esc(niceDate(x.day))}${x.ent ? ` · entró ${x.ent}` : ' · marcó entrada'}${x.fin ? ` · salía ${x.fin}` : ''}</small></div><button class="st y" style="border:0;cursor:pointer" data-darsal="${x.sid}|${x.day}">Dar salida</button></div>`).join('') + `</div>`;
+}
+// Salidas que dieron los jefes (7 días): plegadas al final de En vivo, agrupadas por día
+function salDadasBlock() {
+  const xs = S.salDadas || []; if (!xs.length) return '';
+  const sinVer = xs.filter(x => !x.visto).length, on = !!S.vivoSalAb, hoy = nowParts().day, ayer = addDays(hoy, -1);
+  let h = `<div class="vvfold${on ? ' on' : ''}"><button data-vivosal><span class="vvic">🔵</span><span style="flex:1;min-width:0"><b>Salidas que marcaron los jefes</b><small>${xs.length} en los últimos 7 días${sinVer ? ` · ${sinVer} aún no ${sinVer === 1 ? 'lo ha visto' : 'lo han visto'}` : ' · todas ya lo vieron'}</small></span><i>${on ? '▴' : '▾'}</i></button>`;
+  if (on) {
+    h += `<div class="vvsub" style="padding:0 12px 8px">Cuando alguien no marca su salida, su jefe la marca por ella y a ella le llega un aviso. Aquí ves si ya lo vio.</div>`;
+    const dias = [...new Set(xs.map(x => x.day))].sort().reverse();
+    for (const d of dias) {
+      h += `<div class="vvday">${d === hoy ? 'Hoy' : d === ayer ? 'Ayer' : esc(niceDate(d))}</div>` + xs.filter(x => x.day === d).sort((a, b) => (a.hm || '').localeCompare(b.hm || '')).map(x => `<div class="lrow">${av(dirP(x.sid))}<div style="flex:1;min-width:0"><b>${esc(dirP(x.sid).n)}</b><small>salida ${x.hm} · ${x.por === S.me.id ? 'la marcaste tú' : `la marcó ${esc(first(dirP(x.por).n))}`}</small></div>${x.visto ? `<span class="st g">✓ ya lo vio</span>` : '<span class="st p">aún no lo ve</span>'}</div>`).join('');
+    }
+  }
+  return h + `</div>`;
 }
 function darSalSheet(sh) {
   const p = dirP(sh.sid), n = (S.salGer || []).length;
@@ -2580,38 +2592,54 @@ async function salGerOk() {
   try { const b = writeBatch(db); pend.forEach(x => b.update(D('salidasGer', x.id), { visto: serverTimestamp() })); pend.forEach(x => SAL_OK.add(x.id)); await b.commit(); pend.forEach(x => SAL_OK.add(x.id)); S.busy = false; S.sheet = null; render(); toast('¡Gracias! Hoy no se te olvida 🔵'); }
   catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar. Revisa tu internet.'); }
 }
+// En vivo (dic 2026): resumen arriba con filtros, lo que hay que resolver, cada tienda ordenada y las salidas dadas plegadas al final
+const VIVO_F = [['', 'Todos'], ['trab', 'Trabajando'], ['falta', 'Faltan'], ['tarde', 'Tarde'], ['sal', 'Ya salieron'], ['desc', 'Descansan']];
 function viewLive() {
-  const day = nowParts().day, T = S.today || {}, arr = T.arr || {}, out = T.out || {}, lunch = T.lunch || {};
+  const day = nowParts().day, T = S.today || {}, arr = T.arr || {}, out = T.out || {}, lunch = T.lunch || {}, npm = nowParts().min;
   // Cada jefe ve solo a la gente de su área (la jefa de Ventas, a todas las tiendas)
   const ppl = Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && (role() !== 'jefe' || canGrant(p.id) || (isJefeVentas() && p.dept === 'ventas')));
   const exp = ppl.filter(p => expected(p, day, arr));
-  const pres = exp.filter(p => arr[p.id]), late = exp.filter(p => arr[p.id] && arr[p.id].late > 0), npm = nowParts().min;
   const miss = exp.filter(p => { const h = horDe(p, day); return !arr[p.id] && h && !h.flex && npm > toMin(h.ini) + (h.tol || 5); });
-  let h = canSal() ? salPendBlock() : '';
-  const nSal = Object.keys(arr).filter(sid => out[sid]).length;
-  h += `<div class="kpis2"><div><b>${pres.length}/${exp.length}</b><span>llegaron</span></div>${canSal() ? `<div><b>${nSal}</b><span>salieron</span></div>` : ''}<div class="w"><b>${late.length}</b><span>tarde</span></div><div class="w"><b>${miss.length}</b><span>sin marcar</span></div><div><b>${ppl.length - exp.length}</b><span>descansan</span></div></div>`;
+  // Estado de cada persona: desc (descansa/permiso), sal (ya salió), trab (está trabajando), falta (ya pasó su hora y no llega), esp (aún no es su hora)
+  const est = p => !worksOn(p, horP(p), day, S.cambios) ? 'desc' : out[p.id] ? 'sal' : arr[p.id] ? 'trab' : miss.includes(p) ? 'falta' : 'esp';
+  const n = { trab: 0, falta: 0, tarde: 0, sal: 0, desc: 0 };
+  ppl.forEach(p => { const k = est(p); if (n[k] != null) n[k]++; if (arr[p.id] && arr[p.id].late > 0) n.tarde++; });
+  const f = S.vivoF || '', pasa = p => !f || (f === 'tarde' ? !!(arr[p.id] && arr[p.id].late > 0) : est(p) === f);
+  const pres = exp.filter(p => arr[p.id]).length, pct = exp.length ? Math.round(pres * 100 / exp.length) : 0;
+  let h = `<div class="vvres"><div class="vvtop"><div><b>${pres}</b><span> de ${exp.length} llegaron hoy</span></div><small>${esc(diaLargo(day))} · ${hm12(nowParts().hm)}</small></div><div class="vvbar"><i style="width:${pct}%"></i></div>
+  <div class="vvf">${VIVO_F.map(([k, l]) => { const c = k ? n[k] : null; return `<button data-vivof="${k}" class="${f === k ? 'on' : ''}${k === 'falta' && c ? ' w' : ''}${k === 'tarde' && c ? ' a' : ''}">${l}${c != null ? ` <em>${c}</em>` : ''}</button>`; }).join('')}</div></div>`;
+  if (canSal() && !f) h += salPendBlock();
+  const ORD = { falta: 0, trab: 1, esp: 2, sal: 3, desc: 4 };
   const stores = Object.values(S.stores).sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  let algo = false;
   for (const st of stores) {
     const team = ppl.filter(p => p.store === st.id); if (!team.length) continue;
-    h += `<div class="h3">${esc(st.n)} <span>${team.filter(p => arr[p.id]).length}/${team.filter(p => expected(p, day, arr)).length}</span></div><div class="lcard">`;
-    for (const p of team) {
+    const vis = team.filter(pasa).sort((a, b) => ORD[est(a)] - ORD[est(b)] || a.n.localeCompare(b.n)); if (!vis.length) continue;
+    algo = true;
+    // Sin filtro, las que descansan van juntas en una sola línea al final de su tienda
+    const lista = f ? vis : vis.filter(p => est(p) !== 'desc'), descansan = f ? [] : vis.filter(p => est(p) === 'desc');
+    h += `<div class="vvsec"><div class="vvh"><b>${esc(st.n)}</b><span>${team.filter(p => arr[p.id]).length}/${team.filter(p => expected(p, day, arr)).length} llegaron</span></div>`;
+    for (const p of lista) {
       const w = worksOn(p, horP(p), day, S.cambios), a = arr[p.id], hor = horDe(p, day);
       const pm = (S.liveMarks || []).filter(m => m.sid === p.id), xo = openExtra(pm), xm = extraMin(pm, day);
       let chip;
       if (!w) { const r = restReason(p, hor, day, S.cambios); chip = `<span class="st p">${r.k === 'permiso' ? '📝 permiso' : r.k === 'cambio' ? '🔁 descanso movido' : 'descansa'}</span>`; }
-      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a && entDe(p.id, day) ? `${entDe(p.id, day)} → ` : ''}salió ${out[p.id]}${pm.some(m => m.day === day && m.fh) ? ' · 🕐 fuera de horario' : ''}${sd ? ` · la dio ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
+      else if (out[p.id]) { const sd = salDada(p.id, day); chip = `<span class="st b">${a && entDe(p.id, day) ? `${entDe(p.id, day)} → ` : ''}salió ${out[p.id]}${sd ? ` · la marcó ${sd.por === S.me.id ? 'tú' : esc(first(dirP(sd.por).n))}` : ''}</span>`; }
       else if (lunch[p.id] && !lunch[p.id].r) chip = `<span class="st y">almuerzo ${lunch[p.id].o}</span>`;
       else if (permFuera(pm, day)) chip = `<span class="st y">📝 permiso desde ${permFuera(pm, day).hm}</span>`;
-      else if (a) { const lm = lateDe(p.id, day); chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">${entDe(p.id, day) || 'llegó'}${!fixedIn(hor) ? '' : a.late > 0 ? (lm > 0 ? ` · +${lm} min` : ' · tarde') : ' ✓'}${a.far ? ' · 📍fuera' : ''}${a.fh || pm.some(m => m.day === day && m.fh) ? ' · 🕐 fuera de horario' : ''}</span>`; }
+      else if (a) { const lm = lateDe(p.id, day); chip = `<span class="st ${a.late > 0 ? 'y' : 'g'}">● ${entDe(p.id, day) || 'llegó'}${!fixedIn(hor) ? '' : a.late > 0 ? (lm > 0 ? ` · +${lm} min` : ' · tarde') : ' ✓'}${a.far ? ' · 📍fuera' : ''}</span>`; }
       else if (hor && hor.flex) chip = `<span class="st p">${hor.temporal ? 'aún no marca' : 'flexible · no ha marcado'}</span>`;
-      else chip = miss.includes(p) ? '<span class="st" style="background:var(--warn-bg);color:var(--warn)">sin marcar</span>' : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
+      else chip = miss.includes(p) ? `<span class="st" style="background:var(--warn-bg);color:var(--warn)">no ha llegado · entraba ${hor.ini}</span>` : `<span class="st p">entra ${hor ? hor.ini : '—'}</span>`;
       if (xo) chip = `<span class="st b">🌙 extra desde ${xo.hm}</span>`;
       else if (w && sinSalidaHoy(p.id) && !permFuera(pm, day)) chip += `<button class="st y" style="border:0;cursor:pointer;margin-left:4px" data-darsal="${p.id}|${day}">Dar salida</button>`;
       const avz = pm.filter(m => m.day === day && m.avance && m.avance.trim()).pop();
-      h += `<div class="lrow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}${w && hor && hor.medio ? ` · ½ día ${hor.ini}–${hor.fin}${hor.why === 'permiso' ? ' (permiso)' : ''}` : ''}${w && hor && hor.perm ? ` · 📝 permiso ${hor.perm.desde}–${hor.perm.hasta}${permTxt(pm, day)}` : ''}${!xo && xm ? ` · 🌙 extra ${hmin(xm)}` : ''}${avz ? `<span style="display:block;color:#3a3b3c">📝 ${esc(avz.avance)}</span>` : ''}</small></div>${chip}</div>`;
+      h += `<div class="lrow">${av(dirP(p.id))}<div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(p.puesto || (ROLES[p.role] || {}).l)}${w && hor && hor.medio ? ` · ½ día ${hor.ini}–${hor.fin}${hor.why === 'permiso' ? ' (permiso)' : ''}` : ''}${w && hor && hor.perm ? ` · 📝 permiso ${hor.perm.desde}–${hor.perm.hasta}${permTxt(pm, day)}` : ''}${!xo && xm ? ` · 🌙 extra ${hmin(xm)}` : ''}${avz ? `<span style="display:block;color:#3a3b3c">📝 ${esc(avz.avance)}</span>` : ''}</small></div><div class="vvch">${chip}</div></div>`;
     }
+    if (descansan.length) h += `<div class="vvdesc">😴 Descansan hoy: ${descansan.map(p => { const r = restReason(p, horDe(p, day), day, S.cambios); return esc(first(p.n)) + (r.k === 'permiso' ? ' (permiso)' : ''); }).join(', ')}</div>`;
     h += `</div>`;
   }
+  if (!algo) h += `<div class="vzempty"><div>👌</div><b>Nadie en este grupo</b><small>Toca <b>Todos</b> para ver a todo el equipo.</small></div>`;
+  if (canSal() && !f) h += salDadasBlock();
   return h;
 }
 function viewHorarios() {
@@ -3562,8 +3590,8 @@ async function doMark(type, ok) {
   // En la semana de práctica no se bloquea por distancia fuera de oficina: se marca igual y la distancia queda registrada
   if (!free && gps.inside === false && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
-  // Fuera del horario de la tienda: se deja marcar, pero la marca queda señalada (fh) para Gerencia
-  const fh = !free && S.stores[u.store] && !(diaCambio(u, np.day, S.cambios) || {}).ini && fueraHora(S.stores[u.store], new Date(np.day + 'T12:00:00').getDay(), np.min);
+  // Fuera del horario de la tienda: ya no se señala (Alan, 13 dic 2026). Se deja fh=false para no tocar el resto
+  const fh = false && !free && S.stores[u.store] && !(diaCambio(u, np.day, S.cambios) || {}).ini && fueraHora(S.stores[u.store], new Date(np.day + 'T12:00:00').getDay(), np.min);
   // Salida de madrugada de una jornada que empezó ayer: se guarda en el día de ayer
   const mDay = type === 'salida' && ayerAbierta() ? addDays(np.day, -1) : np.day;
   const lateReal = late > 0 ? np.min - toMin(hor.ini) : 0, avance = type === 'salida' && typeof ok === 'string' ? ok.trim().slice(0, 300) : '';
@@ -3900,6 +3928,8 @@ document.addEventListener('click', async e => {
   if (d.tab) { S.tab = d.tab; S.sheet = null; render(); $('.sbody') && ($('.sbody').scrollTop = 0); return; }
   if (d.sub) { S.sub = d.sub; render(); return; }
   if (d.hoyr !== undefined) { S.hoyRachas = d.hoyr === '1'; render(); return; }
+  if (d.vivof !== undefined) { S.vivoF = d.vivof; render(); return; }
+  if (d.vivosal !== undefined) { S.vivoSalAb = !S.vivoSalAb; render(); return; }
   if (d.scope) { S.scope = d.scope; render(); return; }
   if (d.mark) return doMark(d.mark);
   if (d.darsal) { const [sid, day] = d.darsal.split('|'), x = salidasPend().find(y => y.sid === sid && y.day === day) || (day === nowParts().day ? sinSalidaHoy(sid) : null); if (!x) return toast('Ya tiene su salida'); S.sheet = { kind: 'darsal', ...x }; render(); return; }
