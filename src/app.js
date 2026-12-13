@@ -2390,7 +2390,8 @@ function conMot() {
 }
 /* ===== GESTIÓN ===== */
 // Gestión ordenada (dic 2026): cada cosa se asigna en un solo lugar y lo pendiente va en una sola bandeja
-const canAprobar = () => isMgr() || canUsers();
+// Por aprobar: Gerencia, Sistemas (PIN) y los jefes que tienen a alguien en su área (si no, la pestaña sale vacía)
+const canAprobar = () => isAdmin() || canUsers() || (role() === 'jefe' && teamGente().length > 0);
 const canPersonal = () => canUsers() || canPtos();
 function aprobarCount() {
   const camb = S.cambios.filter(c => c.estado === 'pendiente' && canDecide(c)).length;
