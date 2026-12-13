@@ -953,3 +953,23 @@ img.e3.big{width:52px;height:52px}
 .prsheet .prch{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}
 .prsheet .prch.on{background:#c2187a;color:#fff;border-color:#c2187a}
 .prsheet .prchs small{color:#65676b;font-size:12px}
+
+/* Perfil bonito (13 dic): botones estilo Instagram y Configuración en una hoja */
+.prof .pbtns{grid-column:1/-1;order:9;display:flex;gap:6px;margin-top:10px}
+.prof .pbtns button{flex:1;border:none;background:#efefef;color:#0c0a0d;border-radius:9px;padding:9px 6px;font-size:13.5px;font-weight:600;cursor:pointer}
+.prof .pbtns button:active{background:#e2e2e2}
+.prof .pbtns .pbx{flex:0 0 40px;display:grid;place-items:center;padding:0}
+.prof .pbtns .pbx svg.i{width:20px;height:20px}
+.sheet.ajustes{text-align:left;background:#f5f5f7}
+.sheet.ajustes h4{text-align:center}
+.sheet.ajustes .ajg{background:#fff;border-radius:14px;margin:0 0 12px;overflow:hidden}
+.sheet.ajustes .crow{padding:11px 12px;gap:12px;cursor:pointer}
+.sheet.ajustes .crow:last-child{border-bottom:none}
+.sheet.ajustes .crow>span{width:36px;height:36px;font-size:18px;border-radius:10px;background:#fff0f7}
+.sheet.ajustes .crow>div{flex:1;min-width:0}
+.sheet.ajustes .crow b{font-size:15px;font-weight:600}
+.sheet.ajustes .crow .chev{font-style:normal;font-size:22px;color:#c4c4c8;line-height:1}
+.sheet.ajustes .crow.nob{cursor:default}.sheet.ajustes .crow.nob .chev{visibility:hidden}
+.sheet.ajustes .crow.out b{color:#e0245e}.sheet.ajustes .crow.out>span{background:#ffeef0}
+.sheet.ajustes .okv{color:#1a9e4b;font-weight:600}
+.prof~.pushc{margin-top:12px}
