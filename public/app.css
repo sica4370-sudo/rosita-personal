@@ -831,3 +831,24 @@ body{position:fixed;inset:0;min-height:0;width:100%}
 .vestado{text-align:center;font-size:12.5px;color:#8a8a8a;margin:-2px 0 10px;min-height:18px}.vestado.err{color:var(--warn);font-weight:600}
 .vlink{display:block;width:100%;border:none;background:none;color:#7b3fe4;font-weight:700;font-size:14px;padding:10px;margin-top:2px}
 .vaviso{background:#fff8e6;border:1px solid #ffe2a8;color:#7a5300;border-radius:12px;padding:9px 12px;font-size:13px;margin:0 0 12px}
+
+/* Inicio limpio (dic 2026): jornada + racha en un bloque, visitas en una línea, práctica descartable */
+.hcombo{border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px #e4e6eb}
+.hcombo .hero{box-shadow:none;border-radius:0}
+.hcombo.con .hero{padding-bottom:12px}
+.hstrip{display:flex;align-items:center;gap:8px;width:100%;border:none;border-top:1px solid #eceef2;background:#fff;padding:9px 14px;font-size:12.5px;color:#3a3b3c;text-align:left;cursor:pointer}
+.hstrip .hsf{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;filter:grayscale(1);opacity:.75}
+.hstrip .hsf.on{filter:none;opacity:1}.hstrip .hsf b{font-size:14px;color:#0c0a0d}
+.hstrip .hsx{background:#f0f2f5;border-radius:99px;padding:3px 8px;font-weight:600;font-size:12px;white-space:nowrap}
+.hstrip i{font-style:normal;color:#8a8d91;font-size:16px;line-height:1}
+.hero.hmini{padding:12px 16px}
+.hero.hmini h2{font-size:17px;margin:0 0 2px}
+.hero.hmini .xchip{margin-top:8px;padding:6px 10px;font-size:12px;text-align:left}
+.h-done .xchip{background:#dfe7ff}
+.pracchip{display:flex;align-items:center;gap:8px;margin:8px 12px 0;padding:6px 6px 6px 12px;border-radius:99px;background:#fff1f8;border:1px solid #ffd3ec;font-size:12px;white-space:nowrap;color:#3a3b3c}
+.pracchip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pracchip button{border:none;background:none;font-size:13px;color:#8a8d91;padding:2px 6px;cursor:pointer}
+.vline{display:flex;align-items:center;gap:10px;margin:8px 12px 0;padding:9px 10px 9px 12px;border-radius:14px;background:#fff;border:1px solid #e4e6eb}
+.vline>span{font-size:20px;line-height:1}
+.vline>div{flex:1;min-width:0}.vline b{display:block;font-size:13.5px}.vline small{display:block;font-size:11.5px;color:#65676b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vline .pbtn{flex:none;margin:0;padding:8px 12px;font-size:12.5px}
