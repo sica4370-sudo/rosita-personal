@@ -2233,16 +2233,21 @@ async function asigEnviar() {
   if (!ids.length) return;
   S.busy = true; render();
   try {
-    const b = writeBatch(db), after = [];
-    for (const sid of ids) {
+    // Las reglas leen la ficha de cada persona (canGrant) y Firestore solo deja 20 lecturas así por lote:
+    // con muchas personas a la vez se manda en grupos de 8 (13 dic 2026: 26 cambios de Astrid daban permission-denied)
+    const after = [];
+    for (let i = 0; i < ids.length; i += 8) {
+    const b = writeBatch(db), parte = ids.slice(i, i + 8), ultimo = i + 8 >= ids.length;
+    for (const sid of parte) {
       const p = S.staff[sid], prev = asigPendDe(sid);
       if (prev) b.update(D('hcambios', prev.id), { estado: 'reemplazado', decidedBy: S.me.id, decEn: serverTimestamp() });
       const c = { tipo: 'persona', sid, store: p.store, antes: (Array.isArray(p.asigN) ? p.asigN : asigHoy(p)) || null, despues: dr[sid], desde, por: S.me.id, en: serverTimestamp(), estado: adm ? 'aprobado' : 'pendiente' };
       if (adm) { c.decidedBy = S.me.id; c.decEn = serverTimestamp(); after.push(aplicarPersona(b, c)); }
       b.set(doc(C('hcambios')), c);
     }
-    if (!adm) avisarGer(b, `${ids.length} ${ids.length === 1 ? 'cambio' : 'cambios'} de horario en ${grupoN(g)} · desde ${niceDate(desde)}`);
-    await b.commit(); after.forEach(f => f && f());
+    if (!adm && ultimo) avisarGer(b, `${ids.length} ${ids.length === 1 ? 'cambio' : 'cambios'} de horario en ${grupoN(g)} · desde ${niceDate(desde)}`);
+    await b.commit(); after.splice(0).forEach(f => f && f());
+    }
     delete S.asigDraft[g]; S.busy = false; S.asigErr = null; render();
     toast(adm ? 'Horarios guardados' : 'Enviado a Gerencia para aprobación');
   } catch (e) { console.error(e); S.busy = false; S.asigErr = 'No se pudo guardar: ' + (e.code || e.message); render(); }
