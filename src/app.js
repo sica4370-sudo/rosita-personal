@@ -2768,7 +2768,7 @@ function sheetHtml() {
     <textarea id="av_tx" class="fin" rows="3" maxlength="300" placeholder="Ej.: terminé 12 güipiles, avancé el pedido de Metroplaza"></textarea>
     <button class="wide" data-avok>Marcar salida</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'xtra') return sheetWrap(`<div style="text-align:center"><div style="font-size:42px">🌙</div><h4>¿Vas a trabajar horas extra?</h4><div class="sub">Estás marcando fuera de tu horario de hoy (${sh.hor.ini}–${sh.hor.fin}).</div></div>
-    <button class="wide" data-xyes>Sí, son horas extra</button><button class="wide ghost" data-xno>No, es mi entrada normal</button><button class="wide ghost" data-close>Cancelar</button>`);
+    <button class="wide" data-xyes>Sí, son horas extra</button><button class="wide ghost" data-xnormal>No, es mi entrada normal</button><button class="wide ghost" data-close>Cancelar</button>`);
   if (sh.kind === 'bio') return sheetWrap(`<h4>Tu frase</h4><div class="sub">Aparece en tu perfil y la ve todo D'La Rossa</div>
     <div style="position:relative"><input id="b_tx" maxlength="80" class="fin" value="${esc(sh.tx ?? bioOf(S.me.id))}" placeholder="Ej.: Con trabajo y fe todo se logra" autocomplete="off"></div>
     <button class="wide" data-bsave>Guardar frase</button>${bioOf(S.me.id) ? '<button class="wide ghost" data-bdel>Quitar mi frase</button>' : '<button class="wide ghost" data-close>Cancelar</button>'}`);
@@ -3476,6 +3476,8 @@ const entDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === 
 const lateDe = (sid, day) => { const m = (S.liveMarks || []).find(x => x.sid === sid && x.day === day && x.type === 'entrada'); return m ? (m.late || 0) : null; };
 async function doMark(type, ok) {
   if (S.busy) return; // evita doble marcaje si tocan dos veces el botón
+  // Gerencia, fundadores y la administradora de planilla no marcan horario
+  if (isSup(S.me)) { toast('Tu puesto no marca entrada ni salida'); return; }
   const u = S.me, np = nowParts(), hor = horDe(u, np.day), st = S.stores[u.store] || {};
   const free = ['jefe', 'admin', 'fundador', 'apoyo', 'sistemas'].includes(u.role) || XT.includes(type) || type === 'permsal';
   if (type === 'extra' && !needsExtraAut(u)) { toast('Las horas extra solo aplican para el personal de oficina'); return; }
@@ -3839,7 +3841,7 @@ document.addEventListener('click', async e => {
   if (d.salsi !== undefined) { if (Date.now() - (S.sheet && S.sheet.at || 0) < 1000) return; const h = horDe(S.me, nowParts().day); S.sheet = null; return h && h.flex && !h.temporal ? (S.sheet = { kind: 'avance' }, render()) : doMark('salida', true); }
   if (d.avok !== undefined) { const v = ($('#av_tx') || {}).value || ''; S.sheet = null; return doMark('salida', v.trim() || ' '); }
   if (d.xyes !== undefined) { S.sheet = null; return doMark('extra'); }
-  if (d.xno !== undefined) { S.sheet = null; return doMark('entrada', true); }
+  if (d.xnormal !== undefined) { S.sheet = null; return doMark('entrada', true); }
   if (d.logout !== undefined) { await pushForget(); stopListeners(); await signOut(auth); S.tab = 'inicio'; return; }
   if (d.pinchg !== undefined) { S.sheet = { kind: 'pin' }; render(); return; }
   if (d.pinsave !== undefined) {
