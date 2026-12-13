@@ -201,8 +201,15 @@ service cloud.firestore {
         && request.resource.data.lugar is string && request.resource.data.lugar.size() >= 3 && request.resource.data.lugar.size() <= 60;
       // Su salida: una sola vez, con la hora del servidor
       allow update: if visitante() && resource.data.sid == me().sid && !('out' in resource.data)
-        && onlyKeys(['out', 'hmOut', 'outVia']) && request.resource.data.out == request.time
-        && request.resource.data.outVia in ['manual', 'otra', 'jornada'];
+        && onlyKeys(['out', 'hmOut', 'outVia', 'codOut', 'gpsOut']) && request.resource.data.out == request.time
+        && (request.resource.data.outVia in ['otra', 'jornada']
+          // Salida con el código de la tienda (el que cambia cada minuto) o con el QR impreso
+          || (request.resource.data.outVia in ['qr', 'codigo'] && codVale(resource.data.store, request.resource.data.codOut))
+          || (request.resource.data.outVia == 'qrfijo'
+              && exists(/databases/$(db)/documents/visitaFija/$(resource.data.store))
+              && get(/databases/$(db)/documents/visitaFija/$(resource.data.store)).data.k == request.resource.data.codOut)
+          // Evento, capacitación u otro lugar: con su ubicación
+          || (request.resource.data.outVia == 'gps' && resource.data.via == 'otro'));
       allow delete: if isAdmin();
     }
 
