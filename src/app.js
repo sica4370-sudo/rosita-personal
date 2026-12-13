@@ -56,6 +56,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   check: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/>',
   pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+  gear: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   heart: '<path d="M16.8 3.9A5 5 0 0 1 21.5 9.1c0 3.1-2.7 5-5.2 7.2-2.5 2.2-3.9 3.5-4.3 3.8-.5-.3-2.1-1.8-4.3-3.8C5.1 14.1 2.5 12.2 2.5 9.1a5 5 0 0 1 4.7-5.2 4.2 4.2 0 0 1 3.7 1.9c.8 1.2 1 1.8 1.1 1.8s.3-.6 1.1-1.8a4.2 4.2 0 0 1 3.7-1.9Z"/>',
@@ -1241,18 +1242,26 @@ function viewPerfil() {
   return `<div style="padding:0 16px"><div class="prof"><label class="pfedit">${av({ ...u, photo: u.photo })}<span class="cam">${ico('camera')}</span><input type="file" accept="image/*" data-photo hidden></label>
     <div class="pstats">${isSup() ? `<div><b>${S.posts.filter(x => x.by === u.id).length}</b><span>publica&shy;ciones</span></div><div><b>${S.posts.filter(x => x.kind === 'reco' && x.by === u.id).length}</b><span>reconoci&shy;mientos dados</span></div><div><b>👁️</b><span>supervisión</span></div>` : `<div><b>${recos.length}</b><span>reconoci&shy;mientos</span></div><div><b>🔥 ${(myRacha() || {}).cur ?? '—'}</b><span>racha · mejor ${(myRacha() || {}).best ?? 0}</span></div><div><b>${descTxt(u)}</b><span>descanso</span></div>`}</div>
     <h3>${esc(u.n)}</h3><p>${esc(u.puesto || '')}${isSup() ? '' : ` · ${esc(storeN(u.store))}`}</p>
-    ${bioOf(u.id) ? `<button class="bio" data-bio>“${esc(bioOf(u.id))}”</button>` : `<button class="bio add" data-bio>＋ Agrega una frase</button>`}<label class="chgph">${u.photo ? 'Cambiar foto' : 'Agregar foto de perfil'}<input type="file" accept="image/*" data-photo hidden></label></div>
+    ${bioOf(u.id) ? `<button class="bio" data-bio>“${esc(bioOf(u.id))}”</button>` : `<button class="bio add" data-bio>＋ Agrega una frase</button>`}
+    <div class="pbtns"><button data-onbedit>Editar perfil</button><button data-prof="${u.id}">Ver cómo me ven</button><button class="pbx" data-ajustes title="Configuración">${ico('gear')}</button></div></div>
+    ${pushState() === 'granted' ? '' : pushCard(false)}
     ${recos.length ? `<div class="h3">Reconocimientos</div><div class="hl">${Object.entries(cnt).map(([k, n]) => { const c = RCATS.find(x => x[0] === k) || RCATS[0]; return `<div><div class="hlc">${c[1]}${n > 1 ? `<i>${n}</i>` : ''}</div><span>${c[2]}</span></div>`; }).join('')}</div>` : ''}
     ${rachaDetalle()}
     ${isSup() || !inRacha(u) ? '' : badgeGrid(u.id)}
-    <button class="wide ghost" data-onbedit style="margin-top:8px">📇 Actualizar mis datos</button><button class="wide ghost" data-bvver style="margin-top:8px">🌷 Ver la bienvenida de Rosita</button>
-    <div class="h3">Avisos al celular</div>${pushState() === 'granted' ? '<div class="note" style="margin-top:0">🔔 Activados en este celular. Te avisamos de comentarios, menciones, reconocimientos, anuncios y Rosita Noticias.</div>' : pushCard(true) || '<div class="note" style="margin-top:0">Este navegador no permite avisos.</div>'}
-    <button class="wide ghost" data-prof="${u.id}" style="margin-top:8px">Ver mi perfil como lo ven los demás</button>
-    ${puedePrueba() && !S.prueba ? `<div class="h3">Modo prueba</div><button class="wide ghost" data-prueba>🧪 Ver la app como otro puesto</button>` : ''}
-    <div class="h3">Cuenta</div>
-    <button class="wide ghost" data-pinchg>Cambiar mi PIN</button>
-    <button class="wide ghost" data-logout style="margin-top:8px">Cerrar sesión</button>
     ${firma('pfirma')}</div>`;
+}
+// Configuración del perfil (antes eran 7 botones sueltos en Perfil)
+function ajustesSheet() {
+  const ps = pushState();
+  const fila = (attr, ic, t, sub, cls = '') => `<button class="crow ${cls}" ${attr}><span>${ic}</span><div><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div><i class="chev">›</i></button>`;
+  const aviso = ps === 'granted' ? ['', '🔔', 'Avisos al celular', '<span class="okv">● Activados</span> en este celular']
+    : ps === 'ios' ? ['data-avisoios', '📲', 'Avisos al celular', 'Primero agrega Rosita a tu pantalla de inicio']
+    : ps === 'denied' ? ['', '🔕', 'Avisos al celular', 'Bloqueados: actívalos en los ajustes del navegador']
+    : ps === 'no' ? ['', '🔕', 'Avisos al celular', 'Este navegador no permite avisos'] : ['data-pushon', '🔔', 'Avisos al celular', 'Toca para activarlos'];
+  return sheetWrap(`<h4>Configuración</h4>
+    <div class="ajg">${fila('data-onbedit', '📇', 'Actualizar mis datos', 'Celular, cumpleaños, frase y gustos')}${fila(aviso[0], aviso[1], aviso[2], aviso[3], aviso[0] ? '' : 'nob')}${fila('data-bvver', '🌷', 'Ver la bienvenida de Rosita', '')}</div>
+    ${puedePrueba() && !S.prueba ? `<div class="ajg">${fila('data-prueba', '🧪', 'Ver la app como otro puesto', 'Modo prueba: no se guarda nada')}</div>` : ''}
+    <div class="ajg">${fila('data-pinchg', '🔒', 'Cambiar mi PIN', '')}${fila('data-logout', '🚪', 'Cerrar sesión', '', 'out')}</div>`, 'ajustes');
 }
 
 /* ===== MODO PRUEBA: ver la app como cada puesto ===== */
@@ -2846,6 +2855,7 @@ const opt = (v, l, sel) => `<option value="${esc(v)}" ${String(sel) === String(v
 function sheetHtml() {
   const sh = S.sheet; if (!sh) return '';
   if (sh.kind === 'prueba') return pruebaSheet();
+  if (sh.kind === 'ajustes') return ajustesSheet();
   if (sh.kind === 'coms') return comsSheet(sh);
   if (sh.kind === 'viscod') return visCodSheet(sh);
   if (sh.kind === 'visnueva') return visNuevaSheet(sh);
@@ -4132,6 +4142,8 @@ document.addEventListener('click', async e => {
   if (d.bvi !== undefined) { S.sheet.i = +d.bvi; render(); const el = document.querySelector('.sheet.bv'); if (el) el.scrollTop = 0; return; }
   if (d.bvfin !== undefined) { bienvMarcar(); S.sheet = null; render(); return; }
   if (d.bvpub !== undefined) return bienvPublicar();
+  if (d.ajustes !== undefined) { S.sheet = { kind: 'ajustes' }; render(); return; }
+  if (d.avisoios !== undefined) { toast('En Safari toca Compartir ⬆️ y luego Agregar a inicio'); return; }
   if (d.bvver !== undefined) { S.sheet = { kind: 'bienv', i: 0 }; render(); return; }
   if (d.setup !== undefined) return doSetup();
   if (d.zone) { S.zone = d.zone; S.q = ''; render(); return; }
@@ -4169,7 +4181,7 @@ document.addEventListener('click', async e => {
   if (d.avok !== undefined) { const v = ($('#av_tx') || {}).value || ''; S.sheet = null; return doMark('salida', v.trim() || ' '); }
   if (d.xyes !== undefined) { S.sheet = null; return doMark('extra'); }
   if (d.xnormal !== undefined) { S.sheet = null; return doMark('entrada', true); }
-  if (d.logout !== undefined) { if (S.prueba) { salirPrueba(); return; } await pushForget(); stopListeners(); await signOut(auth); S.tab = 'inicio'; return; }
+  if (d.logout !== undefined) { S.sheet = null; if (S.prueba) { salirPrueba(); return; } await pushForget(); stopListeners(); await signOut(auth); S.tab = 'inicio'; return; }
   if (d.pinchg !== undefined) { S.sheet = { kind: 'pin' }; render(); return; }
   if (d.pinsave !== undefined) {
     const o = $('#p_old').value, n = $('#p_new').value, n2 = $('#p_new2').value;
