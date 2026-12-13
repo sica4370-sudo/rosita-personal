@@ -801,6 +801,36 @@ body{position:fixed;inset:0;min-height:0;width:100%}
   #app.screen.wplan:has(> .bnav) > .bnav button{justify-content:center;padding:12px 0}
   #app.screen.wplan:has(> .bnav) > .bnav button::after{display:none}
 }
+/* Gestión → Visitas */
+.vzdias{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px;scrollbar-width:none}.vzdias::-webkit-scrollbar{display:none}
+.vzdias button{flex:none;border:1px solid #e5e5e5;background:#fff;border-radius:20px;padding:7px 14px;font-size:13.5px;font-weight:600;color:#0c0a0d}
+.vzdias button.on{background:#0c0a0d;color:#fff;border-color:#0c0a0d}
+.kpis2 .g b{color:#1a7f37}
+.vzlive{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,#eafaf1,#fff);border:1px solid #bfe8d1;margin-bottom:8px}
+.vzlive .av{width:40px;height:40px;font-size:13px;box-shadow:0 0 0 2px #fff,0 0 0 4px #34c759}
+.vzm{flex:1;min-width:0}.vzm>b{display:block;font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vzm small{display:block;font-size:12.5px;color:#65676b;margin-top:1px}
+.vzl{font-weight:500;color:#65676b}
+.vzd{display:inline-block;font-size:11.5px;font-weight:700;color:#65676b;background:#f1f1f3;border-radius:20px;padding:2px 8px;margin-left:8px;font-variant-numeric:tabular-nums}
+.vzd.on{background:#e3f7ea;color:#1a7f37}
+.vzcard{border:1px solid #efefef;border-radius:16px;overflow:hidden;margin:12px 0;background:#fff}
+.vzh{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fafafa;border-bottom:1px solid #f1f1f1}
+.vzh .hic{width:32px;height:32px;font-size:16px}.vzh b{flex:1;font-size:15px;font-weight:700}
+.vzrow{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid #f4f4f4}.vzrow:last-child{border-bottom:none}
+.vzrow .av{width:38px;height:38px;font-size:12px;flex:none}
+.vzt{font-size:13.5px;font-weight:600;color:#0c0a0d;margin-top:2px;font-variant-numeric:tabular-nums}
+.vztags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.vztags i,.vztags a{font-style:normal;font-size:11px;font-weight:600;border-radius:6px;padding:2px 7px;background:#f3f0ff;color:#5b2fc4;text-decoration:none}
+.vztags i.w{background:var(--warn-bg,#fdecec);color:var(--warn,#d93025)}.vztags i.a{background:#fff4e0;color:#b26a00}
+.vztags a{background:#eef4ff;color:#1e5bd8}
+.vzsin{font-size:12.5px;color:#737373;background:#f7f7f8;border-radius:12px;padding:9px 12px;margin:4px 0 8px}.vzsin b{color:#3a3a3a}
+.vzempty{text-align:center;padding:26px 16px;border:1px dashed #e3e3e3;border-radius:16px;margin:12px 0}.vzempty>div{font-size:34px}.vzempty b{display:block;font-size:15px;margin-top:4px}.vzempty small{font-size:12.5px;color:#737373}
+.vzpie{text-align:center;margin:14px 8px 4px}
+.vscanbig{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%;border:none;border-radius:18px;padding:20px 14px;background:linear-gradient(135deg,var(--rosa),#c8007f);color:#fff;box-shadow:0 10px 22px -10px #f400a199}
+.vscanbig span{font-size:34px;line-height:1.1}.vscanbig b{font-size:17px;font-weight:800}.vscanbig small{font-size:12.5px;opacity:.9}
+.vscanbig:disabled{opacity:.6}
+.vestado{text-align:center;font-size:12.5px;color:#8a8a8a;margin:-2px 0 10px;min-height:18px}.vestado.err{color:var(--warn);font-weight:600}
+.vlink{display:block;width:100%;border:none;background:none;color:#7b3fe4;font-weight:700;font-size:14px;padding:10px;margin-top:2px}
+.vaviso{background:#fff8e6;border:1px solid #ffe2a8;color:#7a5300;border-radius:12px;padding:9px 12px;font-size:13px;margin:0 0 12px}
 
 /* Inicio limpio (dic 2026): jornada + racha en un bloque, visitas en una línea, práctica descartable */
 .hcombo{border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px #e4e6eb}
