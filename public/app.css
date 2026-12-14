@@ -978,3 +978,18 @@ img.e3.big{width:52px;height:52px}
 .sheet.ajustes .crow.out b{color:#e0245e}.sheet.ajustes .crow.out>span{background:#ffeef0}
 .sheet.ajustes .okv{color:#1a9e4b;font-weight:600}
 .prof~.pushc{margin-top:12px}
+
+/* Rossa Awards 2026 (dic 2026) */
+.colcard{display:flex;align-items:center;gap:12px;margin:10px 16px 0;padding:12px 14px;border-radius:16px;background:linear-gradient(100deg,#0b0b0b,#2a0a1e);border:2px solid #f400a1;color:#fff;text-decoration:none}
+.colcard img{width:44px;height:44px;flex:none;animation:colsac 2.4s ease-in-out infinite}
+.colcard div{flex:1;min-width:0;display:grid}
+.colcard b{font-size:15.5px;font-style:italic;font-weight:800}
+.colcard small{font-size:12.5px;color:#ffc2e6;font-variant-numeric:tabular-nums}
+.colcard em{font-style:normal;font-weight:700;font-size:13px;background:#f400a1;color:#fff;border-radius:999px;padding:7px 13px;flex:none}
+@keyframes colsac{0%,70%,100%{transform:rotate(0)}75%{transform:rotate(-10deg) scale(1.06)}85%{transform:rotate(8deg)}}
+.colpost{background:linear-gradient(160deg,#0b0b0b,#2a0a1e);color:#fff;border-radius:14px;padding:22px 18px;text-align:center;margin:0 12px}
+.colpost .colic{font-size:40px;line-height:1}
+.colpost h3{margin:8px 0 6px;font-size:22px;font-style:italic;font-weight:900;color:#fff}
+.colpost p{margin:0 0 4px;font-size:15px;color:#f3d9e8}
+.colbtn{display:inline-block;margin-top:12px;background:#f400a1;color:#fff;border-radius:999px;padding:10px 20px;font-weight:800;text-decoration:none}
+@media (prefers-reduced-motion:reduce){.colcard img{animation:none}}

@@ -489,7 +489,7 @@ let rtimer = null;
 function rerender() { if (S.phase !== 'app' || S.sheet) return; if (vidBusy()) { S._vidPend = true; return; } if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('plc')) { S._plPend = true; return; } if (salPend().length) return checkSalGer(); clearTimeout(rtimer); rtimer = setTimeout(render, 60); }
 
 /* ================== VISTAS: INGRESO ================== */
-const firma = (cls = '') => `<button class="firma ${cls}" data-about>de <img src="rosita.svg" alt=""> <img class="rlwm" src="wordmark.svg" alt="rosita labs"></button>`;
+const firma = (cls = '') => `<button class="firma ${cls}" data-about>de <img src="rosita-coliseo.png" alt=""> <img class="rlwm" src="wordmark.svg" alt="rosita labs"></button>`;
 function viewSetup() {
   const sh = S.form || {};
   return `<div class="apphead"><div class="logo"><span class="rlmark"></span></div><div><div class="t">Rosita</div><div class="s">Configuración inicial</div></div></div>
@@ -1147,6 +1147,9 @@ function postCard(it) {
     badge = '<span class="rt reco">🎉 ¡Cumplió!</span>';
     const t = dirP(it.who);
     body = `<div class="pimg g-cumplio"><div class="rav">${av(t)}<span>🔥</span></div><div class="rtt"><b>${t.id === u.id ? '¡Tú' : esc(t.n)}</b> ${t.id === u.id ? 'cumpliste tu compromiso!' : 'cumplió su compromiso'}</div><div class="rcat">💪 Llegó puntual${it.t ? ` a las ${esc(it.t)}` : ''}</div><div class="rq">${t.id === u.id ? '¡Tu racha vuelve a encenderse! 🔥' : '¡Su racha vuelve a encenderse! Déjale tu reacción 👏'}</div></div>`;
+  } else if (it.kind === 'auto' && it.kind2 === 'coliseo') {
+    badge = '<span class="rt auto">🏛️ Rossa Awards</span>';
+    body = `<div class="colpost"><div class="colic">${esc(it.icon || '🏛️')}</div><h3>${esc(it.title || '')}</h3>${it.tx ? `<p>${nl(it.tx)}</p>` : ''}${it.link ? `<a class="colbtn" href="${esc(it.link)}" target="_blank" rel="noopener">Entrar al Coliseo ›</a>` : ''}</div>`;
   } else if (it.kind === 'auto') {
     const gan = /^arena-cierre/.test(it.id);
     badge = `<span class="rt auto">${gan ? 'Noticiero' : 'Última hora'}</span>`;
@@ -1185,6 +1188,27 @@ function birthdayCards() {
   return Object.values(S.staff).filter(p => p.active !== false && p.cumple === md).map(p => `<article class="post k-cumple"><div class="ph2"><div class="logo"><span class="rlmark"></span></div><div class="pw"><b>Rosita <i class="vchk">✓</i></b><small>Cumpleaños del día</small></div><span class="rt reco">🎂 Cumpleaños</span></div>
     <div class="pbody"><div class="pimg g-cumple"><div class="rav">${av(dirP(p.id))}<span>🎂</span></div><div class="rtt">Hoy cumple años <b>${esc(p.n)}</b></div><div class="rcat">${esc(storeN(p.store))}</div><div class="rq">🎉 ¡Escríbele un saludo!</div></div></div></article>`).join('');
 }
+// Rossa Awards 2026 (dic 2026): tarjeta de Rosita con cuenta regresiva en Inicio, del lunes 14 al jueves 17.
+const COL = { url: 'https://arenadlarossa.netlify.app/coliseo/', ini: Date.UTC(2026, 11, 14, 12, 0), noon: Date.UTC(2026, 11, 14, 18, 0), two: Date.UTC(2026, 11, 14, 20, 0), wed: Date.UTC(2026, 11, 16, 14, 0), ev: Date.UTC(2026, 11, 17, 0, 15), fin: Date.UTC(2026, 11, 17, 12, 0) };
+function colFase(t) {
+  const d2 = n => String(n).padStart(2, '0'), cd = ms => { ms = Math.max(0, ms); const d = Math.floor(ms / 864e5); return (d ? d + 'd ' : '') + d2(Math.floor(ms / 36e5) % 24) + ':' + d2(Math.floor(ms / 6e4) % 60) + ':' + d2(Math.floor(ms / 1e3) % 60); };
+  if (t < COL.noon) return ['Algo se está construyendo…', 'La primera puerta se abre en ' + cd(COL.noon - t), 'Ver'];
+  if (t < COL.two) return ['La arena se prepara', 'Prepárate: aviso de Rosita a las 2:00 p. m. · faltan ' + cd(COL.two - t), 'Prepararme'];
+  if (t < COL.wed) return ['¡El Coliseo está listo!', 'Rossa Awards · miércoles 16, 6:15 p. m. · faltan ' + cd(COL.ev - t), 'Entrar'];
+  if (t < COL.ev) return ['Hoy se corona a la campeona', 'Tertulianos Xela · 6:15 p. m. · faltan ' + cd(COL.ev - t), 'Entrar'];
+  return ['El Coliseo ha abierto', 'Bienvenidas a los Rossa Awards 2026', 'Entrar'];
+}
+function coliseoCard() {
+  const t = Date.now();
+  if (t < COL.ini || t >= COL.fin) return '';
+  const [a, b, c] = colFase(t);
+  return `<a class="colcard" href="${COL.url}" target="_blank" rel="noopener"><img src="rosita-coliseo.png" alt=""><div><b data-colt>${a}</b><small data-colcd>${b}</small></div><em data-colb>${c}</em></a>`;
+}
+setInterval(() => {
+  const el = document.querySelector('.colcard'); if (!el) return;
+  const [a, b, c] = colFase(Date.now());
+  el.querySelector('[data-colt]').textContent = a; el.querySelector('[data-colcd]').textContent = b; el.querySelector('[data-colb]').textContent = c;
+}, 1000);
 function practicaCard() {
   if (!S.me || !practica() || localStorage.getItem('rp_prac_x') === inicioTx()) return '';
   return `<div class="pracchip">🧪 <span><b>De práctica</b> hasta el domingo · no cuenta todavía</span><button class="x" data-pracx aria-label="Cerrar">✕</button></div>`;
@@ -1192,7 +1216,7 @@ function practicaCard() {
 function viewInicio() {
   const u = S.me;
   const strip = rachaStrip();
-  let h = trayRow() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
+  let h = trayRow() + practicaCard() + coliseoCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
   h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
