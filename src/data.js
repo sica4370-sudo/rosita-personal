@@ -81,6 +81,8 @@ export const COLORS = ['#f400a1', '#7b3fe4', '#11a36b', '#e2711d', '#3a6ff7', '#
 //  - Turnos (centros comerciales): stores/{id}.hor = { modo: 'turnos', tu: { A: {ini, fin, desc}, B, C }, sem: { lunes: { A: {ini, fin} } }, tol }
 //    y cada persona tiene staff.asig = 7 veces la letra de su turno; descansa el día "desc" de su turno.
 //    sem guarda las horas que se decidieron para una semana (cambian semana a semana).
+//  - Por persona (centros comerciales desde el 14 dic 2026, Alan): staff.asig = 7 códigos "HH:MM-HH:MM" (las horas de ese día) o 'd' (descansa).
+//    No necesita horario de tienda: cada persona trae sus propias horas.
 //  - Modelo anterior (se sigue leyendo): { ini, fin, mer, merIni, merFin, tm: { m, t, x } } con códigos c/m/t/x/d.
 export const H_TIENDA = 'h-tienda';
 export const TURNOS = { c: 'Completo', m: 'Mañana', t: 'Tarde', x: 'Mixto', d: 'Descansa', A: 'Turno A', B: 'Turno B', C: 'Turno C' };
@@ -93,6 +95,11 @@ export function lunesDe(ds) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 export const esTurnos = hor => !!hor && hor.modo === 'turnos';
+// Horas propias de un día ("09:30-17:30") y asignación por persona (todos los días así o 'd')
+export const HORA_RE = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
+export const codHora = t => t && t.ini && t.fin ? `${t.ini}-${t.fin}` : 'd';
+export const horaDeCod = c => typeof c === 'string' && HORA_RE.test(c) ? { ini: c.slice(0, 5), fin: c.slice(6) } : null;
+export const esPorPersona = a => Array.isArray(a) && a.length === 7 && a.some(c => horaDeCod(c)) && a.every(c => c === 'd' || horaDeCod(c));
 // Horas de un turno de la tienda (con las horas de esa semana si se decidieron)
 export function horasTurno(hor, k, day) {
   const t = ((hor || {}).tu || {})[k]; if (!t) return null;
@@ -102,7 +109,9 @@ export function horasTurno(hor, k, day) {
 }
 // Horas de un turno en un día (null si descansa o el turno no existe en esa tienda). day es opcional (horas por semana).
 export function turnoHoras(hor, code, wd, day) {
-  if (!hor || !code || code === 'd') return null;
+  if (!code || code === 'd') return null;
+  const hp = horaDeCod(code); if (hp) return hp;
+  if (!hor) return null;
   if (LETRAS.includes(code)) { const t = (hor.tu || {})[code]; if (!t || Number(t.desc) === wd) return null; return horasTurno(hor, code, day); }
   if (code === 'c' && hor.dia) { const t = hor.dia[wd]; return t && t.ini && t.fin ? { ini: t.ini, fin: t.fin } : null; }
   if (code === 'c') return (hor.mer || []).includes(wd) && hor.merIni && hor.merFin ? { ini: hor.merIni, fin: hor.merFin } : (hor.ini && hor.fin ? { ini: hor.ini, fin: hor.fin } : null);
@@ -114,6 +123,12 @@ export const turnosDe = hor => esTurnos(hor) ? [...LETRAS.filter(k => (hor.tu ||
 export const letraDe = a => Array.isArray(a) ? (LETRAS.find(k => a.includes(k)) || null) : null;
 // Resumen corto: "Lun Mié 08:00–17:30 · Mar Sáb 07:30–17:45"
 export function asigResumen(hor, a) {
+  if (esPorPersona(a)) {
+    const g = [];
+    for (const wd of SEMANA) { const t = horaDeCod(a[wd]); if (!t) continue; const k = `${t.ini}–${t.fin}`, x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); }
+    const ds = SEMANA.filter(wd => !horaDeCod(a[wd]));
+    return g.map(x => `${x.d.map(d => DIAS_C[d]).join(' ')} ${x.k}`).concat(ds.length ? [`descansa ${ds.map(d => DIAS[d].toLowerCase()).join(' y ')}`] : []).join(' · ');
+  }
   if (esTurnos(hor) && letraDe(a)) { const k = letraDe(a), t = (hor.tu || {})[k]; if (t) return `${TURNOS[k]} · ${t.ini}–${t.fin} · descansa ${DIAS[t.desc].toLowerCase()}`; }
   const g = [];
   for (const wd of SEMANA) { const t = turnoHoras(hor, a[wd], wd); if (!t) continue; const k = `${t.ini}–${t.fin}`, x = g.find(y => y.k === k); if (x) x.d.push(wd); else g.push({ k, d: [wd] }); }
@@ -122,11 +137,11 @@ export function asigResumen(hor, a) {
 // Horario "virtual" de una persona con asignación: se comporta como una plantilla (dias, ini, fin, tol)
 // y además trae porDia(wd, fecha) con las horas de cada día
 export function horAsig(p, store) {
-  const hor = store && store.hor, a = p && p.asig;
+  const a = p && p.asig, pp = esPorPersona(a), hor = (store && store.hor) || (pp ? {} : null);
   if (!hor || !Array.isArray(a) || a.length !== 7) return null;
   const dias = [0, 1, 2, 3, 4, 5, 6].filter(wd => turnoHoras(hor, a[wd], wd));
   const f = dias.map(wd => turnoHoras(hor, a[wd], wd))[0] || { ini: hor.ini || '08:00', fin: hor.fin || '17:00' };
-  return { id: '@' + p.id, n: esTurnos(hor) && letraDe(a) ? `${TURNOS[letraDe(a)]} · ${store.n || 'su tienda'}` : 'Horario de ' + (store.n || 'su tienda'), asig: a, turno: esTurnos(hor) ? letraDe(a) : null, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: (wd, day) => turnoHoras(hor, a[wd], wd, day) };
+  return { id: '@' + p.id, n: pp ? 'Tu horario · ' + ((store || {}).n || 'tu tienda') : esTurnos(hor) && letraDe(a) ? `${TURNOS[letraDe(a)]} · ${store.n || 'su tienda'}` : 'Horario de ' + (store.n || 'su tienda'), asig: a, turno: !pp && esTurnos(hor) ? letraDe(a) : null, ini: f.ini, fin: f.fin, tol: hor.tol ?? 5, lunch: 0, dias, resumen: asigResumen(hor, a), porDia: (wd, day) => turnoHoras(hor, a[wd], wd, day) };
 }
 
 // Horario de atención de una tienda (stores/{id}.aten = { 0..6: {ini, fin} | null }). Sirve para DETECTAR lo que se

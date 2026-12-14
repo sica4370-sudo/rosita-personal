@@ -7,7 +7,7 @@ import qrcode from 'qrcode-generator';
 import { firebaseConfig, LOGIN_DOMAIN, TZ, VERSION } from './config.js';
 import { buscarMusica, tocarMusica, pararMusica, musSonando, musActual, musFallo, musInicio, MUS_LARGO, MUS_MAX } from './musica.js';
 import { findVideo, resolveTikTok, vidSrc, vidUrl, vidOk, VID_NAME } from './videos.js';
-import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, fueraAten, fueraHora, atenDe, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA } from './data.js';
+import { ROLES, ROLE_ORDER, PUESTOS, PUESTOS_TIENDA, PUESTOS_OFICINA, DEPTS, DIAS, DIAS_C, MESES, STORES_SEED, HORARIOS_SEED, RCATS, FTAGS, NEMO, COLORS, RX, worksOn, restReason, codPrefijo, COD_PREFIJO, CODIGOS_INI, INICIO_OFICIAL, H_LIBRE, H_LIBRE_DOC, H_TIENDA, TURNOS, TURNO_C, SEMANA, turnoHoras, turnosDe, asigResumen, horAsig, fueraAten, fueraHora, atenDe, LETRAS, lunesDe, esTurnos, horasTurno, letraDe, diaCambio, TIPOS_DIA, horaDeCod, codHora, esPorPersona } from './data.js';
 
 /* ================== FIREBASE ================== */
 const EMU = /[?&]emu=1/.test(location.search) || location.hostname === 'localhost' && /[?&]emu/.test(location.search);
@@ -2055,7 +2055,8 @@ const horTiendaTxt = (hor, sem) => {
 };
 const chipsSem = (a, hor) => `<span class="asem">${SEMANA.map(wd => { const c = (a || [])[wd] || 'd'; return `<i class="ac-${c}" title="${DIAS[wd]}: ${TURNOS[c]}">${DIAS_C[wd][0]}<b>${TURNO_C[c]}</b></i>`; }).join('')}</span>`;
 // Cómo se ve una asignación en las listas: "Turno B" o los días de la semana
-const asigVer = (a, hor) => letraDe(a) && esTurnos(hor) ? `<b class="tchip t${letraDe(a)}">${TURNOS[letraDe(a)]}</b>` : chipsSem(a, hor);
+const hcc = t => hc(t).replace(/:00$/, '');
+const asigVer = (a, hor) => esPorPersona(a) ? `<span class="asem ap">${SEMANA.map(wd => { const t = horaDeCod(a[wd]); return `<i class="${t ? 'ac-c' : 'ac-d'}" title="${DIAS[wd]}${t ? ' ' + rango(t) : ': descansa'}">${DIAS_C[wd][0]}<b>${t ? hcc(t.ini) : '·'}</b>${t ? `<small>${hcc(t.fin)}</small>` : ''}</i>`; }).join('')}</span>` : letraDe(a) && esTurnos(hor) ? `<b class="tchip t${letraDe(a)}">${TURNOS[letraDe(a)]}</b>` : chipsSem(a, hor);
 function hcRow(c) {
   const adm = isAdmin(), quien = dirP(c.por), st = S.stores[c.store] || {}, pend = c.estado === 'pendiente';
   let what;
@@ -2125,29 +2126,74 @@ function asigSalcaja(team) {
   h += `</tbody><tfoot><tr><td class="an">Trabajan</td>${SEMANA.map(wd => `<td>${hor.dia[wd] ? cuenta(wd) : ''}</td>`).join('')}</tr></tfoot></table></div>`;
   return h + envioCard(vals.filter(v => v.chg).length);
 }
-// ---- Centro comercial: 3 turnos ----
+// ---- Centro comercial: horario por persona (Alan, 14 dic 2026) ----
+// Cada persona con sus días, sus horas de cada día y su descanso. Ya no hay turnos A/B/C de la tienda
+// (las asignaciones viejas con turno se siguen leyendo y se muestran con sus horas).
+const codsDe = (p, a) => { const hor = horVista(p.store); return Array.isArray(a) ? [0, 1, 2, 3, 4, 5, 6].map(wd => codHora(turnoHoras(hor, a[wd], wd))) : null; };
 function asigMall(st, team) {
-  const hor = horVista(st.id), pendT = hcPend().find(c => c.tipo === 'tienda' && c.store === st.id);
-  if (!esTurnos(hor)) return `<div class="lcard" style="padding:12px;margin:10px 0"><b>🕐 Turnos de ${esc(st.n)}</b><div class="rsmall" style="margin:4px 0 8px">Pon los 3 turnos de la tienda, cada uno con su hora y su día de descanso. Después solo pasas a cada persona a su turno.${hor ? ' Mientras tanto siguen con el horario que tienen.' : ''}</div>${pendT ? `<div class="rsmall" style="margin:0 0 8px">⏳ Hay un cambio esperando aprobación de Gerencia.</div>` : ''}<button class="wide" data-asturnos="${st.id}" style="margin:0">Poner los 3 turnos</button></div>`;
-  const hoy = nowParts().day, lun0 = lunesDe(hoy), lun = S.asigSem && S.asigSem >= lun0 ? S.asigSem : lun0, dom = addDays(lun, 6);
-  const vals = valsDe(team, st.id), ks = LETRAS.filter(k => hor.tu[k]);
-  let h = `<div class="lcard asemana"><div class="ahd"><button class="lnk" data-assemmv="-1" ${lun <= lun0 ? 'disabled' : ''}>‹</button><div style="flex:1;text-align:center"><b>Semana ${Number(lun.slice(8))}${lun.slice(5, 7) !== dom.slice(5, 7) ? ' ' + MESES[Number(lun.slice(5, 7)) - 1] : ''} – ${Number(dom.slice(8))} ${MESES[Number(dom.slice(5, 7)) - 1]}</b><small>${lun === lun0 ? 'Esta semana' : lun === addDays(lun0, 7) ? 'La próxima semana' : ''}</small></div><button class="lnk" data-assemmv="1" ${lun >= addDays(lun0, 28) ? 'disabled' : ''}>›</button></div>
-    <div class="two"><button class="wide ghost" data-assem="${st.id}" style="margin:0">Cambiar horas de esta semana</button><button class="wide ghost" data-asturnos="${st.id}" style="margin:0">Editar turnos</button></div>${pendT ? `<div class="rsmall" style="margin:8px 0 0">⏳ Hay un cambio de horas esperando aprobación de Gerencia.</div>` : ''}</div>`;
-  const nDr = vals.filter(v => v.chg).length;
-  if (nDr) h += `<div class="rsmall" style="margin:0 4px 8px">✏️ Estás viendo ${nDr} ${nDr === 1 ? 'cambio' : 'cambios'} sin enviar (marcados en rosa). Envíalos abajo.</div>`;
-  for (const k of ks) {
-    const t = horasTurno(hor, k, lun), base = hor.tu[k], dif = t && (t.ini !== base.ini || t.fin !== base.fin);
-    const xs = vals.filter(v => letraDe(v.a) === k);
-    h += `<div class="aturno t${k}"><div class="ahd"><b>${TURNOS[k]}</b><small>${rango(t)}${dif ? ' (esta semana)' : ''} · descansa ${DIAS[base.desc].toLowerCase()}</small></div><div class="appl">${xs.length ? xs.map(v => `<button data-aturno="${v.p.id}" class="${v.chg ? 'chg' : v.b.k === 'pend' ? 'pend' : ''}">${av(dirP(v.p.id))}${esc(first(v.p.n))}${v.chg ? ' ✏️' : v.b.k === 'pend' ? ' ⏳' : v.b.k === 'prox' ? ' 📅' : ''}</button>`).join('') : '<small class="rsmall">Nadie en este turno</small>'}</div></div>`;
+  const vals = valsDe(team, st.id), nDr = vals.filter(v => v.chg).length;
+  let h = `<div class="rsmall" style="margin:12px 2px 6px">Toca a una persona para poner <b>sus días, sus horas y su descanso</b>. Su semana se repite hasta que la cambies.</div>`;
+  if (nDr) h += `<div class="rsmall" style="margin:0 2px 8px">✏️ ${nDr} ${nDr === 1 ? 'cambio' : 'cambios'} sin enviar (en rosa). Envíalos abajo.</div>`;
+  h += `<div class="atab apers"><table><thead><tr><th></th>${SEMANA.map(wd => `<th>${DIAS_C[wd]}</th>`).join('')}</tr></thead><tbody>`;
+  const cods = vals.map(v => v.b.k === 'nada' && !v.chg ? null : codsDe(v.p, v.a));
+  vals.forEach((v, i) => {
+    const est = estTxt(v), c = cods[i];
+    h += `<tr class="${v.chg ? 'chg' : ''}" data-apers="${v.p.id}"><td class="an">${esc(v.p.n)}${est ? `<small>${est}</small>` : ''}</td>${SEMANA.map(wd => { const t = c && horaDeCod(c[wd]); return `<td>${!c ? '<span class="ac ac-n">–</span>' : t ? `<span class="ac ac-c ach"><b>${hc(t.ini)}</b><small>${hc(t.fin)}</small></span>` : '<span class="ac ac-d">Desc</span>'}</td>`; }).join('')}</tr>`;
+  });
+  const cuenta = wd => cods.filter(c => c && horaDeCod(c[wd])).length;
+  h += `</tbody><tfoot><tr><td class="an">Trabajan</td>${SEMANA.map(wd => `<td>${cuenta(wd)}</td>`).join('')}</tr></tfoot></table></div>`;
+  h += `<div class="rsmall" style="margin:6px 2px 10px">Arriba la hora de entrada y abajo la de salida. "Desc" = descansa.</div>`;
+  return h + envioCard(nDr);
+}
+// Hoja: la semana de una persona de centro comercial
+function apersPrevia(p) {
+  const g = grupoDe(p.store), a = draftDe(g)[p.id] || asigBase(p).a, c = codsDe(p, a);
+  if (c && c.some(x => horaDeCod(x))) return c;
+  const h = S.horarios[p.horario === H_LIBRE && p.horarioAntes ? p.horarioAntes : p.horario];
+  if (h && !h.flex && h.ini && h.fin) return [0, 1, 2, 3, 4, 5, 6].map(wd => (h.dias || []).includes(wd) && Number(p.descanso) !== wd ? `${h.ini}-${h.fin}` : 'd');
+  return Array(7).fill('09:30-17:30');
+}
+const comunDe = a => { const n = {}; a.filter(x => horaDeCod(x)).forEach(x => { n[x] = (n[x] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x])[0] || '09:30-17:30'; };
+function apersSheet(sh) {
+  const p = S.staff[sh.sid] || {}, a = sh.a = sh.a || apersPrevia(p), q = horaDeCod(sh.q || comunDe(a)), desc = SEMANA.filter(wd => a[wd] === 'd');
+  const comp = asigGente().filter(x => x.store === p.store && x.id !== p.id).map(x => ({ x, c: codsDe(x, draftDe(grupoDe(x.store))[x.id] || asigBase(x).a) })).filter(o => o.c && o.c.some(y => horaDeCod(y)));
+  return sheetWrap(`<h4>${esc(p.n || '')}</h4><div class="sub">${esc(storeN(p.store))} · sus días, horas y descanso</div>
+  <div class="lcard aprap"><b>⚡ Rápido</b><div class="rsmall" style="margin:2px 0 4px">Pon su horario normal y su día de descanso, y luego ajusta el día que sea distinto.</div>
+    ${tPar('apq', 'Horario', q)}<div class="tpar"><span>Descansa</span><select id="apq_d" class="fin">${opt(-1, 'Ningún día', desc.length === 1 ? desc[0] : -1)}${SEMANA.map(wd => opt(wd, DIAS[wd], desc.length === 1 ? desc[0] : -1)).join('')}</select></div>
+    <button class="wide ghost" data-apfill style="margin:6px 0 0">Poner en toda la semana</button></div>
+  <div class="apdias">${SEMANA.map(wd => { const t = horaDeCod(a[wd]); return `<div class="apdia ${t ? '' : 'off'}"><b>${DIAS_C[wd]}</b>${t ? `<input id="ap${wd}i" class="fin" type="time" value="${t.ini}"><em>a</em><input id="ap${wd}f" class="fin" type="time" value="${t.fin}">` : '<span class="apdesc">Descansa 🌷</span>'}<button class="lnk" data-aptog="${wd}">${t ? 'Descansa' : 'Trabaja'}</button></div>`; }).join('')}</div>
+  ${comp.length ? `<div class="tpar" style="margin-top:10px"><span>Copiar de</span><select id="ap_cp" class="fin"><option value="">Elegir compañera…</option>${comp.map(o => opt(o.x.id, first(o.x.n), '')).join('')}</select></div>` : ''}
+  ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
+  <button class="wide" data-apok>Listo</button><button class="wide ghost" data-close>Cancelar</button>
+  <div class="rsmall" style="margin:6px 2px">Queda en la lista para enviar${isAdmin() ? '' : ' a Gerencia'}, con la fecha desde la que vale.</div>`, 'tall');
+}
+// Lee lo que está escrito en la hoja (sin validar) para no perderlo al volver a dibujar
+function apersLee(sh) {
+  SEMANA.forEach(wd => { if (sh.a[wd] !== 'd') { const i = vIn(`ap${wd}i`), f = vIn(`ap${wd}f`); sh.a[wd] = `${i || '00:00'}-${f || '00:00'}`; } });
+  const qi = vIn('apqi'), qf = vIn('apqf'); if (qi || qf) sh.q = `${qi}-${qf}`;
+}
+function apersAccion(d) {
+  const sh = S.sheet; if (!sh || sh.kind !== 'apers') return;
+  apersLee(sh); sh.err = null;
+  if (d.aptog !== undefined) { const wd = Number(d.aptog); sh.a[wd] = sh.a[wd] === 'd' ? (horaDeCod(sh.q) ? sh.q : comunDe(sh.a)) : 'd'; }
+  if (d.apfill !== undefined) {
+    let t; try { t = leePar('apq', 'Horario', true); } catch (e) { sh.err = e.message; return render(); }
+    const dd = Number(vIn('apq_d')); sh.a = [0, 1, 2, 3, 4, 5, 6].map(wd => wd === dd ? 'd' : codHora(t));
   }
-  const sin = vals.filter(v => !letraDe(v.a));
-  if (sin.length) h += `<div class="aturno tn"><div class="ahd"><b>Sin turno</b><small>Toca a cada una para elegir su turno</small></div><div class="appl">${sin.map(v => `<button data-aturno="${v.p.id}">${av(dirP(v.p.id))}${esc(first(v.p.n))}</button>`).join('')}</div></div>`;
-  h += `<div class="rsmall" style="margin:2px 4px 10px">Toca a una persona para pasarla a otro turno. 📅 = ya tiene un cambio programado.</div>`;
-  if (ks.length > 1 && !nDr && vals.some(v => letraDe(asigHoy(v.p) || v.b.a))) {
-    const orden = ks.map((k, i) => `${k} pasa a ${ks[(i + 1) % ks.length]}`).join(', ');
-    h += `<div class="lcard" style="padding:12px;margin:0 0 10px"><b>🔄 Rotación de ${mesN(mesSig())}</b><div class="rsmall" style="margin:4px 0 8px">${orden}. Después puedes mover a quien quieras antes de enviarlo.</div><button class="wide" data-asrota="${st.id}" style="margin:0">Preparar ${mesN(mesSig())}</button></div>`;
-  }
-  return h + envioCard(vals.filter(v => v.chg).length);
+  if (d.apcp) { const x = S.staff[d.apcp]; const c = x && codsDe(x, draftDe(grupoDe(x.store))[x.id] || asigBase(x).a); if (c) { sh.a = [...c]; toast(`Copiado de ${first(x.n)}`); } }
+  S._keepScroll = true; render();
+}
+function apersOk() {
+  const sh = S.sheet, p = S.staff[sh.sid]; if (!p) return;
+  apersLee(sh);
+  try { SEMANA.forEach(wd => { if (sh.a[wd] !== 'd') { const t = leePar(`ap${wd}`, DIAS[wd], true); sh.a[wd] = codHora(t); } }); }
+  catch (e) { sh.err = e.message; return render(); }
+  if (!sh.a.some(c => horaDeCod(c))) { sh.err = 'Pon al menos un día de trabajo'; return render(); }
+  const fuera = SEMANA.map(wd => { const t = horaDeCod(sh.a[wd]); return t && fueraAten(S.stores[p.store], t, wd); }).filter(Boolean);
+  const g = grupoDe(p.store), dr = (S.asigDraft = S.asigDraft || {})[g] = (S.asigDraft[g] || {}), base = asigBase(p).a;
+  if (base && sameArr(sh.a, base)) delete dr[p.id]; else dr[p.id] = [...sh.a];
+  S.asigErr = null; S.sheet = null; S._keepScroll = true; render();
+  if (fuera.length) toast('Ojo: ' + fuera[0] + '. Se puede enviar igual; queda señalado.');
 }
 function asigCell(sid, wd) {
   const p = S.staff[sid], hor = p && horVista(p.store); if (!hor) return;
@@ -2256,7 +2302,7 @@ async function asigEnviar() {
 async function hcDecidir(ids, ok) {
   const cs = ids.map(id => (S.hcam || []).find(c => c.id === id)).filter(c => c && c.estado === 'pendiente'); if (!cs.length) return;
   // Los días de una persona necesitan el horario de su tienda: si aún no está aprobado, hay que aprobarlo junto (o antes)
-  const falta = ok && cs.find(c => c.tipo === 'persona' && !(S.stores[c.store] || {}).hor && !cs.some(x => x.tipo === 'tienda' && (x.stores || [x.store]).includes(c.store)));
+  const falta = ok && cs.find(c => c.tipo === 'persona' && !esPorPersona(c.despues) && !(S.stores[c.store] || {}).hor && !cs.some(x => x.tipo === 'tienda' && (x.stores || [x.store]).includes(c.store)));
   if (falta) return toast(`Primero aprueba el horario de ${storeN(falta.store)}`);
   // Primero las tiendas, para que los turnos de las personas ya existan
   cs.sort((a, b) => (a.tipo === 'tienda' ? 0 : 1) - (b.tipo === 'tienda' ? 0 : 1));
@@ -2428,7 +2474,7 @@ function diaDe(p, d) {
   const h = horDe(p, d); return { t: h && !h.flex ? { ini: h.ini, fin: h.fin } : null, k: h && h.dcam || (h && h.perm ? 'permiso' : '') };
 }
 // Cambios de turno: la compañera debe aceptar (espera), luego la jefa de Ventas aprueba (pendiente → aprobado)
-const usaTurnos = p => !!p && esTurnos((S.stores[p.store] || {}).hor) && !!letraDe(asigHoy(p));
+const usaTurnos = p => !!p && (esTurnos((S.stores[p.store] || {}).hor) && !!letraDe(asigHoy(p)) || !!(S.stores[p.store] || {}).mall && esPorPersona(asigHoy(p)));
 const tPara = (c, sid) => (c.para || {})[sid];
 const tTxt = t => t ? rango(t) : 'descansa';
 function miAsigTxt(u, hor) {
@@ -2884,6 +2930,7 @@ function sheetHtml() {
   if (sh.kind === 'asturnos') return asturnosSheet(sh);
   if (sh.kind === 'assem') return assemSheet(sh);
   if (sh.kind === 'aturno') return aturnoSheet(sh);
+  if (sh.kind === 'apers') return apersSheet(sh);
   if (sh.kind === 'esnew') return esnewSheet(sh);
   if (sh.kind === 'tswap') return tswapSheet(sh);
   if (sh.kind === 'placc') return plAccSheet(sh);
@@ -4154,7 +4201,7 @@ document.addEventListener('click', e => { const c = e.target.closest('.pcal'); i
 // En la PC la rueda del mouse mueve la tira de días hacia los lados
 document.addEventListener('wheel', e => { const t = e.target.closest && e.target.closest('.pdias'); if (!t || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; t.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,[data-bgclose],.rcard'); if (!t) return;
+  const t = e.target.closest('button,[data-bgclose],.rcard,[data-apers]'); if (!t) return;
   if (t.hasAttribute('data-bgclose') && e.target !== t) return;
   const d = t.dataset;
   if (d.bgclose !== undefined || d.close !== undefined) { S.sheet = null; S._keepScroll = true; render(); return; }
@@ -4254,6 +4301,9 @@ document.addEventListener('click', async e => {
   if (d.assemsave !== undefined) return assemGuardar();
   if (d.assemmv) { const l0 = lunesDe(nowParts().day), cur = S.asigSem && S.asigSem >= l0 ? S.asigSem : l0, nx = addDays(cur, 7 * Number(d.assemmv)); if (nx >= l0 && nx <= addDays(l0, 28)) S.asigSem = nx; S._keepScroll = true; render(); return; }
   if (d.aturno) { S.sheet = { kind: 'aturno', sid: d.aturno }; render(); return; }
+  if (d.apers) { S.sheet = { kind: 'apers', sid: d.apers }; render(); return; }
+  if (d.aptog !== undefined || d.apfill !== undefined) return apersAccion(d);
+  if (d.apok !== undefined) return apersOk();
   if (d.aturnok) { const [sid, k] = d.aturnok.split('|'); asigTurno(sid, k); return; }
   if (d.asrota) return asigRotar(d.asrota);
   if (d.esnew !== undefined) { S.sheet = { kind: 'esnew' }; render(); return; }
@@ -4491,6 +4541,7 @@ document.addEventListener('change', async e => {
     } return; }
   if (t.id === 'as_desde') { S.asigDesde = t.value; S.asigErr = null; S._keepScroll = true; render(); }
   if (t.id === 'as_fecha') S.asigFecha = t.value;
+  if (t.id === 'ap_cp' && t.value) return apersAccion({ apcp: t.value });
   if (t.id === 'ts_d' && S.sheet) { S.sheet.dia = t.value; S.sheet.con = null; render(); }
   if (t.dataset && t.dataset.espick && $('#es_n')) $('#es_n').textContent = document.querySelectorAll('[data-espick]:checked').length;
   if (t.id === 'u_s') { const h = $('#u_h'); if (h) h.value = suggestHor(t.value); const of = esOficina({ store: t.value }), a = $('#u_hbox'), n = $('#u_htda'); if (a) a.style.display = of ? '' : 'none'; if (n) n.style.display = of ? 'none' : ''; const mv = $('#u_mov'), pt = $('#u_pt'); if (mv && mv.style.display !== 'none' && pt) mv.innerHTML = movTxt(pt.value, t.value); }
