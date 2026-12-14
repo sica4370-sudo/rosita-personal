@@ -2087,7 +2087,8 @@ function viewAsig() {
   if (tPend) h += `<button class="wide ghost" data-sub="aprobar" style="margin:0 0 10px">🔄 ${tPend} ${tPend === 1 ? 'cambio de turno' : 'cambios de turno'} por aprobar</button>`;
   h += `<div class="achips">${grupos.map(g => { if (g === 'plant') return `<button data-astore="plant" class="${S.asigStore === g ? 'on' : ''}">Oficina <small>y plantillas</small></button>`; const xs = gente.filter(p => grupoDe(p.store) === g), sin = xs.filter(sinAsig).length; return `<button data-astore="${g}" class="${S.asigStore === g ? 'on' : ''}">${esc(grupoN(g))} <small>${xs.length}${sin ? ` · ${sin} sin asignar` : ''}</small></button>`; }).join('')}</div>`;
   const team = gente.filter(p => grupoDe(p.store) === S.asigStore).sort((a, b) => ordT(S.stores[a.store] || {}, S.stores[b.store] || {}) || a.n.localeCompare(b.n));
-  h += S.asigStore === 'plant' ? `<div style="margin-top:10px">${viewHorarios()}</div>` : S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team);
+  const tLib = S.asigStore === 'plant' ? [] : team.filter(p => p.horario === H_LIBRE);
+  h += S.asigStore === 'plant' ? `<div style="margin-top:10px">${viewHorarios()}</div>` : (tLib.length ? libreCard(S.asigStore, tLib) : '') + (S.asigStore === SALC ? asigSalcaja(team) : asigMall(S.stores[S.asigStore], team));
   const hist = (S.hcam || []).filter(c => c.estado !== 'pendiente' && (adm || c.por === S.me.id)).slice(0, 15);
   if (hist.length) h += `<div class="h3">Últimos cambios</div><div class="lcard">${hist.map(hcRow).join('')}</div>`;
   return `<div>${h}</div>`;
@@ -2095,7 +2096,7 @@ function viewAsig() {
 // Borrador de cambios de la jefa (por grupo) y lo que se ve para cada persona
 const draftDe = g => (S.asigDraft || {})[g] || {};
 const valsDe = (team, g) => { const dr = draftDe(g); return team.map(p => { const b = asigBase(p); return { p, b, a: dr[p.id] || b.a, chg: !!dr[p.id] && !sameArr(dr[p.id], b.a) }; }); };
-const estTxt = v => v.chg ? '✏️ sin enviar' : v.b.k === 'pend' ? '⏳ por aprobar' : v.b.k === 'prox' ? `desde ${niceDate(v.p.asigNDesde)}` : v.b.k === 'nada' ? 'sin asignar' : '';
+const estTxt = v => v.chg ? '✏️ sin enviar' : v.b.k === 'pend' ? '⏳ por aprobar' : v.b.k === 'prox' ? `desde ${niceDate(v.p.asigNDesde)}` : v.p.horario === H_LIBRE ? '🕐 solo entrada y salida' : v.b.k === 'nada' ? 'sin asignar' : '';
 function envioCard(nchg) {
   if (!nchg) return '';
   const ds = S.asigDesde || 'mes', hoy = nowParts().day, adm = isAdmin();
@@ -2823,31 +2824,38 @@ function viewLive() {
   return h;
 }
 function viewHorarios() {
-  const hs = Object.values(S.horarios).sort((a, b) => a.n.localeCompare(b.n));
-  const nLib = Object.values(S.staff).filter(p => p.horario === H_LIBRE && p.active !== false).length;
-  return `<div class="lcard" style="padding:12px;margin:0 0 12px"><b>🕐 Mientras se asignan horarios</b><div class="rsmall" style="margin:4px 0 8px">Las personas que elijas solo marcan <b>entrada y salida</b>, sin hora fija ni tardanzas. La oficina sigue con su horario. Cuando la jefa de Ventas le asigne a alguien su horario aquí, esa persona sale sola de este modo.${nLib ? ` <b>Hoy hay ${nLib} ${nLib === 1 ? 'persona' : 'personas'} así.</b>` : ''}</div>
-    <button class="wide" data-libre style="margin:0">Elegir quién marca solo entrada y salida</button></div>
-    <button class="wide" data-hnew style="margin-bottom:12px">＋ Nuevo horario</button><div class="note" style="margin:0 0 12px">Los horarios son plantillas: a cada persona le asignas uno y además su día de descanso. Ajusta estos ejemplos a los horarios reales de cada tienda.</div>` +
+  // El modo temporal "Solo entrada y salida" es de la gente de tienda: se ve en la pestaña de cada tienda, no aquí
+  const hs = Object.values(S.horarios).filter(x => x.id !== H_LIBRE).sort((a, b) => a.n.localeCompare(b.n));
+  const ofLib = libreGente('plant').filter(p => p.horario === H_LIBRE);
+  return (ofLib.length ? libreCard('plant', ofLib) : '') + `<button class="wide" data-hnew style="margin-bottom:12px">＋ Nuevo horario</button><div class="note" style="margin:0 0 12px">Los horarios son plantillas: a cada persona le asignas uno y además su día de descanso. Ajusta estos ejemplos a los horarios reales de cada tienda.</div>` +
     hs.map(x => { const n = Object.values(S.staff).filter(p => p.horario === x.id).length; return `<button class="urow" data-hedit="${x.id}"><div class="hic">${ico('clock')}</div><div style="flex:1"><b>${esc(x.n)}</b><small>${x.flex ? (x.flexIni ? `Flexible · entra ${x.ini} · salida libre · días variados · sin horas extra` : 'Flexible · sin hora ni días fijos · sin horas extra') : `${x.ini}–${x.fin} · ${x.dias.map(d => DIAS_C[d]).join(' ')}${LUNCH_ON ? (x.lunch ? ` · almuerzo ${x.lunch} min` : ' · sin almuerzo') : ''}`} · ${n} ${n === 1 ? 'persona' : 'personas'}</small></div>${ico('edit')}</button>`; }).join('');
 }
 /* ===== Modo "solo entrada y salida" (temporal, mientras se asignan horarios) =====
    Se les pone el horario h-libre (flexible, sin hora fija) y se guarda el que tenían en horarioAntes para poder devolverlo. */
-const libreGente = () => Object.values(S.staff).filter(p => p.active !== false && !isSup(p)).sort((a, b) => (esOficina(a) - esOficina(b)) || storeN(a.store).localeCompare(storeN(b.store)) || a.n.localeCompare(b.n));
+const libreGente = (g = S.sheet && S.sheet.g) => Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && (!g || (g === 'plant' ? p.store === 'of' : p.store !== 'of' && grupoDe(p.store) === g))).sort((a, b) => (esOficina(a) - esOficina(b)) || storeN(a.store).localeCompare(storeN(b.store)) || a.n.localeCompare(b.n));
+// Aviso en la pestaña de cada tienda (y en Oficina si alguien de oficina está así): quiénes siguen en el modo temporal
+function libreCard(g, xs) {
+  return `<div class="lcard" style="padding:12px;margin:10px 0"><b>🕐 ${xs.length === 1 ? '1 persona marca' : `${xs.length} personas marcan`} solo entrada y salida</b><div class="rsmall" style="margin:4px 0 ${isAdmin() ? 8 : 0}px">${xs.map(p => esc(first(p.n))).join(', ')}. ${xs.length === 1 ? 'Todavía no tiene hora de entrada, así que no le cuentan tardanzas ni racha.' : 'Todavía no tienen hora de entrada, así que no les cuentan tardanzas ni racha.'} ${g === 'plant' ? (xs.length === 1 ? 'Asígnale su horario para que salga de este modo.' : 'Asígnales su horario para que salgan de este modo.') : (xs.length === 1 ? 'Ponle su horario abajo: cuando se apruebe, sale sola de este modo y empieza su racha.' : 'Ponles su horario abajo: cuando se apruebe, salen solas de este modo y empieza su racha.')}</div>
+    ${isAdmin() ? `<button class="wide ghost" data-libre="${g}" style="margin:0">Elegir quién marca solo entrada y salida</button>` : ''}</div>`;
+}
 function libreSheet(sh) {
   const xs = libreGente();
   return sheetWrap(`<h4>Solo entrada y salida</h4><div class="sub">Marcadas: marcan entrada y salida sin hora fija. Desmarcadas: siguen con su horario.</div>
-  <div class="placc">${xs.map(p => { const on = p.horario === H_LIBRE || (!esOficina(p) && !S.horarios[H_LIBRE]); return `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(storeN(p.store))} · ${p.horario === H_LIBRE ? 'ya marca solo entrada y salida' + (p.horarioAntes && S.horarios[p.horarioAntes] ? ` (antes: ${esc(S.horarios[p.horarioAntes].n)})` : '') : esc((horP(p) || {}).n || 'sin horario')}</small></div><input type="checkbox" data-librepick="${p.id}" ${on ? 'checked' : ''}></label>`; }).join('')}</div>
-  <div class="rsmall" style="margin:0 2px 8px">Oficina y On line van desmarcadas: siguen con su horario. Si desmarcas a alguien que estaba en este modo, regresa al horario que tenía antes.</div>
+  <div class="placc">${xs.map(p => { const on = p.horario === H_LIBRE || (!esOficina(p) && !S.horarios[H_LIBRE]), fijo = p.horario === H_LIBRE && !libreVuelta(p); return `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(p.n)}</b><small>${esc(storeN(p.store))} · ${fijo ? 'sin horario todavía: pónselo en la pestaña de su tienda' : p.horario === H_LIBRE ? 'ya marca solo entrada y salida' + (p.horarioAntes && S.horarios[p.horarioAntes] ? ` (antes: ${esc(S.horarios[p.horarioAntes].n)})` : '') : esc((horP(p) || {}).n || 'sin horario')}</small></div><input type="checkbox" data-librepick="${p.id}" ${on ? 'checked' : ''} ${fijo ? 'disabled' : ''}></label>`; }).join('')}</div>
+  <div class="rsmall" style="margin:0 2px 8px">Oficina y On line van desmarcadas: siguen con su horario. Si desmarcas a alguien que estaba en este modo, regresa al horario que tenía antes. Quien nunca tuvo horario sale de este modo cuando se lo asignan en su tienda.</div>
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}<button class="wide" data-libreok ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : 'Guardar'}</button><button class="wide ghost" data-close>Cancelar</button>`);
 }
+// A qué horario regresa alguien al salir del modo temporal: el que tenía antes; la oficina, al sugerido.
+// La gente de tienda sin horario anterior no sale de aquí (caería en una plantilla de oficina): se le asigna en su tienda.
+const libreVuelta = p => (p.horarioAntes === H_TIENDA && p.asig) || (p.horarioAntes && S.horarios[p.horarioAntes] && p.horarioAntes !== H_LIBRE) ? p.horarioAntes : esOficina(p) ? suggestHor(p.store) : null;
 async function libreGuardar() {
-  const sh = S.sheet, sel = new Set([...document.querySelectorAll('[data-librepick]:checked')].map(x => x.dataset.librepick));
+  const sh = S.sheet, sel = new Set([...document.querySelectorAll('[data-librepick]:checked, [data-librepick]:disabled')].map(x => x.dataset.librepick));
   const poner = libreGente().filter(p => sel.has(p.id) && p.horario !== H_LIBRE);
   const quitar = libreGente().filter(p => !sel.has(p.id) && p.horario === H_LIBRE);
   if (!poner.length && !quitar.length) { S.sheet = null; render(); return toast('No hubo cambios'); }
   S.busy = true; sh.err = null; render();
   try {
-    const b = writeBatch(db), back = p => (p.horarioAntes === H_TIENDA && p.asig) || (p.horarioAntes && S.horarios[p.horarioAntes] && p.horarioAntes !== H_LIBRE) ? p.horarioAntes : suggestHor(p.store);
+    const b = writeBatch(db), back = p => libreVuelta(p) || suggestHor(p.store);
     if (poner.length && !S.horarios[H_LIBRE]) b.set(D('horarios', H_LIBRE), H_LIBRE_DOC);
     poner.forEach(p => b.update(D('staff', p.id), { horario: H_LIBRE, horarioAntes: p.horario || null }));
     quitar.forEach(p => b.update(D('staff', p.id), { horario: back(p) }));
@@ -4332,7 +4340,7 @@ document.addEventListener('click', async e => {
   if (d.plsemir !== undefined) { const el = document.getElementById('plsem'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
-  if (d.libre !== undefined) { S.sheet = { kind: 'libre' }; render(); return; }
+  if (d.libre !== undefined) { S.sheet = { kind: 'libre', g: d.libre || null }; render(); return; }
   if (d.libreok !== undefined) return libreGuardar();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
   if (d.hedit) { S.sheet = { kind: 'hor', id: d.hedit, h: { ...S.horarios[d.hedit] } }; render(); return; }
