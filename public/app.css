@@ -978,3 +978,21 @@ img.e3.big{width:52px;height:52px}
 .sheet.ajustes .crow.out b{color:#e0245e}.sheet.ajustes .crow.out>span{background:#ffeef0}
 .sheet.ajustes .okv{color:#1a9e4b;font-weight:600}
 .prof~.pushc{margin-top:12px}
+/* Horario por persona en centros comerciales (14 dic 2026) */
+.apers tbody tr{cursor:pointer}
+.apers tbody tr:active td{background:#fdf2f8}
+.apers .ac.ach{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:38px;height:36px;line-height:1.05}
+.apers .ac.ach b{font-size:11.5px}.apers .ac.ach small{font-size:10px;font-weight:600;opacity:.75}
+.apers .ac{width:38px;display:inline-flex;align-items:center;justify-content:center;height:36px}
+.aprap{padding:12px;margin:4px 0 12px;background:#fdf7fb}
+.apdias{border:1px solid #efefef;border-radius:14px;overflow:hidden}
+.apdia{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid #f3f3f3;min-height:52px}
+.apdia:first-child{border-top:none}
+.apdia>b{width:38px;flex:none;font-size:13.5px}
+.apdia .fin{margin:0;flex:1;min-width:0;padding:8px 4px;font-size:15px}
+.apdia em{font-style:normal;color:#888;font-size:12px}
+.apdia .lnk{flex:none;font-size:12px;margin-left:auto;padding:4px 2px}
+.apdia.off{background:#f7f8fa}.apdia.off>b{color:#9a9a9a}
+.apdesc{flex:1;color:#8a8a8a;font-size:13.5px}
+.apdia input[type=time]::-webkit-calendar-picker-indicator{display:none}
+.asem.ap i{width:30px}.asem.ap i b{font-size:10.5px}.asem.ap i small{display:block;font-size:9.5px;opacity:.75}
