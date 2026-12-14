@@ -2823,12 +2823,45 @@ function viewLive() {
   if (canSal() && !f) h += salDadasBlock();
   return h;
 }
+// Oficina: la misma tabla persona × día de las tiendas, agrupada por plantilla (Alan, 14 dic 2026).
+// Tocar a alguien abre su ficha (plantilla y descanso); tocar el nombre de la plantilla la edita.
+function ofCelda(p, h, wd) {
+  if (!h) return '<span class="ac ac-n">–</span>';
+  if (h.temporal) return '<span class="ac ac-c ach"><b>Libre</b><small>—</small></span>';
+  if (!(h.dias || []).includes(wd) || Number(p.descanso) === wd) return '<span class="ac ac-d">Desc</span>';
+  if (h.flex) return `<span class="ac ac-c ach"><b>${h.flexIni ? hc(h.ini) : 'Flex'}</b><small>${h.flexIni ? 'libre' : 'sin hora'}</small></span>`;
+  let ini = h.ini, fin = h.fin;
+  if ((p.medios || []).includes(wd)) { const c = corte(p, h); if ((p.medioT || 'am') === 'am') fin = c; else ini = c; }
+  return `<span class="ac ac-c ach"><b>${hc(ini)}</b><small>${hc(fin)}</small></span>`;
+}
+const ofTrabaja = (p, h, wd) => !!h && (h.temporal || ((h.dias || []).includes(wd) && Number(p.descanso) !== wd));
 function viewHorarios() {
   // El modo temporal "Solo entrada y salida" es de la gente de tienda: se ve en la pestaña de cada tienda, no aquí
   const hs = Object.values(S.horarios).filter(x => x.id !== H_LIBRE).sort((a, b) => a.n.localeCompare(b.n));
   const ofLib = libreGente('plant').filter(p => p.horario === H_LIBRE);
-  return (ofLib.length ? libreCard('plant', ofLib) : '') + `<button class="wide" data-hnew style="margin-bottom:12px">＋ Nuevo horario</button><div class="note" style="margin:0 0 12px">Los horarios son plantillas: a cada persona le asignas uno y además su día de descanso. Ajusta estos ejemplos a los horarios reales de cada tienda.</div>` +
-    hs.map(x => { const n = Object.values(S.staff).filter(p => p.horario === x.id).length; return `<button class="urow" data-hedit="${x.id}"><div class="hic">${ico('clock')}</div><div style="flex:1"><b>${esc(x.n)}</b><small>${x.flex ? (x.flexIni ? `Flexible · entra ${x.ini} · salida libre · días variados · sin horas extra` : 'Flexible · sin hora ni días fijos · sin horas extra') : `${x.ini}–${x.fin} · ${x.dias.map(d => DIAS_C[d]).join(' ')}${LUNCH_ON ? (x.lunch ? ` · almuerzo ${x.lunch} min` : ' · sin almuerzo') : ''}`} · ${n} ${n === 1 ? 'persona' : 'personas'}</small></div>${ico('edit')}</button>`; }).join('');
+  const gente = Object.values(S.staff).filter(p => p.active !== false && p.store === 'of').sort((a, b) => a.n.localeCompare(b.n));
+  const grupos = [...hs, { id: H_LIBRE, n: 'Solo entrada y salida' }, { id: '', n: 'Sin horario' }].map(x => ({ x, ps: gente.filter(p => x.id ? p.horario === x.id : !S.horarios[p.horario]) })).filter(g => g.ps.length);
+  let h = ofLib.length ? libreCard('plant', ofLib) : '';
+  if (gente.length) {
+    h += `<div class="rsmall" style="margin:0 2px 6px">${isAdmin() ? 'Toca a una persona para cambiar <b>su plantilla y su descanso</b>, o el nombre de una plantilla para cambiar sus horas.' : 'Horario de cada persona de oficina.'}</div>`;
+    h += `<div class="atab apers"><table><thead><tr><th></th>${SEMANA.map(wd => `<th>${DIAS_C[wd]}</th>`).join('')}</tr></thead><tbody>`;
+    for (const g of grupos) {
+      const ed = isAdmin() && g.x.id && g.x.id !== H_LIBRE && S.horarios[g.x.id];
+      h += `<tr class="agrp"><td colspan="8">${ed ? `<button class="lnk" data-hedit="${g.x.id}" style="font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;padding:0">${esc(g.x.n)} ✏️</button>` : esc(g.x.n)}</td></tr>`;
+      for (const p of g.ps) {
+        const hh = S.horarios[p.horario] || null;
+        h += `<tr ${isAdmin() ? `data-uedit="${p.id}"` : ''}><td class="an">${esc(p.n)}${p.puesto ? `<small>${esc(p.puesto)}</small>` : ''}</td>${SEMANA.map(wd => `<td>${ofCelda(p, hh, wd)}</td>`).join('')}</tr>`;
+      }
+    }
+    const cuenta = wd => gente.filter(p => ofTrabaja(p, S.horarios[p.horario], wd)).length;
+    h += `</tbody><tfoot><tr><td class="an">Trabajan</td>${SEMANA.map(wd => `<td>${cuenta(wd)}</td>`).join('')}</tr></tfoot></table></div>`;
+    h += `<div class="rsmall" style="margin:6px 2px 14px">Arriba la hora de entrada y abajo la de salida. "Desc" = descansa. "libre" abajo = salida libre.</div>`;
+  }
+  // Plantillas que nadie de oficina usa (o todas, para crear y editar)
+  const libres = hs.filter(x => !gente.some(p => p.horario === x.id));
+  h += `<button class="wide" data-hnew style="margin-bottom:12px">＋ Nuevo horario</button>`;
+  if (libres.length) h += `<div class="h3" style="margin-top:4px">Otras plantillas <span>${libres.length}</span></div>` + libres.map(x => { const n = Object.values(S.staff).filter(p => p.horario === x.id).length; return `<button class="urow" data-hedit="${x.id}"><div class="hic">${ico('clock')}</div><div style="flex:1"><b>${esc(x.n)}</b><small>${horLbl(x)}${x.flex ? '' : ` · ${(x.dias || []).map(d => DIAS_C[d]).join(' ')}`} · ${n} ${n === 1 ? 'persona' : 'personas'}</small></div>${ico('edit')}</button>`; }).join('');
+  return h;
 }
 /* ===== Modo "solo entrada y salida" (temporal, mientras se asignan horarios) =====
    Se les pone el horario h-libre (flexible, sin hora fija) y se guarda el que tenían en horarioAntes para poder devolverlo. */
@@ -4209,7 +4242,7 @@ document.addEventListener('click', e => { const c = e.target.closest('.pcal'); i
 // En la PC la rueda del mouse mueve la tira de días hacia los lados
 document.addEventListener('wheel', e => { const t = e.target.closest && e.target.closest('.pdias'); if (!t || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; t.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('button,[data-bgclose],.rcard,[data-apers]'); if (!t) return;
+  const t = e.target.closest('button,[data-bgclose],.rcard,[data-apers],tr[data-uedit]'); if (!t) return;
   if (t.hasAttribute('data-bgclose') && e.target !== t) return;
   const d = t.dataset;
   if (d.bgclose !== undefined || d.close !== undefined) { S.sheet = null; S._keepScroll = true; render(); return; }
