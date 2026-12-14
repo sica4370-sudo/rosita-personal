@@ -31,12 +31,27 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
 // Vuelta liviana: si no hay nada que hacer, termina sin leer a todo el personal (cuida la cuota diaria gratis de Firestore).
 // Una vuelta completa se hace si hay avisos o publicaciones nuevas, solicitudes, permisos por avisar, tareas del día,
 // alguien está por entrar (racha en peligro) o pasaron 30 min desde la última completa.
+// Rossa Awards 2026 (dic 2026): Rosita publica sola en Novedades a estas horas y avisa a todos al celular.
+// Cada publicación lleva el enlace al Coliseo. Si la vuelta se atrasa más de 2 h, esa publicación ya no sale.
+const COLISEO_URL = "https://arenadlarossa.netlify.app/coliseo/";
+const gtMs = (d, hh, mm) => Date.UTC(2026, 11, d, hh + 6, mm);   // hora de Guatemala → UTC
+const COLISEO = [
+  { id: "coliseo-1", at: gtMs(14, 7, 0), icon: "🏛️", title: "Algo se está construyendo…", tx: "¡Hola, equipo! Soy Rosita y este año seré su anfitriona de los Rossa Awards 2026. 🌷 No puedo contarles todo todavía… pero hoy a mediodía se abre la primera puerta. 👀" },
+  { id: "coliseo-2", at: gtMs(14, 12, 0), icon: "⚔️", title: "La arena se prepara", tx: "Las 12 tiendas ya están siendo llamadas a la arena. Hoy a las 2:00 p. m. voy a dar un aviso muy importante. ¡Prepárense y estén atentas! 📣" },
+  { id: "coliseo-3", at: gtMs(14, 13, 45), icon: "⏳", title: "Faltan 15 minutos…", tx: "Suban el volumen. 🔊 A las 2:00 p. m. se abren las puertas." },
+  { id: "coliseo-4", at: gtMs(14, 14, 0), icon: "🔥", title: "¡EL COLISEO ESTÁ LISTO!", tx: "Las puertas están abiertas. El miércoles 16 las 12 tiendas entran a la arena y solo una será coronada la Mejor Tienda del Año. 👑 Toca para entrar al Coliseo." },
+  { id: "coliseo-5", at: gtMs(15, 8, 0), icon: "🏆", title: "Los premios de la noche", tx: "👑 Mejor Tienda del Año · ⭐ Mejor Asesora del Año · 🎖️ Mejor Gerente del Año · 📱 Influencers D'La Rossa. ¿Quién crees que se los lleva? Y cada tienda: preparen su grito de guerra. ⚔️" },
+  { id: "coliseo-6", at: gtMs(16, 8, 0), icon: "👑", title: "Hoy se corona a la campeona", tx: "¡HOY es el día! Tertulianos Xela, 6:15 p. m. Lleguen juntas como equipo, con su mejor traje, un toque navideño y su porra lista. ¡Nos vemos en el coliseo! 🌷" },
+  { id: "coliseo-7", at: gtMs(16, 17, 15), icon: "⏳", title: "Falta 1 hora", tx: "La arena está lista. ¿Y ustedes? 🏛️✨" }
+];
+const coliseoPendientes = (meta, now) => COLISEO.filter(x => now >= x.at && now < x.at + 2 * 3600e3 && !(meta.coliseo || []).includes(x.id));
 const COMPLETA_CADA = 30 * 60e3;
 async function hayTrabajo(meta, G, now, addD) {
   const razones = [];
   if (!meta.full || now - meta.full >= COMPLETA_CADA) razones.push("cada 30 min");
   if (G.h >= 7 && meta.ausHoy !== G.day) razones.push("resumen de ausencias");
   if (G.h >= 8 && meta.cumple !== G.day) razones.push("cumpleaños");
+  if (coliseoPendientes(meta, now).length) razones.push("Rosita: Coliseo");
   if (G.min >= 7 * 60 + 20 && meta.rachasRep !== G.day) razones.push("reporte de rachas");
   const v = meta.ventanas;
   if (!v || v.day !== G.day) razones.push("ventanas de entrada");
@@ -333,6 +348,19 @@ async function hayTrabajo(meta, G, now, addD) {
   // 6) Rachas (antes de las publicaciones nuevas, para que el reporte y los festejos se avisen en esta misma vuelta)
   const rachasEstado = await rachas().catch(e => { console.error("rachas", e); return {}; });
 
+  // 7) Rossa Awards: publicaciones programadas de Rosita (se avisan abajo, en esta misma vuelta)
+  const coliseoHechos = [...(meta.coliseo || [])];
+  const colPend = coliseoPendientes(meta, now);
+  // Si se juntaron varias (vuelta atrasada), solo sale la más reciente: "Faltan 15 minutos" no tiene sentido después de las 2:00.
+  colPend.slice(0, -1).forEach(x => coliseoHechos.push(x.id));
+  for (const x of colPend.slice(-1)) {
+    try {
+      await db.doc("posts/" + x.id).create({ kind: "auto", kind2: "coliseo", by: "rosita", src: "personal", icon: x.icon, title: x.title, tx: x.tx, link: COLISEO_URL, at: FieldValue.serverTimestamp(), likedBy: {} });
+      console.log("Rosita: publicado " + x.id);
+    } catch (e) { if (e.code !== 6) { console.error("coliseo", x.id, e.message); continue; } } // 6 = ya existía
+    coliseoHechos.push(x.id);
+  }
+
   // 2) Publicaciones nuevas para todos
   let last = meta.last || now - 10 * 60e3, maxAt = last;
   const nuevas = await db.collection("posts").where("at", ">", Timestamp.fromMillis(last)).orderBy("at").limit(50).get();
@@ -346,6 +374,8 @@ async function hayTrabajo(meta, G, now, addD) {
     } else if (it.kind === "auto" && it.kind2 === "cumplio") {
       await enviar((it.notify || []).filter(x => x !== it.who), { title: `🎉 ¡${nombre(it.who)} cumplió su compromiso!`, body: it.tx || "Llegó puntual 🔥", link, tag: "p-" + d.id });
       await enviar([it.who], { title: "🔥 ¡Cumpliste tu compromiso!", body: "Rosita lo publicó en Novedades. ¡Tu racha vuelve a encenderse!", link, tag: "p-" + d.id });
+    } else if (it.kind === "auto" && it.kind2 === "coliseo") {
+      await enviar(activos.map(p => p.id), { title: `${it.icon || "🏛️"} ${it.title || "Rossa Awards"}`, body: it.tx || "", link: it.link || link, tag: "coliseo" });
     } else if (it.kind === "auto" && it.kind2 === "rachas") {
       await enviar(activos.map(p => p.id), { title: "🔥 Rosita Noticias · Rachas", body: it.tx || "Mira cómo amanecieron las rachas", link, tag: "rosita-rachas" });
     } else if (it.kind === "auto") {
@@ -363,7 +393,7 @@ async function hayTrabajo(meta, G, now, addD) {
   }
   // 5) Permisos y descansos
   const ausHoy = await ausencias();
-  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now, diasPriv }, { merge: true });
+  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now, diasPriv, coliseo: coliseoHechos }, { merge: true });
 
   // 4) Limpieza
   for (const [sid, tks] of Object.entries(malos)) { try { await db.doc("privado/" + sid).update(...[...new Set(tks)].flatMap(t => [new FieldPath("tk", t), FieldValue.delete()])); } catch (e) { console.error("limpieza", e.message); } }
