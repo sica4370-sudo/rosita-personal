@@ -350,7 +350,10 @@ async function hayTrabajo(meta, G, now, addD) {
 
   // 7) Rossa Awards: publicaciones programadas de Rosita (se avisan abajo, en esta misma vuelta)
   const coliseoHechos = [...(meta.coliseo || [])];
-  for (const x of coliseoPendientes(meta, now)) {
+  const colPend = coliseoPendientes(meta, now);
+  // Si se juntaron varias (vuelta atrasada), solo sale la más reciente: "Faltan 15 minutos" no tiene sentido después de las 2:00.
+  colPend.slice(0, -1).forEach(x => coliseoHechos.push(x.id));
+  for (const x of colPend.slice(-1)) {
     try {
       await db.doc("posts/" + x.id).create({ kind: "auto", kind2: "coliseo", by: "rosita", src: "personal", icon: x.icon, title: x.title, tx: x.tx, link: COLISEO_URL, at: FieldValue.serverTimestamp(), likedBy: {} });
       console.log("Rosita: publicado " + x.id);
