@@ -32,12 +32,18 @@ const ms = t => t && t.toMillis ? t.toMillis() : (typeof t === "number" ? t : 0)
 // Una vuelta completa se hace si hay avisos o publicaciones nuevas, solicitudes, permisos por avisar, tareas del día,
 // alguien está por entrar (racha en peligro) o pasaron 30 min desde la última completa.
 const COMPLETA_CADA = 30 * 60e3;
+// Rossa Awards 2026 (miércoles 16 dic, 6:15 p. m., Tertulianos Xela): Rosita lo publica en el muro desde las 7:00 a. m.
+const AWARDS = {
+  "2026-12-15": { title: "¡Mañana se abre el Coliseo!", tx: "Mañana las 12 tiendas entran a la arena de los Rossa Awards y solo una será coronada la Mejor Tienda del Año 👑 ¿Tu tienda ya tiene su grito de guerra? Toca 🔥 ¡Ahí estaré! y cuéntanos en los comentarios." },
+  "2026-12-16": { title: "¡Hoy son los Rossa Awards!", tx: "¡HOY es el día! 6:15 p. m. en Tertulianos, Xela. Lleguen en equipo, con su mejor traje y un toque navideño, y con la porra lista 🔥 ¡Nos vemos en el Coliseo!" }
+};
 async function hayTrabajo(meta, G, now, addD) {
   const razones = [];
   if (!meta.full || now - meta.full >= COMPLETA_CADA) razones.push("cada 30 min");
   if (G.h >= 7 && meta.ausHoy !== G.day) razones.push("resumen de ausencias");
   if (G.h >= 8 && meta.cumple !== G.day) razones.push("cumpleaños");
   if (G.min >= 7 * 60 + 20 && meta.rachasRep !== G.day) razones.push("reporte de rachas");
+  if (AWARDS[G.day] && G.min >= 7 * 60 && meta.awards !== G.day) razones.push("Rossa Awards");
   const v = meta.ventanas;
   if (!v || v.day !== G.day) razones.push("ventanas de entrada");
   else if ((v.w || []).some(({ a, b }) => G.min >= a - 5 && G.min <= b)) razones.push("alguien está por entrar");
@@ -333,6 +339,15 @@ async function hayTrabajo(meta, G, now, addD) {
   // 6) Rachas (antes de las publicaciones nuevas, para que el reporte y los festejos se avisen en esta misma vuelta)
   const rachasEstado = await rachas().catch(e => { console.error("rachas", e); return {}; });
 
+  // 2b) Rossa Awards: la publicación del día de Rosita (antes de las publicaciones nuevas, para avisarla en esta misma vuelta)
+  let awards = meta.awards || "";
+  if (AWARDS[G.day] && G.min >= 7 * 60 && awards !== G.day) {
+    try {
+      await db.doc("posts/awards-" + G.day).set({ kind: "auto", kind2: "awards", by: "rosita", src: "personal", ...AWARDS[G.day], at: FieldValue.serverTimestamp(), likedBy: {} });
+      awards = G.day;
+    } catch (e) { console.error("awards", e); }
+  }
+
   // 2) Publicaciones nuevas para todos
   let last = meta.last || now - 10 * 60e3, maxAt = last;
   const nuevas = await db.collection("posts").where("at", ">", Timestamp.fromMillis(last)).orderBy("at").limit(50).get();
@@ -346,6 +361,8 @@ async function hayTrabajo(meta, G, now, addD) {
     } else if (it.kind === "auto" && it.kind2 === "cumplio") {
       await enviar((it.notify || []).filter(x => x !== it.who), { title: `🎉 ¡${nombre(it.who)} cumplió su compromiso!`, body: it.tx || "Llegó puntual 🔥", link, tag: "p-" + d.id });
       await enviar([it.who], { title: "🔥 ¡Cumpliste tu compromiso!", body: "Rosita lo publicó en Novedades. ¡Tu racha vuelve a encenderse!", link, tag: "p-" + d.id });
+    } else if (it.kind === "auto" && it.kind2 === "awards") {
+      await enviar(activos.map(p => p.id), { title: `🏆 ${it.title || "Rossa Awards"}`, body: it.tx, link, tag: "rosita-awards" });
     } else if (it.kind === "auto" && it.kind2 === "rachas") {
       await enviar(activos.map(p => p.id), { title: "🔥 Rosita Noticias · Rachas", body: it.tx || "Mira cómo amanecieron las rachas", link, tag: "rosita-rachas" });
     } else if (it.kind === "auto") {
@@ -363,7 +380,7 @@ async function hayTrabajo(meta, G, now, addD) {
   }
   // 5) Permisos y descansos
   const ausHoy = await ausencias();
-  await db.doc("meta/push").set({ last: maxAt, cumple, ausHoy, ...rachasEstado, en: now, full: now, diasPriv }, { merge: true });
+  await db.doc("meta/push").set({ last: maxAt, cumple, awards, ausHoy, ...rachasEstado, en: now, full: now, diasPriv }, { merge: true });
 
   // 4) Limpieza
   for (const [sid, tks] of Object.entries(malos)) { try { await db.doc("privado/" + sid).update(...[...new Set(tks)].flatMap(t => [new FieldPath("tk", t), FieldValue.delete()])); } catch (e) { console.error("limpieza", e.message); } }
