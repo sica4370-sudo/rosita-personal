@@ -1015,3 +1015,15 @@ img.e3.big{width:52px;height:52px}
 .awg span{font-size:13px;color:#bdbdbd}
 .awf{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:15px}.awf b{color:#ff4fc0;font-style:italic}
 .awr{background:#f400a1;border-radius:99px;padding:8px 16px;font-weight:800;font-size:14px}
+.awpost{margin:6px 10px 4px;border-radius:18px;background:radial-gradient(ellipse 90% 70% at 50% 0%,#3a0026,#070707 75%);color:#fff;text-align:center;padding:20px 14px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;position:relative;overflow:hidden}
+.awpost::before{content:"";position:absolute;width:160px;height:160px;background:#f400a1;transform:rotate(28deg);top:-120px;left:-110px}
+.awpost::after{content:"";position:absolute;width:160px;height:160px;background:#f400a1;transform:rotate(28deg);bottom:-125px;right:-115px}
+.awpost>*{position:relative;z-index:1}
+.awpk{color:#ff4fc0;font-weight:800;font-style:italic;font-size:13px}
+.awpt{font-weight:900;font-style:italic;font-size:28px;line-height:1;text-transform:uppercase}.awpt b{color:#f400a1}
+.awpcd{display:flex;flex-direction:column;align-items:center;gap:2px;background:#111;border:1px solid #2a2a2a;border-top:3px solid #f400a1;border-radius:14px;padding:10px 18px;color:#fff;font:inherit;cursor:pointer}
+.awpcd em{font-style:italic;font-weight:900;font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}
+.awpcd small{font-size:12px;color:#bdbdbd}
+.awpst{font-size:14px}.awpst b{color:#ff4fc0}
+.awpost .awpgo{background:#f400a1;color:#fff;border:0}
+.awpost .awpgo.on{background:#fff;color:#f400a1}

@@ -1143,6 +1143,15 @@ function postCard(it) {
       ${lead ? `<div class="nlead"><span>${esc(lead.e)}</span><h3>${esc(lead.h)}</h3><p>${esc(lead.s || '')}</p></div>` : ''}
       ${ns.slice(1).map(n => `<div class="nitem"><i>${esc(n.e)}</i><div><b>${esc(n.h)}</b><small>${esc(n.s || '')}</small></div></div>`).join('')}
       ${m ? `<div class="ntuyo"><span>📍 Para ti</span>${m.cur ? `🔥 Llevas <b>${m.cur} ${m.cur === 1 ? 'día' : 'días'}</b> de racha. ¡No la sueltes!` : '🔥 Hoy es un buen día para encender tu racha.'}</div>` : ''}</div>`;
+  } else if (it.kind === 'auto' && it.kind2 === 'awards') {
+    badge = '<span class="rt auto">🏆 Rossa Awards</span>';
+    const ms = AWARDS_AT - Date.now(), voy = mine === '🔥', tienda = !isSup() && u.store ? storeN(u.store) : '';
+    body = `<div class="ptx pcap" style="padding-top:2px">${nl(it.tx || '')}</div><div class="awpost">
+      <div class="awpk">D'La Rossa presenta</div><div class="awpt">Rossa <b>Awards</b> 2026</div>
+      ${ms > 0 ? `<button class="awpcd" data-awards><small>Faltan</small><em data-awcd>${awardsFalta(ms)}</em><small>Toca para verlo en grande</small></button>` : `<div class="awpcd"><em>${Date.now() < AWARDS_FIN ? '¡En vivo ahora!' : '¡Gracias por venir!'}</em></div>`}
+      <div class="awf"><span><b>Miércoles 16</b> · 6:15 p. m.</span><span>Tertulianos, Xela</span></div>
+      ${tienda ? `<div class="awpst">🏪 <b>${esc(tienda)}</b> entra a la arena</div>` : ''}
+      ${Date.now() < AWARDS_FIN ? `<button class="porras awpgo ${voy ? 'on' : ''}" data-rxe="🔥" data-rxp="${it.id}">${emo('🔥')} ${voy ? '¡Ahí estarás!' : '¡Ahí estaré!'}</button>` : ''}</div>`;
   } else if (it.kind === 'auto' && it.kind2 === 'cumplio') {
     badge = '<span class="rt reco">🎉 ¡Cumplió!</span>';
     const t = dirP(it.who);
