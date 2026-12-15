@@ -287,7 +287,9 @@ function startListeners() {
   // en cada celular cada vez que alguien cambia su foto. Los cambios se ven al volver a abrir la app.
   S.unsub.push(onSnapshot(D('arena', 'actual'), s => { S.arena = s.exists() ? s.data() : null; rerender(); }, () => { S.arena = null; }));
   const yday = addDays(day, -1);
-  S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), s => {
+  S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), { includeMetadataChanges: true }, s => {
+    // Marcas que siguen solo en el celular (aún no llegan al sistema): se avisa en Inicio para que revise su internet
+    S.myPend = s.docs.some(d => d.metadata.hasPendingWrites);
     const all = s.docs.map(d => d.data()).sort((a, b) => tsMs(a.at) - tsMs(b.at));
     S.myMarks = all.filter(m => m.day === day); S.myMarksY = all.filter(m => m.day === yday);
     const cola = salidaDeAyer(S.myMarks); if (cola.length) { S.myMarks = S.myMarks.filter(m => !cola.includes(m)); S.myMarksY = [...S.myMarksY, ...cola]; }
@@ -566,6 +568,8 @@ const hmin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + 
    así que en la mañana no la dejaba marcar entrada). Hasta las 6:00 a. m., si la jornada de ayer sigue abierta, la salida es de ayer. */
 const MADRUGADA = 6 * 60;
 // Salidas de hoy antes de cualquier entrada y antes de las 6:00 a. m.: son de la jornada de ayer (registros viejos)
+// Si su marca aún no sale del celular, Gestión todavía no la ve: se le dice para que no crea que ya quedó
+const pendTxt = () => S.myPend ? `<p style="color:var(--warn);font-weight:600">⏳ Tu marca aún no llega al sistema. Revisa tu internet y deja la app abierta un momento.</p>` : '';
 function salidaDeAyer(marks) {
   const r = [];
   for (const m of marks) { if (m.type === 'entrada') break; if (m.type === 'salida' && !m.por && (m.min ?? 0) < MADRUGADA) r.push(m); }
@@ -624,7 +628,7 @@ function heroCard() {
     return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ayer a las ${e.hm} · tu salida cuenta para la jornada de ayer</p><div class="hrow">${salBtn()}</div></div>`; }
   const e = S.myMarks.find(x => x.type === 'entrada'), lunchOk = LUNCH_ON && hor.lunch > 0 && !S.myMarks.some(x => x.type === 'almuerzo');
   const permOk = hor.permT === 'medio' && !S.myMarks.some(x => x.type === 'permsal');
-  return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2><p>Entraste ${e.hm}${hor.temporal ? ' · marca tu salida al irte' : hor.flex ? `${hor.flexIni && !e.late ? ' · a tiempo ✓' : ''} · salida libre` : `${e.late ? '' : ' · a tiempo ✓'} · sales a las ${hor.fin}${hor.medio ? ' (medio día)' : hor.permT === 'sale' ? ' (permiso)' : ''}`}</p>${permOk ? `<p>📝 Tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
+  return `<div class="hero h-work"><small><i class="dotok"></i>En turno</small><h2>Trabajando</h2>${pendTxt()}<p>Entraste ${e.hm}${hor.temporal ? ' · marca tu salida al irte' : hor.flex ? `${hor.flexIni && !e.late ? ' · a tiempo ✓' : ''} · salida libre` : `${e.late ? '' : ' · a tiempo ✓'} · sales a las ${hor.fin}${hor.medio ? ' (medio día)' : hor.permT === 'sale' ? ' (permiso)' : ''}`}</p>${permOk ? `<p>📝 Tienes permiso de ${hor.perm.desde} a ${hor.perm.hasta}</p>` : ''}
     ${permOk ? `<button class="hbtn" data-mark="permsal" style="margin-bottom:8px">📝 Salir con permiso</button>` : ''}<div class="hrow">${lunchOk ? `<button class="hbtn2" data-mark="almuerzo">${ico('lunch')} Almuerzo</button>` : ''}${salBtn()}</div>${xtraBtn(hor, true)}</div>`;
 }
 /* Evitar salidas por error: quien toca dos veces "Marcar entrada" terminaba marcando su salida, porque el botón de salida aparece en el mismo lugar.
@@ -2705,7 +2709,7 @@ function salidasPend() {
 }
 // Hoy: quien ya marcó entrada y aún no tiene salida (sin esperar a su hora de salida; sirve también para horario flexible)
 function sinSalidaHoy(sid) {
-  const day = nowParts().day, T = S.today || {}, a = (T.arr || {})[sid], p = S.staff[sid];
+  const day = nowParts().day, T = diaCon(S.today || {}, day), a = T.arr[sid], p = S.staff[sid];
   if (!a || (T.out || {})[sid] || !p || p.active === false || isSup(p) || !canSal() || !canSalTo(sid)) return null;
   const hor = horDe(p, day);
   return { sid, day, ent: entDe(sid, day), fin: hor && !hor.flex ? hor.fin : '', hm: nowParts().hm };
@@ -2822,10 +2826,21 @@ async function salGerOk() {
   try { const b = writeBatch(db); pend.forEach(x => b.update(D('salidasGer', x.id), { visto: serverTimestamp() })); pend.forEach(x => SAL_OK.add(x.id)); await b.commit(); pend.forEach(x => SAL_OK.add(x.id)); S.busy = false; S.sheet = null; render(); toast('¡Gracias! Hoy no se te olvida 🔵'); }
   catch (e) { console.error(e); S.busy = false; render(); toast('No se pudo guardar. Revisa tu internet.'); }
 }
+// El resumen del día (days/{fecha}) a veces se queda sin la entrada aunque la marca sí llegó (Vilma, 15 dic 2026:
+// ella veía "Trabajando" y Gestión "no ha llegado"). Quien ya escucha las marcas del equipo completa con ellas lo que falte.
+function diaCon(T, day) {
+  const arr = { ...(T.arr || {}) }, out = { ...(T.out || {}) };
+  for (const m of S.liveMarks || []) {
+    if (m.day !== day) continue;
+    if (m.type === 'entrada' && !arr[m.sid]) arr[m.sid] = { st: m.store, late: lateCat(m.late || 0), far: !!(m.gps && m.gps.inside === false), dm: 1 };
+    if (m.type === 'salida' && !out[m.sid]) out[m.sid] = m.hm;
+  }
+  return { ...T, arr, out };
+}
 // En vivo (dic 2026): resumen arriba con filtros, lo que hay que resolver, cada tienda ordenada y las salidas dadas plegadas al final
 const VIVO_F = [['', 'Todos'], ['trab', 'Trabajando'], ['falta', 'Faltan'], ['tarde', 'Tarde'], ['sal', 'Ya salieron'], ['desc', 'Descansan']];
 function viewLive() {
-  const day = nowParts().day, T = S.today || {}, arr = T.arr || {}, out = T.out || {}, lunch = T.lunch || {}, npm = nowParts().min;
+  const day = nowParts().day, T = diaCon(S.today || {}, day), arr = T.arr, out = T.out, lunch = T.lunch || {}, npm = nowParts().min;
   // Cada jefe ve solo a la gente de su área (la jefa de Ventas, a todas las tiendas)
   const ppl = Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && (role() !== 'jefe' || canGrant(p.id) || (isJefeVentas() && p.dept === 'ventas')));
   const exp = ppl.filter(p => expected(p, day, arr));
@@ -3936,7 +3951,8 @@ function healDay() {
   if (!Object.keys(upd).length || healed === k) return;
   const yd = addDays(day, -1);
   if (mover && !(S.myMarksY || []).some(x => x.day === yd && x.type === 'salida')) syncDay(yd, { out: { [S.me.id]: movida.hm } });
-  healed = k; syncDay(day, upd);
+  // Si el resumen no se pudo escribir, se vuelve a intentar en la siguiente vuelta (antes se quedaba sin reintentar)
+  healed = k; syncDay(day, upd).then(ok => { if (!ok && healed === k) healed = ''; });
 }
 /* Lo que todos leen del día (days/{fecha}.arr) no lleva la hora ni los minutos de tardanza (Alan, 11 dic 2026):
    late = 0 a tiempo, 1 tarde dentro del comodín, COMODIN_MAX + 1 tarde de más; e = 1 si llegó 10 min antes o más.
@@ -4668,8 +4684,8 @@ async function revisarVersion() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
 setInterval(revisarVersion, 5 * 60e3); setTimeout(revisarVersion, 4000);
 // Al volver a la app (otra hora del día), refresca la vista
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { rerender(); markVisto(); } });
-setInterval(() => { if (S.me && S.listenDay && nowParts().day !== S.listenDay) startListeners(); rerender(); checkBadges(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rerender(); markVisto(); healDay(); } });
+setInterval(() => { if (S.me && S.listenDay && nowParts().day !== S.listenDay) startListeners(); rerender(); checkBadges(); healDay(); }, 60000);
 if ('serviceWorker' in navigator && !EMU) navigator.serviceWorker.register('sw.js').catch(() => { });
 // Enlaces de los avisos: ?p=publicación (&c=1 abre los comentarios) o ?b=1 (campanita)
 (() => { const q = new URLSearchParams(location.search); if (q.get('p') || q.get('b')) S.deep = { p: q.get('p'), c: q.get('c') === '1', b: q.get('b') === '1' }; if (q.get('v')) S.deep = { v: q.get('v') }; })();
