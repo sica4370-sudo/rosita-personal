@@ -996,3 +996,22 @@ img.e3.big{width:52px;height:52px}
 .apdesc{flex:1;color:#8a8a8a;font-size:13.5px}
 .apdia input[type=time]::-webkit-calendar-picker-indicator{display:none}
 .asem.ap i{width:30px}.asem.ap i b{font-size:10.5px}.asem.ap i small{display:block;font-size:9.5px;opacity:.75}
+/* Rossa Awards 2026: franja en Inicio + pantalla completa */
+.awchip{display:flex;align-items:center;gap:8px;margin:8px 12px 0;padding:6px 6px 6px 12px;border-radius:99px;background:#0b0b0b;border:1px solid #f400a1;color:#fff;font-size:12.5px;white-space:nowrap;cursor:pointer}
+.awchip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.awchip b{font-style:italic}.awchip em{font-style:normal;font-weight:800;color:#ff4fc0;font-variant-numeric:tabular-nums}
+.awchip button{border:none;background:none;font-size:13px;color:#9a9a9a;padding:2px 6px;cursor:pointer}
+.awfull{position:fixed;inset:0;z-index:9999;background:radial-gradient(ellipse 90% 60% at 50% 0%,#3a0026,#050505 70%);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px 16px;overflow:hidden}
+.awfull::before,.awfull::after{content:"";position:absolute;width:60vmax;height:60vmax;background:#f400a1;transform:rotate(28deg);pointer-events:none}
+.awfull::before{top:-50vmax;left:-46vmax}.awfull::after{bottom:-54vmax;right:-48vmax}
+.awin{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:720px;width:100%}
+.awcl{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;z-index:2;width:44px;height:44px;border-radius:50%;border:2px solid #fff;background:#000a;color:#fff;font-size:18px;cursor:pointer}
+.awpre{color:#ff4fc0;font-weight:800;font-style:italic;font-size:15px}
+.awt{font-weight:900;font-style:italic;font-size:clamp(34px,9vw,64px);line-height:1;text-transform:uppercase}.awt b,.awt2 b{color:#f400a1}
+.awt2{font-weight:900;font-style:italic;font-size:clamp(30px,8vw,56px);text-transform:uppercase}
+.awg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+.awg div{background:#111;border:1px solid #2a2a2a;border-top:3px solid #f400a1;border-radius:12px;padding:12px 2px}
+.awg b{display:block;font-weight:900;font-style:italic;font-size:clamp(34px,10vw,64px);line-height:1;font-variant-numeric:tabular-nums}
+.awg span{font-size:13px;color:#bdbdbd}
+.awf{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:15px}.awf b{color:#ff4fc0;font-style:italic}
+.awr{background:#f400a1;border-radius:99px;padding:8px 16px;font-weight:800;font-size:14px}

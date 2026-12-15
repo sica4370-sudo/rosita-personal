@@ -1189,10 +1189,49 @@ function practicaCard() {
   if (!S.me || !practica() || localStorage.getItem('rp_prac_x') === inicioTx()) return '';
   return `<div class="pracchip">🧪 <span><b>De práctica</b> hasta el domingo · no cuenta todavía</span><button class="x" data-pracx aria-label="Cerrar">✕</button></div>`;
 }
+// Rossa Awards 2026: franja con cuenta regresiva en Inicio (miércoles 16 dic, 6:15 p. m. Guatemala)
+const AWARDS_AT = Date.UTC(2026, 11, 17, 0, 15), AWARDS_FIN = AWARDS_AT + 6 * 3600e3;
+function awardsFalta(ms, largo) {
+  const t = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60), s = t % 60, p = n => String(n).padStart(2, '0');
+  if (largo) return [[d, 'días'], [h, 'horas'], [m, 'min'], [s, 'seg']];
+  return (d ? d + 'd ' : '') + p(h) + ':' + p(m) + ':' + p(s);
+}
+function awardsChip() {
+  const now = Date.now();
+  if (!S.me || now >= AWARDS_FIN) return '';
+  if (localStorage.getItem('rp_awards_x') === nowParts().day) return '';
+  const vivo = now >= AWARDS_AT;
+  return `<div class="awchip" data-awards role="button" tabindex="0">🏆 <span><b>Rossa Awards</b> · ${vivo ? '¡En vivo ahora!' : `faltan <em data-awcd>${awardsFalta(AWARDS_AT - now)}</em>`}</span><button class="x" data-awardsx aria-label="Ocultar por hoy">✕</button></div>`;
+}
+function awardsOpen() {
+  const vivo = Date.now() >= AWARDS_AT;
+  const el = document.createElement('div');
+  el.className = 'awfull'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Rossa Awards 2026');
+  el.innerHTML = `<button class="awcl" data-awcl aria-label="Cerrar">✕</button><div class="awin"><div class="awpre">D'La Rossa presenta</div><div class="awt">Rossa <b>Awards</b> 2026</div>
+    ${vivo ? '<div class="awt2">El Coliseo <b>ha abierto</b></div>' : `<div class="awg" data-awbig>${awardsFalta(AWARDS_AT - Date.now(), true).map(([v, l]) => `<div><b>${String(v).padStart(2, '0')}</b><span>${l}</span></div>`).join('')}</div>`}
+    <div class="awf"><span><b>Miércoles 16</b> de diciembre</span><span><b>6:15</b> p. m.</span><span>Tertulianos, Xela</span></div><div class="awr">Prepara el grito de guerra de tu tienda 🔥</div></div>`;
+  document.body.appendChild(el);
+}
+setInterval(() => {
+  const ms = AWARDS_AT - Date.now();
+  document.querySelectorAll('[data-awcd]').forEach(e => { e.textContent = awardsFalta(ms); });
+  const big = document.querySelector('[data-awbig]');
+  if (big) big.querySelectorAll('b').forEach((b, i) => { b.textContent = String(awardsFalta(ms, true)[i][0]).padStart(2, '0'); });
+  if (ms <= 0 && ms > -1500) rerender();
+}, 1000);
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-awardsx]')) { e.stopPropagation(); localStorage.setItem('rp_awards_x', nowParts().day); render(); return; }
+  if (e.target.closest('[data-awcl]')) { const f = document.querySelector('.awfull'); if (f) f.remove(); return; }
+  if (e.target.closest('[data-awards]')) awardsOpen();
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { const f = document.querySelector('.awfull'); if (f) f.remove(); }
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-awards]')) awardsOpen();
+});
 function viewInicio() {
   const u = S.me;
   const strip = rachaStrip();
-  let h = trayRow() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
+  let h = trayRow() + awardsChip() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
   h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
