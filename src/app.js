@@ -1145,7 +1145,7 @@ function postCard(it) {
       ${m ? `<div class="ntuyo"><span>📍 Para ti</span>${m.cur ? `🔥 Llevas <b>${m.cur} ${m.cur === 1 ? 'día' : 'días'}</b> de racha. ¡No la sueltes!` : '🔥 Hoy es un buen día para encender tu racha.'}</div>` : ''}</div>`;
   } else if (it.kind === 'auto' && it.kind2 === 'awards') {
     badge = '<span class="rt auto">🏆 Rossa Awards</span>';
-    const ms = AWARDS_AT - Date.now(), voy = mine === '🔥', tienda = !isSup() && u.store ? storeN(u.store) : '';
+    const ms = AWARDS_AT - Date.now(), voy = mine === '🔥', tienda = !isSup() && u.store && AWARDS_TIENDAS.some(n => sameN(n, storeN(u.store))) ? storeN(u.store) : '';
     body = `<div class="ptx pcap" style="padding-top:2px">${nl(it.tx || '')}</div><div class="awpost">
       <div class="awpk">D'La Rossa presenta</div><div class="awpt">Rossa <b>Awards</b> 2026</div>
       ${ms > 0 ? `<button class="awpcd" data-awards><small>Faltan</small><em data-awcd>${awardsFalta(ms)}</em><small>Toca para verlo en grande</small></button>` : `<div class="awpcd"><em>${Date.now() < AWARDS_FIN ? '¡En vivo ahora!' : '¡Gracias por venir!'}</em></div>`}
@@ -1199,6 +1199,7 @@ function practicaCard() {
   return `<div class="pracchip">🧪 <span><b>De práctica</b> hasta el domingo · no cuenta todavía</span><button class="x" data-pracx aria-label="Cerrar">✕</button></div>`;
 }
 // Rossa Awards 2026: franja con cuenta regresiva en Inicio (miércoles 16 dic, 6:15 p. m. Guatemala)
+const AWARDS_TIENDAS = ['Regalo', 'Bendición', 'Fe', 'Amor', 'Gracia', 'Bondad', 'Misericordia', 'Fidelidad', 'Utz Ulew', 'Los Altos', 'Metroplaza', 'Pradera']; // las 12 que compiten
 const AWARDS_AT = Date.UTC(2026, 11, 17, 0, 15), AWARDS_FIN = AWARDS_AT + 6 * 3600e3;
 function awardsFalta(ms, largo) {
   const t = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60), s = t % 60, p = n => String(n).padStart(2, '0');
