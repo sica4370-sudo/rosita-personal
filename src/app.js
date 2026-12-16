@@ -1273,7 +1273,7 @@ function vvOn(d) {
 }
 const vvCuenta = () => { const v = S.voto, n = (v.ops || []).map(() => 0); VV.votos.forEach(x => { if (x.r === v.r && n[x.op] !== undefined) n[x.op]++; }); return n; };
 const vvGanadores = n => { const m = Math.max(0, ...n); return m ? n.map((c, i) => c === m ? i : -1).filter(i => i >= 0) : []; };
-const vvAv = o => { const p = o.sid && P(o.sid); return p ? av(p, 'vvav') : `<div class="vvav vvem">${esc((o.t || '?').trim()[0] || '?').toUpperCase()}</div>`; };
+const vvAv = o => { const p = o.sid && (S.staff[o.sid] || S.dir.find(x => x.id === o.sid)) && dirP(o.sid); return p ? av(p, 'vvav') : `<div class="vvav vvem">${esc((o.t || '?').trim()[0] || '?').toUpperCase()}</div>`; };
 const vvTxt = (v, ix) => (ix || []).map(i => (v.ops[i] || {}).t).filter(Boolean).join(' y ');
 const vvGanTxt = v => vvTxt(v, v.gan);
 const vvFinal = v => (v.ops || []).length <= 2;

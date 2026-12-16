@@ -1113,3 +1113,5 @@ img.e3.big{width:52px;height:52px}
 .vvhcrown{font-size:44px;line-height:1}
 .vvctl button.arm{background:#b00020;border-color:#b00020}
 @media (prefers-reduced-motion:reduce){.vvhbtn{animation:none}}
+.vvav img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.vvcands .vvav{width:64px;height:64px}.vvop .vvav{width:48px;height:48px}
