@@ -1251,9 +1251,11 @@ document.addEventListener('keydown', e => {
    Solo Gerencia lee todos los votos (la pantalla para proyectar); el personal ve únicamente su propio voto y, al final, quién ganó. */
 const VV = { r: null, mio: undefined, votos: [], un: null, ver: false, pant: false, oculto: true, key: '', prev: {} };
 const vvId = r => `${r}__${S.me.id}`;
+// Ensayo: la ronda solo la ven y la votan Gerencia (para probar en la app real sin que el personal vea nada)
+const vvVe = v => !!v && !!v.r && (!v.ensayo || isAdmin());
 const vvX = () => { try { return JSON.parse(sessionStorage.getItem('rp_vv_x') || '{}'); } catch (e) { return {}; } };
 const vvSetX = k => { const x = vvX(); x[k] = 1; try { sessionStorage.setItem('rp_vv_x', JSON.stringify(x)); } catch (e) { } };
-const vvActivos = () => Object.values(S.staff).filter(p => p.active !== false).length;
+const vvActivos = () => Object.values(S.staff).filter(p => p.active !== false && (!(S.voto || {}).ensayo || p.role === 'admin')).length;
 function vvListen() {
   VV.r = null; VV.un = null; VV.mio = undefined; VV.votos = [];
   S.unsub.push(onSnapshot(D('voto', 'actual'), s => vvOn(s.exists() ? s.data() : null), () => { S.voto = null; }));
@@ -1282,7 +1284,7 @@ const vvRes = v => v.rev && (vvFinal(v) ? (v.gan || []).length : true);
 
 // Franja en Inicio: invita a votar, confirma el voto o anuncia al ganador. Gerencia tiene además su panel.
 function votoChip() {
-  const v = S.voto, adm = isAdmin() && !S.prueba;
+  const v = vvVe(S.voto) ? S.voto : null, adm = isAdmin() && !S.prueba;
   let h = '';
   if (v && v.r && v.abierta) h += `<div class="vvchip" data-vv role="button" tabindex="0">🗳️ <span><b>Votación en vivo</b> · ${VV.mio === null || VV.mio === undefined ? '¡vota ahora!' : 'ya votaste ✓'}</span><em>${VV.mio === null || VV.mio === undefined ? 'Votar' : 'Ver'}</em></div>`;
   else if (v && v.r && v.rev && Date.now() - tsMs(v.en) < 3 * 3600e3) h += `<div class="vvchip" data-vv role="button" tabindex="0">${vvFinal(v) ? '👑' : '❌'} <span><b>${esc(vvRonda(v))}</b> · ${vvFinal(v) ? `ganó ${esc(vvGanTxt(v))}` : (v.elim || []).length ? `sale ${esc(vvTxt(v, v.elim))}` : 'empate, se repite'}</span></div>`;
@@ -1292,13 +1294,13 @@ function votoChip() {
 
 // Pantalla del celular para votar
 function vvVoto() {
-  const v = S.voto; let el = document.querySelector('.vvfull');
+  const v = vvVe(S.voto) ? S.voto : null; let el = document.querySelector('.vvfull');
   const ver = S.phase === 'app' && v && v.r && (v.abierta || vvRes(v)) && (VV.ver || (v.abierta && VV.mio === null && !vvX()[v.r + 'a']) || (v.rev && !vvX()[v.r + 'g'] && Date.now() - tsMs(v.en) < 3 * 3600e3));
   if (!ver || VV.pant) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.className = 'vvfull'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Votación en vivo'); document.body.appendChild(el); }
   if (v.abierta) {
     const ya = VV.mio !== null && VV.mio !== undefined;
-    el.innerHTML = `<button class="awcl" data-vvcl aria-label="Cerrar">✕</button><div class="vvin"><div class="awpre">🗳️ Votación en vivo · ${esc(vvRonda(v))}</div><div class="vvq">${esc(v.q)}</div>
+    el.innerHTML = `<button class="awcl" data-vvcl aria-label="Cerrar">✕</button><div class="vvin"><div class="awpre">🗳️ Votación en vivo · ${esc(vvRonda(v))}${v.ensayo ? ' · 🧪 Ensayo' : ''}</div><div class="vvq">${esc(v.q)}</div>
       <div class="vvops">${v.ops.map((o, i) => { const yo = o.sid && o.sid === S.me.id; return `<button class="vvop ${VV.mio === i ? 'on' : ''}" data-vvop="${i}" ${yo ? 'disabled' : ''}>${vvAv(o)}<span>${esc(o.t)}${o.a ? ` <small>${esc(o.a)}</small>` : ''}${yo ? ' <small>(tú)</small>' : ''}</span>${VV.mio === i ? '<i>✓</i>' : ''}</button>`; }).join('')}</div>
       <div class="vvst">${ya ? '¡Listo! Tu voto quedó guardado 🌷 Puedes cambiarlo mientras siga abierta.' : VV.mio === undefined ? 'Cargando…' : 'Toca tu favorita. Solo se muestran los totales 🤫'}</div></div>`;
   } else if (vvFinal(v)) {
@@ -1322,15 +1324,15 @@ function vvPantalla() {
       <div class="vvpre"><button data-vvpre="lucha">⚔️ Lucha de Jefes</button><button data-vvpre="tiendas">🔥 Mejor grito de guerra</button><button data-vvpre="vestuario">✨ Mejor vestuario</button><button data-vvpre="libre">✏️ En blanco</button></div>
       <label>Pregunta<input id="vvq" maxlength="80" placeholder="¿Quién es el mejor jefe del año?"></label>
       <label>Opciones (una por línea; el área va después de una coma)<textarea id="vvops" rows="7" placeholder="Bryan, Mercadeo&#10;Astrid, Ventas"></textarea></label>
-      <div class="vvbtns"><button class="vvgo" data-vvabrir>Abrir votación</button>${v && v.r ? '<button data-vvvolver>Volver a la anterior</button>' : ''}</div>
-      <p class="vvnota">Al abrirla, a todo el personal le aparece en Rosita Talento para votar desde su celular. Cada quien vota una vez por ronda (puede cambiar su voto mientras esté abierta). Si hay más de dos opciones va por rondas: en cada una sale quien tenga menos votos, hasta la Gran final de dos.</p></div>`;
+      <div class="vvbtns"><button class="vvgo" data-vvabrir>Abrir votación para todas</button><button data-vvabrir="ensayo">🧪 Ensayo (solo Gerencia)</button>${v && v.r ? '<button data-vvvolver>Volver a la anterior</button>' : ''}</div>
+      <p class="vvnota">Con <b>Ensayo</b> solo Gerencia la ve y la vota: sirve para probarla en la app sin que el personal vea nada. Con <b>Abrir votación para todas</b>, a todo el personal le aparece en Rosita Talento para votar desde su celular. Cada quien vota una vez por ronda (puede cambiar su voto mientras esté abierta). Si hay más de dos opciones va por rondas: en cada una sale quien tenga menos votos, hasta la Gran final de dos.</p></div>`;
     return;
   }
   const n = vvCuenta(), tot = n.reduce((a, b) => a + b, 0), max = Math.max(1, ...n), fin = vvFinal(v), gan = v.rev && fin ? (v.gan || []) : [], el2 = v.rev && !fin ? (v.elim || []) : [];
   const key = [v.r, v.ops.length, VV.oculto, !!v.rev, !!v.abierta].join('|');
   if (VV.key !== key) {
     VV.key = key;
-    el.innerHTML = `<div class="vvlive ${v.rev ? 'rev' : ''}"><div class="vvcab"><div class="awpre">🗳️ Votación en vivo · Rossa Awards 2026</div><div class="vvronda ${fin ? 'vvfin' : ''}">${esc(vvRonda(v))}</div><div class="vvq">${esc(v.q)}</div>
+    el.innerHTML = `<div class="vvlive ${v.rev ? 'rev' : ''}"><div class="vvcab"><div class="awpre">🗳️ Votación en vivo · Rossa Awards 2026</div><div class="vvronda ${fin ? 'vvfin' : ''}">${esc(vvRonda(v))}${v.ensayo ? ' · 🧪 Ensayo' : ''}</div><div class="vvq">${esc(v.q)}</div>
       <div class="vvtot"><b data-vvtot>${tot}</b> <span>${tot === 1 ? 'voto' : 'votos'} de ${vvActivos()} · ${v.abierta ? '<em class="vvdot">● abierta</em>' : 'cerrada'}</span></div></div>
       ${v.rev && fin ? `<div class="vvgan"><div class="vvcrown">👑</div><div class="vvwin">${esc(vvGanTxt(v)) || 'Sin votos'}</div><div class="vvst">${gan.length > 1 ? '¡Empate!' : '¡Gana la Lucha de Jefes!'} · <span data-vvgn>${gan.length ? n[gan[0]] : 0}</span> votos</div></div>` : ''}
       ${v.rev && !fin ? `<div class="vvgan">${el2.length ? `<div class="vvcrown">❌</div><div class="vvwin vvout">${esc(vvTxt(v, el2))}</div><div class="vvst">queda fuera · ${n[el2[0]]} ${n[el2[0]] === 1 ? 'voto' : 'votos'}</div>` : '<div class="vvcrown">🤝</div><div class="vvwin">Empate</div><div class="vvst">Nadie sale: se repite la ronda</div>'}</div>` : ''}
@@ -1355,13 +1357,13 @@ const VV_PRE = {
   vestuario: () => ({ q: '✨ ¿Qué tienda llegó mejor vestida?', ops: AWARDS_TIENDAS.slice() }),
   libre: () => ({ q: '', ops: [] })
 };
-async function vvAbrir() {
+async function vvAbrir(ensayo) {
   const q = ($('#vvq').value || '').trim(), lineas = ($('#vvops').value || '').split('\n').map(x => x.trim()).filter(Boolean);
   const uniq = [...new Set(lineas)].slice(0, 20);
   if (!q) return toast('Escribe la pregunta');
   if (uniq.length < 2) return toast('Pon al menos 2 opciones, una por línea');
   const ops = uniq.map(l => { const [t, a] = l.split(',').map(x => x.trim()); const o = { t: t.slice(0, 40) }; if (a) o.a = a.slice(0, 30); const p = vvPersona(t); if (p) o.sid = p.id; return o; });
-  vvGuardar({ q: q.slice(0, 80), n: 1, ops, fuera: [] });
+  vvGuardar({ q: q.slice(0, 80), n: 1, ops, fuera: [], ensayo: !!ensayo });
 }
 // Busca a la persona por nombre completo o, si es único entre el personal activo, por su primer nombre (para mostrar su foto)
 function vvPersona(t) {
@@ -1371,14 +1373,14 @@ function vvPersona(t) {
   return m.length === 1 ? m[0] : m.find(x => x.role !== 'asesora') || null;
 }
 async function vvGuardar(d) {
-  try { await setDoc(D('voto', 'actual'), { r: Date.now().toString(36), ...d, abierta: true, rev: false, gan: [], elim: [], en: serverTimestamp(), por: S.me.id }); VV.nueva = false; VV.key = ''; toast(d.ops.length <= 2 ? '🏆 ¡Gran final abierta!' : `¡Ronda ${d.n} abierta! 🗳️`); }
+  try { await setDoc(D('voto', 'actual'), { r: Date.now().toString(36), ...d, abierta: true, rev: false, gan: [], elim: [], en: serverTimestamp(), por: S.me.id }); VV.nueva = false; VV.key = ''; toast((d.ensayo ? '🧪 Ensayo · ' : '') + (d.ops.length <= 2 ? '🏆 ¡Gran final abierta!' : `¡Ronda ${d.n} abierta! 🗳️`)); }
   catch (e) { console.error(e); toast('No se pudo abrir. Revisa tu internet.'); }
 }
 // Siguiente ronda: las mismas opciones menos las eliminadas
 function vvSiguiente() {
   const v = S.voto, e = v.elim || [];
   const ops = v.ops.filter((_, i) => !e.includes(i)), fuera = [...(v.fuera || []), ...e.map(i => ({ ...v.ops[i], n: v.n || 1 }))];
-  vvGuardar({ q: v.q, n: (v.n || 1) + 1, ops, fuera });
+  vvGuardar({ q: v.q, n: (v.n || 1) + 1, ops, fuera, ensayo: !!v.ensayo });
 }
 async function vvVotar(i) {
   const v = S.voto; if (!v || !v.abierta || VV.mio === undefined) return;
@@ -1396,7 +1398,7 @@ document.addEventListener('click', e => {
   if ('vvpant' in ds) { VV.pant = true; VV.key = ''; vvPaint(); const f = document.documentElement; if (f.requestFullscreen && matchMedia('(min-width:900px)').matches) f.requestFullscreen().catch(() => { }); return; }
   if ('vvsalir' in ds) { VV.pant = false; VV.nueva = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); vvPaint(); rerender(); return; }
   if ('vvpre' in ds) { const p = VV_PRE[ds.vvpre](); $('#vvq').value = p.q; $('#vvops').value = p.ops.join('\n'); return; }
-  if ('vvabrir' in ds) return vvAbrir();
+  if ('vvabrir' in ds) return vvAbrir(ds.vvabrir === 'ensayo');
   if ('vvvolver' in ds) { VV.nueva = false; VV.key = ''; vvPaint(); return; }
   if ('vvnueva' in ds) { VV.nueva = true; VV.key = ''; vvPaint(); return; }
   if (!v || !v.r) return;
