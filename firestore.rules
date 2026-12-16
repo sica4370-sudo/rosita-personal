@@ -424,7 +424,8 @@ service cloud.firestore {
     // Votación en vivo (Rossa Awards, 16 dic 2026): Gerencia abre cada ronda en voto/actual;
     // cada persona escribe solo su propio voto (votos/{ronda}__{sid}) y solo mientras la ronda está abierta.
     // Solo Gerencia lee todos los votos (pantalla para proyectar); cada quien puede leer el suyo.
-    // En ensayo (voto/actual.ensayo) solo vota Gerencia.
+    // En ensayo (voto/actual.ensayo) solo vota Gerencia. En la votación real votan solo las colaboradoras:
+    // ni Gerencia ni fundadores ni los jefes que compiten (voto/actual.cands).
     function votoAct() { return get(/databases/$(db)/documents/voto/actual).data; }
     match /voto/{id} {
       allow read: if hasMe();
@@ -433,7 +434,8 @@ service cloud.firestore {
     match /votos/{vid} {
       allow read: if isAdmin() || (hasMe() && vid.split('__').size() == 2 && vid.split('__')[1] == me().sid);
       allow create, update: if hasMe() && votoAct().abierta == true
-        && (votoAct().get('ensayo', false) != true || isAdmin())
+        && (votoAct().get('ensayo', false) == true ? isAdmin()
+            : (!(role() in ['admin', 'fundador']) && !(me().sid in votoAct().get('cands', []))))
         && vid == votoAct().r + '__' + me().sid
         && request.resource.data.keys().hasOnly(['r', 'sid', 'op', 'at'])
         && request.resource.data.r == votoAct().r && request.resource.data.sid == me().sid
