@@ -3196,6 +3196,7 @@ function userSheet(sh) {
   ${sh.err ? `<div class="err">${esc(sh.err)}</div>` : ''}
   <button class="wide" data-usave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : isNew ? 'Crear usuario' : 'Guardar cambios'}</button>
   ${!isNew ? `<button class="wide ghost" data-upin>Restablecer PIN</button>${sh.newpin ? `<div class="note" style="text-align:center">Nuevo PIN de ${esc(first(u.n))}: <b style="font-size:20px;letter-spacing:4px">${sh.newpin}</b></div>` : ''}
+  ${isAdmin() && !isSup(u) ? `<button class="wide ghost" data-ugps>${u.sinGps ? '📍 Quitar permiso de marcar sin GPS' : '📍 Dejar marcar sin GPS'}</button><div class="rsmall" style="margin:-4px 0 8px">${u.sinGps ? '<b>Activo:</b> puede marcar aunque su celular la ponga lejos. Su marca sale como "fuera de sitio".' : 'Solo para quien tiene un celular que da mal la ubicación. Su marca sale como "fuera de sitio".'}</div>` : ''}
   ${sh.id !== S.me.id ? `<button class="wide ghost" data-uactive style="color:${u.active === false ? 'var(--ok)' : 'var(--warn)'}">${u.active === false ? 'Reactivar usuario' : 'Desactivar usuario'}</button>` : ''}` : ''}
   <button class="wide ghost" data-close>Cancelar</button>`);
 }
@@ -4023,7 +4024,8 @@ async function doMark(type, ok) {
   let gps = { ok: g.ok };
   if (g.ok) { gps = { ok: true, lat: g.lat, lng: g.lng, acc: g.acc }; if (st.lat) { gps.dist = dist(g, st); gps.inside = gps.dist <= (st.radius || 150) + Math.min(g.acc || 0, 100); } }
   // En la semana de práctica no se bloquea por distancia fuera de oficina: se marca igual y la distancia queda registrada
-  if (!free && gps.inside === false && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
+  // Permiso por persona (Gerencia, 16 dic 2026): si su celular da mal el GPS marca igual; la distancia queda guardada y sale "fuera de sitio"
+  if (!free && gps.inside === false && !u.sinGps && !(practica(np.day) && !esOficina(u))) { S.busy = false; render(); toast(`Estás a ${gps.dist >= 1000 ? (gps.dist / 1000).toFixed(1) + ' km' : gps.dist + ' m'} de ${st.n}. Acércate para marcar.`); return; }
   const late = type === 'entrada' && fixedIn(hor) ? Math.max(0, np.min - toMin(hor.ini) - (hor.tol || 5)) : 0;
   // Fuera del horario de la tienda: ya no se señala (Alan, 13 dic 2026). Se deja fh=false para no tocar el resto
   const fh = false && !free && S.stores[u.store] && !(diaCambio(u, np.day, S.cambios) || {}).ini && fueraHora(S.stores[u.store], new Date(np.day + 'T12:00:00').getDay(), np.min);
@@ -4132,6 +4134,13 @@ async function resetPin() {
     Object.assign(cur, { authUid: uid, loginEmail: email, loginN: n }); const d = S.dir.find(x => x.id === sh.id); if (d) d.loginEmail = email;
     S.busy = false; sh.newpin = pin; render();
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo restablecer: ' + (e.code || e.message); render(); }
+}
+async function toggleSinGps() {
+  const sh = S.sheet, cur = S.staff[sh.id], on = !cur.sinGps;
+  S.busy = true; render();
+  try { await updateDoc(D('staff', sh.id), { sinGps: on }); cur.sinGps = on; sh.u = { ...(sh.u || {}), sinGps: on }; toast(on ? `${first(cur.n)} ya puede marcar sin GPS` : `${first(cur.n)} vuelve a marcar con GPS`); }
+  catch (e) { console.error(e); toast('No se pudo guardar'); }
+  S.busy = false; render();
 }
 async function toggleActive() {
   const sh = S.sheet, cur = S.staff[sh.id], on = cur.active === false;
@@ -4474,6 +4483,7 @@ document.addEventListener('click', async e => {
   if (d.plsemir !== undefined) { const el = document.getElementById('plsem'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
+  if (d.ugps !== undefined) return toggleSinGps();
   if (d.libre !== undefined) { S.sheet = { kind: 'libre', g: d.libre || null }; render(); return; }
   if (d.libreok !== undefined) return libreGuardar();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
