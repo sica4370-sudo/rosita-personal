@@ -421,6 +421,25 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Votación en vivo (Rossa Awards, 16 dic 2026): Gerencia abre cada ronda en voto/actual;
+    // cada persona escribe solo su propio voto (votos/{ronda}__{sid}) y solo mientras la ronda está abierta.
+    // Solo Gerencia lee todos los votos (pantalla para proyectar); cada quien puede leer el suyo.
+    function votoAct() { return get(/databases/$(db)/documents/voto/actual).data; }
+    match /voto/{id} {
+      allow read: if hasMe();
+      allow write: if isAdmin();
+    }
+    match /votos/{vid} {
+      allow read: if isAdmin() || (hasMe() && vid.split('__').size() == 2 && vid.split('__')[1] == me().sid);
+      allow create, update: if hasMe() && votoAct().abierta == true
+        && vid == votoAct().r + '__' + me().sid
+        && request.resource.data.keys().hasOnly(['r', 'sid', 'op', 'at'])
+        && request.resource.data.r == votoAct().r && request.resource.data.sid == me().sid
+        && request.resource.data.op is int && request.resource.data.op >= 0 && request.resource.data.op < votoAct().ops.size()
+        && votoAct().ops[request.resource.data.op].get('sid', '') != me().sid;
+      allow delete: if isAdmin();
+    }
+
     // Notas tipo Instagram (una por persona, duran 24 h)
     match /notes/{sid} {
       allow read: if hasMe();
