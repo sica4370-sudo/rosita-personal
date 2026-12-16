@@ -1089,3 +1089,27 @@ img.e3.big{width:52px;height:52px}
 .vvlive.rev .vvbars,.vvlive.rev .vvtot{display:none}
 .vvlive.rev .vvgan{margin:auto 0}
 .vvgan .vvst{font-size:clamp(16px,2vw,26px)}
+.vvcands{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px}
+.vvcands div{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;border-radius:14px;background:#111;border:1px solid #3a1030;text-align:center}
+.vvcands .vvav{width:52px;height:52px}.vvcands b{font-style:italic;font-size:17px}.vvcands small{color:#bdbdbd;font-size:13px}
+.vvpasos{margin:0;padding-left:22px;color:#e6e6e6;font-size:15px;display:grid;gap:4px}.vvpasos b{color:#ff4fc0}
+.vvbtns button{font-size:16px;padding:12px 20px}
+.vvrec{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.vvrec span{padding:4px 14px;border-radius:99px;border:2px solid #3a3a3a;color:#8a8a8a;font-weight:800;font-style:italic;font-size:clamp(13px,1.6vw,20px)}
+.vvrec span.ok{border-color:#f400a155;color:#f400a1;text-decoration:line-through}
+.vvrec span.on{background:#f400a1;border-color:#f400a1;color:#fff}
+.vvrec span.on.f{background:linear-gradient(90deg,#ffb000,#ffd23f);border-color:#ffd23f;color:#1a1000}
+.vvens{color:#ffd23f;font-weight:700;font-size:14px}
+.vvctl{opacity:.85}
+.vvcands .vvav,.vvhc .vvav{border-radius:50%;overflow:hidden}
+.vvhero{position:relative;margin:10px 12px 0;padding:16px;border-radius:20px;background:radial-gradient(ellipse 90% 80% at 50% 0%,#5a0040,#0b0b0b 75%);border:2px solid #f400a1;color:#fff;text-align:center;box-shadow:0 8px 30px #f400a144;overflow:hidden}
+.vvhk{color:#ff4fc0;font-weight:800;font-style:italic;font-size:13px}.vvhk i{font-style:normal}
+.vvht{font-weight:900;font-style:italic;font-size:24px;line-height:1.1;margin:6px 0 4px}
+.vvhs{color:#e6e6e6;font-size:14px}.vvhs b{color:#ff4fc0}
+.vvhc{display:flex;justify-content:center;margin:12px 0 2px}.vvhc .vvav{width:40px;height:40px;margin:0 -4px;border:2px solid #0b0b0b}
+.vvhb{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px}.vvhb:empty{display:none}
+.vvhbtn{min-height:46px;padding:10px 22px;border-radius:99px;border:0;background:#f400a1;color:#fff;font:inherit;font-weight:900;font-size:16px;cursor:pointer;animation:vvpulse 1.8s infinite}
+.vvhbtn.alt{background:transparent;border:2px solid #fff;animation:none}
+.vvhcrown{font-size:44px;line-height:1}
+.vvctl button.arm{background:#b00020;border-color:#b00020}
+@media (prefers-reduced-motion:reduce){.vvhbtn{animation:none}}
