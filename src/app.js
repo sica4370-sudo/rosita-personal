@@ -1602,9 +1602,17 @@ const finMes = m => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7), 0); ret
 const quin = day => +day.slice(8, 10) <= 15 ? 'q1' : 'q2';
 const QZ = n => 'Q' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const numQ = v => { const t = String(v ?? '').replace(/[Qq\s,]/g, ''); if (!t) return null; const n = Number(t); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN; };
-// Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos)
-const plGente = () => Object.values(S.staff).filter(p => p.active !== false)
-  .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || (ptoOf(b) === 'encargada') - (ptoOf(a) === 'encargada') || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n));
+// Personas que entran en planilla: todo el personal activo (fundadores y Gerencia incluidos).
+// Quien fue dado de baja sigue en la planilla del mes en que salió (y de los meses anteriores), para registrar su último pago;
+// también en cualquier mes donde ya tenga montos escritos. Desde el mes siguiente ya no aparece.
+const plMesV = mes => mes || S.plMes || nowParts().day.slice(0, 7);
+const plTieneDatos = (mes, sid) => { const r = plFila(mes, sid); return ['q1', 'q2', 'hx1', 'hx2', 'com1', 'com2', 'bono', 'nx', 'sem'].some(k => r[k] != null && r[k] !== ''); };
+const esBaja = p => p.active === false;
+const enPlanilla = (p, mes) => !esBaja(p) || (!!p.baja && p.baja.slice(0, 7) >= mes) || plTieneDatos(mes, p.id);
+// Quincenas que todavía le tocan a alguien dado de baja (para no pedirle ni llenarle una quincena posterior a su salida)
+const qLeToca = (p, mes, q) => !esBaja(p) || (!!p.baja && p.baja >= mes + (q === 'q1' ? '-01' : '-16'));
+const plGente = mes => { mes = plMesV(mes); return Object.values(S.staff).filter(p => enPlanilla(p, mes))
+  .sort((a, b) => (isSup(a) - isSup(b)) || (S.stores[a.store]?.order ?? 99) - (S.stores[b.store]?.order ?? 99) || (ptoOf(b) === 'encargada') - (ptoOf(a) === 'encargada') || String(a.cod || '~').localeCompare(String(b.cod || '~')) || a.n.localeCompare(b.n)); };
 const plGrupo = p => p.role === 'fundador' ? 'Fundadores' : p.role === 'admin' || isSup(p) ? 'Gerencia' : storeN(p.store);
 const plFila = (mes, sid) => (((S.plData || {})[mes] || {}).p || {})[sid] || {};
 // ¿Ya empezó esa quincena? (para no mostrar "0 días" de una quincena que aún no llega)
@@ -1706,7 +1714,7 @@ const attTx = (x, flex) => !x ? '' : [x.dias ? `${x.dias} ${x.dias === 1 ? 'día
 function viewPlanilla() {
   const mes = S.plMes || nowParts().day.slice(0, 7), edita = canPlanilla();
   plAbrir(mes);
-  const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente(), fq = finMes(mes).slice(8);
+  const data = (S.plData || {})[mes], att = (S.plAtt || {})[mes] || {}, gente = plGente(mes), fq = finMes(mes).slice(8);
   let h = `<div class="plhead"><div class="plmes"><button data-plmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${fq}</small></div><button data-plmes="1" ${mes >= nowParts().day.slice(0, 7) ? 'disabled' : ''}>›</button></div>`;
   if (S.plErr) return h + `</div><div class="note">${esc(S.plErr)}</div>`;
   if (!data) return h + `</div>` + loadView();
@@ -1715,7 +1723,7 @@ function viewPlanilla() {
   const semT = sems.reduce((t, x) => t + semTot(mes, x.p.id), 0), semP = sems.reduce((t, x) => t + semPagado(mes, x.p.id), 0);
   const comT = sumK('com1') + sumK('com2') + sems.reduce((t, x) => t + semanasMes(mes).reduce((u, w) => u + semVal(mes, x.p.id, w).com, 0), 0);
   const bv = bonoVer(mes), bonoT = sumK('bono');
-  const totM = sumQ('q1') + sumQ('q2') + bonoT + semT, faltan = quin.filter(x => x.r.q1 == null || x.r.q2 == null).length;
+  const totM = sumQ('q1') + sumQ('q2') + bonoT + semT, faltan = quin.filter(x => (qLeToca(x.p, mes, 'q1') && x.r.q1 == null) || (qLeToca(x.p, mes, 'q2') && x.r.q2 == null)).length;
   h += `<div class="kpis2 plk"><div><b>${QZ(sumQ('q1'))}</b><span>total 1ª quincena</span></div><div><b>${QZ(sumQ('q2'))}</b><span>total 2ª quincena</span></div>${sems.length ? `<div><b>${QZ(semT)}</b><span>pago semanal</span></div>` : `<div><b>${QZ(sumK('hx1') + sumK('hx2'))}</b><span>horas extra</span></div>`}<div><b>${QZ(comT)}</b><span>comisiones</span></div>${bv ? `<div><b>${QZ(bonoT)}</b><span>🎁 bonificación</span></div>` : ''}<div class="t"><b>${QZ(totM)}</b><span>total del mes</span></div></div></div>`;
   h += `<div class="plbar"><span>${edita ? (faltan ? `✏️ Faltan ${faltan} por llenar · toca una celda y escribe` : '✅ Todos tienen sus dos quincenas') : '👁️ Solo lectura · los montos los llena la encargada de pagos'}</span>${isAdmin() ? `<button class="st p" data-placc style="border:0;cursor:pointer">🔐 Acceso</button>` : ''}${edita ? `<button class="st g" data-plfill="q1" style="border:0;cursor:pointer">↧ 1ª con salario</button><button class="st g" data-plfill="q2" style="border:0;cursor:pointer">↧ 2ª con salario</button>` : ''}${edita && bonoMes(mes) ? `<button class="st p" data-plbono style="border:0;cursor:pointer">🎁 Bonificación</button>` : ''}${sems.length ? `<button class="st y" data-plsemir style="border:0;cursor:pointer">📅 Pago semanal</button>` : ''}<button class="st b" data-plcsv style="border:0;cursor:pointer">⬇ Excel</button></div>`;
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
@@ -1735,7 +1743,7 @@ function viewPlanilla() {
     const xm = a ? a.q1.xmin + a.q2.xmin : 0;
     const qs = sem ? `<td colspan="8" class="semx"><button class="semir" data-plsemir="${p.id}">📅 Pago semanal (martes y sábado)${diaOf(p.id) != null ? ` · ${QZ(diaOf(p.id))} por día` : ''} · pagado ${QZ(semPagado(mes, p.id))} de ${QZ(semTot(mes, p.id))} <b>ver semanas ↓</b></button></td>`
       : ['q1', 'q2'].map(q => `<td class="n ${q}">${celda(p, r, QF[q][0], quinS(p))}</td><td class="n ${q}">${celda(p, r, QF[q][1], '0.00')}</td><td class="n ${q}">${celda(p, r, QF[q][2], '0.00')}</td>${qTot(r, q)}`).join('');
-    h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${ptoOf(p) === 'encargada' ? '👑 ' : ''}${esc(p.puesto || PUESTOS[ptoOf(p)].l)}${p.pto ? '' : ' · <i class="nil">sin confirmar</i>'}</small></span></button></td>
+    h += `<tr data-plrow="${p.id}"><td class="stk"><button class="plwho" data-plp="${p.id}">${av(dirP(p.id))}<span><b>${esc(nomC(p))}</b><small>${ptoOf(p) === 'encargada' ? '👑 ' : ''}${esc(p.puesto || PUESTOS[ptoOf(p)].l)}${p.pto ? '' : ' · <i class="nil">sin confirmar</i>'}${esBaja(p) ? ` · <b class="w">dado de baja${p.baja ? ' el ' + esc(p.baja.slice(8, 10) + '/' + p.baja.slice(5, 7)) : ''}</b>` : ''}</small></span></button></td>
       <td><span class="plcod">${esc(p.cod || '—')}</span></td><td>${esc(plGrupo(p))}</td>
       <td class="n sal">${sem ? diaC(p.id) : salC(p)}</td>${qs}
       ${bv ? `<td class="n bono">${sem ? '<span class="nil">no aplica</span>' : celda(p, r, 'bono', '0.00')}</td>` : ''}<td class="n tot" data-pltot="${p.id}">${plTot(r, p, mes) ? QZ(plTot(r, p, mes)) : '—'}</td><td>${sem ? '<span class="nil">—</span>' : celda(p, r, 'nx', 'Motivo o quién autorizó')}</td><td class="at">${att1(a, 'q1', p)}</td><td class="at">${att1(a, 'q2', p)}</td><td class="at">${xm ? hmin(xm) : '<span class="nil">—</span>'}</td>
@@ -1813,13 +1821,13 @@ async function plSalario(inp) {
   try { await setDoc(D('salarios', 'base'), { s: { [sid]: { m: v, por: S.me.id, en: serverTimestamp() } } }, { merge: true }); inp.classList.remove('sv'); inp.classList.add('ok'); setTimeout(() => inp.classList.remove('ok'), 900); }
   catch (e) { console.error(e); inp.classList.remove('sv'); inp.classList.add('bad'); toast('No se pudo guardar: ' + (e.code || e.message)); }
 }
-// Llena las quincenas vacías con la mitad del salario
+// Llena las quincenas vacías con la mitad del salario (a quien está dado de baja no: su último pago se escribe a mano)
 // Bonificación para todos (menos martes y sábado): mismo monto, se puede quitar a quien no le toque
 function plBonoSheet(sh) {
-  const mes = sh.mes, xs = plGente().filter(p => !esSemanal(p)), sel = new Set(sh.sel);
+  const mes = sh.mes, xs = plGente(mes).filter(p => !esSemanal(p) && !esBaja(p)), sel = new Set(sh.sel);
   let lista = '', g0 = null;
   for (const p of xs) { const g = plGrupo(p), b = plFila(mes, p.id).bono; if (g !== g0) { g0 = g; lista += `<div class="ahd gh" style="margin:10px 2px 2px"><span>${esc(g)}</span></div>`; } lista += `<label class="urow"><div style="flex:1;min-width:0"><b>${esc(nomC(p))}</b><small>${esc(p.puesto || PUESTOS[ptoOf(p)].l)}${b != null ? ` · ya tiene ${QZ(b)}` : ''}</small></div><input type="checkbox" data-bonopick="${p.id}" ${sel.has(p.id) ? 'checked' : ''}></label>`; }
-  const nSem = plGente().filter(esSemanal).length;
+  const nSem = plGente(mes).filter(p => esSemanal(p) && !esBaja(p)).length;
   return sheetWrap(`<h4>🎁 Bonificación · ${mesTxt(mes)}</h4><div class="sub">Se suma al <b>total del mes</b> de cada persona, aparte de su salario. Va para todos menos el personal de martes y sábado${nSem ? ` (${nSem} ${nSem === 1 ? 'persona' : 'personas'})` : ''}. Después puedes cambiar el monto de alguien en su celda.</div>
   <label class="lbl">Monto para cada persona</label><input id="bono_m" class="fin" inputmode="decimal" placeholder="Q0.00" value="${esc(sh.m || '')}">
   <div class="ahd gh" style="margin:12px 2px 2px"><span>Quiénes la reciben · <b id="bono_n">${sel.size}</b> de ${xs.length}</span><button class="lnk" data-bonotodos>${sel.size === xs.length ? 'Quitar a todos' : 'Marcar a todos'}</button></div>
@@ -1840,7 +1848,7 @@ async function plBonoGuardar() {
   } catch (e) { console.error(e); S.busy = false; sh.err = 'No se pudo guardar: ' + (e.code || e.message); render(); }
 }
 async function plLlenar(q) {
-  const mes = S.plMes, xs = plGente().filter(p => !esSemanal(p) && salOf(p.id) != null && plFila(mes, p.id)[q] == null);
+  const mes = S.plMes, xs = plGente(mes).filter(p => !esSemanal(p) && !esBaja(p) && salOf(p.id) != null && plFila(mes, p.id)[q] == null);
   if (!xs.length) return toast('No hay celdas vacías con salario asignado');
   if (!confirmarPl(xs.length, q)) return;
   try { await setDoc(D('planilla', mes), { p: Object.fromEntries(xs.map(p => [p.id, { [q]: Math.round(salOf(p.id) / 2 * 100) / 100, por: S.me.id, en: serverTimestamp() }])) }, { merge: true }); toast(`${xs.length} ${xs.length === 1 ? 'celda llenada' : 'celdas llenadas'} con la mitad del salario`); }
@@ -4351,10 +4359,11 @@ async function toggleActive() {
   S.busy = true; render();
   try {
     const b = writeBatch(db);
-    b.update(D('staff', sh.id), { active: on });
+    const baja = on ? null : nowParts().day;
+    b.update(D('staff', sh.id), { active: on, baja });
     b.set(D('directory', sh.id), { active: on }, { merge: true });
     if (on) b.set(D('uids', cur.authUid), { sid: sh.id, role: cur.role, dept: cur.dept, store: cur.store }); else b.delete(D('uids', cur.authUid));
-    await b.commit(); cur.active = on; const d = S.dir.find(x => x.id === sh.id); if (d) d.active = on;
+    await b.commit(); cur.active = on; cur.baja = baja; const d = S.dir.find(x => x.id === sh.id); if (d) d.active = on;
     S.busy = false; S.sheet = null; render(); toast(on ? 'Usuario reactivado' : 'Usuario desactivado · ya no puede entrar');
   } catch (e) { console.error(e); S.busy = false; sh.err = e.code || e.message; render(); }
 }
@@ -4679,7 +4688,7 @@ document.addEventListener('click', async e => {
   if (d.plcodok !== undefined) return plCodGuardar();
   if (d.plcsv !== undefined) return plCsv();
   if (d.plfill) return plLlenar(d.plfill);
-  if (d.plbono !== undefined) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plbono', mes: S.plMes, sel: plGente().filter(p => !esSemanal(p)).map(p => p.id) }; render(); return; }
+  if (d.plbono !== undefined) { if (!((S.plData || {})[S.plMes])) return; S.sheet = { kind: 'plbono', mes: S.plMes, sel: plGente(S.plMes).filter(p => !esSemanal(p) && !esBaja(p)).map(p => p.id) }; render(); return; }
   if (d.bonook !== undefined) return plBonoGuardar();
   if (d.bonotodos !== undefined) { const cs = [...document.querySelectorAll('[data-bonopick]')], on = !cs.every(x => x.checked); cs.forEach(x => { x.checked = on; }); e_bonoN(); return; }
   if (d.sempag) return plSemPagar(d.sempag, true);
