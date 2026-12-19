@@ -285,7 +285,8 @@ function startListeners() {
   S.unsub.push(onSnapshot(D('days', day), s => { S.today = s.exists() ? s.data() : {}; if (!s.metadata.fromCache) healDay(); rerender(); }));
   // El directorio (nombres y fotos) ya se leyó al abrir la app (loadPublic): no se escucha en vivo para no releerlo
   // en cada celular cada vez que alguien cambia su foto. Los cambios se ven al volver a abrir la app.
-  vvListen();
+  // Votación en vivo apagada tras los Rossa Awards (Alan, 19 dic 2026). Para volver a usarla: quitar el comentario.
+  // vvListen();
   S.unsub.push(onSnapshot(D('arena', 'actual'), s => { S.arena = s.exists() ? s.data() : null; rerender(); }, () => { S.arena = null; }));
   const yday = addDays(day, -1);
   S.unsub.push(onSnapshot(query(C('marks'), where('sid', '==', S.me.id), where('day', 'in', [yday, day])), { includeMetadataChanges: true }, s => {
@@ -1449,7 +1450,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ma
 function viewInicio() {
   const u = S.me;
   const strip = rachaStrip();
-  let h = trayRow() + votoChip() + awardsChip() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
+  let h = trayRow() + awardsChip() + practicaCard() + `<div class="hwrap"><div class="hcombo ${strip ? 'con' : ''}">${heroCard()}${strip}</div></div>` + rachaAvisos() + visitaCard() + codigoCard();
   if (!S.me.photo) h += `<label class="phnudge"><span>${ico('camera')}</span><div><b>Agrega tu foto de perfil</b> para que te reconozcan</div><em>Agregar</em><input type="file" accept="image/*" data-photo hidden></label>`;
   h += pushCard(false);
   h += `<div class="feedh">${composerBar()}<div class="scope"><button data-scope="todo" class="${S.scope !== 'tienda' ? 'on' : ''}">🌷 Todo D'La Rossa</button><button data-scope="tienda" class="${S.scope === 'tienda' ? 'on' : ''}">🏪 ${esc(storeN(u.store))}</button></div></div>`;
