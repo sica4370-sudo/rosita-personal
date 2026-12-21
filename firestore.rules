@@ -410,6 +410,23 @@ service cloud.firestore {
         && request.resource.data.sids is list && request.resource.data.sids.size() <= 20;
     }
 
+    // ---------- Comisiones (desde Hiboutik) ----------
+    // Las escribe solo el proceso nocturno (avisos/comisiones.js). Cada persona ve las suyas;
+    // las ven también su jefe de área (canGrant), Gerencia y quienes ven la planilla.
+    match /comisiones/{id} {
+      allow read: if hasMe() && (canVerPlanilla() || resource.data.sid == me().sid || canGrant(resource.data.sid));
+      allow write: if false;
+    }
+    // Resumen por día y vendedor de Hiboutik: solo servidor
+    match /hibDias/{day} {
+      allow read, write: if false;
+    }
+    // Estado de la lectura de Hiboutik y lista de vendedores (para conectar a cada persona)
+    match /meta/hiboutik {
+      allow read: if isAdmin() || canVerPlanilla();
+      allow write: if false;
+    }
+
     // Estado del envío de avisos (lo maneja solo el servidor)
     match /meta/push {
       allow read, write: if false;

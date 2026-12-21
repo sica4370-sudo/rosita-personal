@@ -962,6 +962,7 @@ function profSheet(sh) {
     <h3>${esc(p.n || '')}</h3><p class="pfsub">${esc(p.puesto || '')}${isSup(st) ? '' : ` · ${esc(storeN(st.store))}`}</p>
     ${bioOf(sid) ? `<div class="biov">“${esc(bioOf(sid))}”</div>` : ''}
     ${fichaHtml(sid)}
+    ${me ? '' : comCard(sid)}
     ${!isSup(st) && st.horario ? `<div class="pchip ${arr ? 'on' : ''}">${arr ? `☀️ Hoy ya llegó${entDe(st.id, nowParts().day) ? ` a las ${esc(entDe(st.id, nowParts().day))}` : ''}` : '🌙 Hoy todavía no llega'}</div>` : ''}
     <div class="pstats">${m ? `<div><b>🔥 ${m.cur}</b><span>racha · mejor ${m.best}</span></div>` : ''}<div><b>${recos.length}</b><span>reconoci&shy;mientos</span></div><div><b>${mine.length}</b><span>publica&shy;ciones</span></div></div>
     ${canReco ? `<button class="wide" data-preco="${sid}">👏 Reconocer a ${esc(first(p.n))}</button>` : ''}
@@ -1505,6 +1506,7 @@ function viewPerfil() {
     <div class="pbtns"><button data-onbedit>Editar perfil</button><button data-prof="${u.id}">Ver cómo me ven</button><button class="pbx" data-ajustes title="Configuración">${ico('gear')}</button></div></div>
     ${pushState() === 'granted' ? '' : pushCard(false)}
     ${recos.length ? `<div class="h3">Reconocimientos</div><div class="hl">${Object.entries(cnt).map(([k, n]) => { const c = RCATS.find(x => x[0] === k) || RCATS[0]; return `<div><div class="hlc">${c[1]}${n > 1 ? `<i>${n}</i>` : ''}</div><span>${c[2]}</span></div>`; }).join('')}</div>` : ''}
+    ${comCard(u.id)}
     ${rachaDetalle()}
     ${isSup() || !inRacha(u) ? '' : badgeGrid(u.id)}
     ${firma('pfirma')}</div>`;
@@ -1676,6 +1678,7 @@ function plAbrir(mes) {
   // Salario mensual de cada persona (lo asigna Gerencia; lo ven quienes ven la planilla)
   if (!S.salSub) { S.salSub = true; S.unsub.push(onSnapshot(D('salarios', 'base'), s2 => { S.sal = s2.exists() ? (s2.data().s || {}) : {}; rerender(); }, e => { console.error('salarios', e); S.sal = {}; })); }
   plAsistencia(mes);
+  plComCargar(mes);
 }
 // Resumen de asistencia por persona y quincena (se lee una vez por mes)
 async function plAsistencia(mes, force) {
@@ -1730,9 +1733,9 @@ function viewPlanilla() {
   if (att.loading) h += `<div class="rsmall" style="margin:0 2px 6px">Cargando asistencia del mes…</div>`;
   const salC = p => canPlanilla() ? `<input class="plc" data-plsal="${p.id}" inputmode="decimal" value="${salOf(p.id) == null ? '' : QZ(salOf(p.id)).slice(1)}" placeholder="Asignar">` : `<span class="${salOf(p.id) == null ? 'nil' : ''}">${salOf(p.id) == null ? 'sin asignar' : QZ(salOf(p.id))}</span>`;
   const quinS = p => salOf(p.id) == null ? '0.00' : QZ(salOf(p.id) / 2).slice(1);
-  const celda = (p, r, k, ph) => { const val = k === 'nx' ? r.nx : gv(r, k), ex = k === 'nx' || k.startsWith('hx');
+  const celda = (p, r, k, ph) => { const val = k === 'nx' ? r.nx : gv(r, k), ex = k === 'nx' || k.startsWith('hx'), sug = k.startsWith('com') ? plComSug(mes, p.id, k) : null; if (sug != null) ph = QZ(sug).slice(1);
     if (ex && !needsExtraAut(p) && !val) return '<span class="nil">no aplica</span>';
-    return edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (val || '') : val == null ? '' : QZ(val).slice(1))}" placeholder="${ph}">` : `<span class="${val == null ? 'nil' : ''}">${k === 'nx' ? esc(val || '') : val == null ? '—' : QZ(val)}</span>`; };
+    return edita ? `<input class="plc ${k === 'nx' ? 'tx' : ''}" data-plc="${p.id}|${k}" ${k === 'nx' ? 'maxlength="120"' : 'inputmode="decimal"'} value="${esc(k === 'nx' ? (val || '') : val == null ? '' : QZ(val).slice(1))}" placeholder="${ph}"${sug != null ? ' title="Sugerida desde Hiboutik"' : ''}>` : `<span class="${val == null ? 'nil' : ''}">${k === 'nx' ? esc(val || '') : val == null ? (sug != null ? `<i class="nil" title="Sugerida desde Hiboutik">${QZ(sug)}</i>` : '—') : QZ(val)}</span>`; };
   const att1 = (a, q, p) => isSup(p) || !a ? '<span class="nil">—</span>' : qEmpezo(mes, q) ? `${a[q].dias} d${a[q].tarde ? ` · <b class="w">${a[q].tarde} tarde</b>` : ''}${a[q].sinEnt ? ` · <b class="w">${a[q].sinEnt} sin marcar</b>` : ''}${a[q].perm ? ` · ${a[q].perm} perm.` : ''}` : '<span class="nil">aún no</span>';
   const qTot = (r, q) => `<td class="n qt ${q}" data-pltq="${q}">${totQ(r, q) ? QZ(totQ(r, q)) : '—'}</td>`;
   h += `<div class="plgridw"><table class="plgrid"><thead><tr><th class="stk" rowspan="2">Colaborador</th><th rowspan="2">Código</th><th rowspan="2">Tienda / área</th><th class="n sal" rowspan="2">Salario mensual / por día</th><th class="qh q1" colspan="4">1ª quincena · 1 al 15</th><th class="qh q2" colspan="4">2ª quincena · 16 al ${fq}</th>${bv ? '<th class="n bono" rowspan="2">🎁 Bonificación</th>' : ''}<th class="n" rowspan="2">Total del mes</th><th rowspan="2">Motivo horas extra</th><th rowspan="2">Asistencia 1ª</th><th rowspan="2">Asistencia 2ª</th><th rowspan="2">🌙 Extra registrada</th><th rowspan="2">Escribió</th></tr>
@@ -2184,6 +2187,84 @@ function fichaHtml(sid) {
   if (fc && !fc.err && (fc.cel || fc.em)) h += `<div class="pinfo priv"><small>🔒 Solo lo ves tú por tu cargo</small>${fc.cel ? `<div>📱 <a href="${waLink(fc.cel)}" target="_blank" rel="noopener">${esc(fc.cel)}</a></div>` : ''}${fc.em ? `<div>🆘 <span>Emergencia: ${esc(fc.em.n)} · <a href="tel:${esc(fc.em.tel.replace(/\s/g, ''))}">${esc(fc.em.tel)}</a></span></div>` : ''}</div>`;
   return h;
 }
+
+/* ===== COMISIONES (desde Hiboutik) =====
+   Cada noche avisos/comisiones.js lee las ventas de Hiboutik y escribe comisiones/{AAAA-MM}__{persona}:
+   d.{dd} = { v: venta que comisiona, n: ventas, dv: devoluciones }, v1/v2 y c1/c2 por quincena.
+   Cada persona se conecta a su vendedor de Hiboutik en Editar usuario (staff.hib, lo hace Gerencia). */
+const comK = (mes, sid) => `${mes}__${sid}`;
+const tieneHib = sid => { const h = (S.staff[sid] || {}).hib; return h != null && h !== ''; };
+const verComDe = sid => !!S.me && tieneHib(sid) && (sid === S.me.id || isAdmin() || canGrant(sid) || canVerPlanilla());
+const comMesDe = sid => ((S.comMes || {})[sid]) || nowParts().day.slice(0, 7);
+async function comCargar(sid, mes, force) {
+  S.com = S.com || {};
+  const k = comK(mes, sid);
+  if (S.com[k] && !force) return;
+  S.com[k] = { loading: true };
+  try { const s = await getDoc(D('comisiones', k)); S.com[k] = { d: s.exists() ? s.data() : null }; }
+  catch (e) { console.error('comisiones', e); S.com[k] = { err: true }; }
+  if (S.sheet ? S.sheet.kind === 'perfil' : S.tab === 'perfil') render();
+}
+function comCard(sid) {
+  if (!verComDe(sid)) return '';
+  const mes = comMesDe(sid), x = (S.com || {})[comK(mes, sid)];
+  if (!x) { comCargar(sid, mes); return ''; }
+  const hoyMes = nowParts().day.slice(0, 7), yo = sid === S.me.id;
+  let h = `<div class="comc"><div class="comh"><b>💰 ${yo ? 'Mis comisiones' : 'Comisiones'}</b><span class="comnav"><button data-commes="${sid}|-1">‹</button><span>${esc(mesTxt(mes))}</span><button data-commes="${sid}|1" ${mes >= hoyMes ? 'disabled' : ''}>›</button></span></div>`;
+  if (x.loading) return h + '<div class="rsmall">Cargando…</div></div>';
+  if (x.err) return h + '<div class="rsmall">No se pudieron cargar. Revisa tu internet.</div></div>';
+  const c = x.d;
+  if (!c) return h + `<div class="rsmall">Todavía no hay ventas de ${yo ? 'tu usuario' : 'su usuario'} de Hiboutik en este mes. Se actualiza cada noche.</div></div>`;
+  const pct = c.pct || 1, fq = finMes(mes).slice(8);
+  const q = n => `<div class="comq"><small>${n === 1 ? '1ª quincena · 1 al 15' : `2ª quincena · 16 al ${fq}`}</small><b>${QZ(c['c' + n] || 0)}</b><span>de ${QZ(c['v' + n] || 0)} vendidos</span>${c['dv' + n] ? `<i>incluye ${QZ(c['dv' + n])} de devoluciones</i>` : ''}</div>`;
+  h += `<div class="comqs">${q(1)}${q(2)}</div>`;
+  const dias = Object.entries(c.d || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  if (dias.length) h += `<details class="comd"><summary>Ver día por día</summary>${dias.map(([dd, e]) => `<div class="comrow"><span>${+dd} de ${MESES_L[+mes.slice(5) - 1]}</span><span>${e.n || 0} ${e.n === 1 ? 'venta' : 'ventas'}</span><span>${QZ(e.v)}</span><b>${QZ(e.v * pct / 100)}</b></div>`).join('')}</details>`;
+  return h + `<div class="rsmall" style="margin-top:6px">${pct} % de lo vendido en Hiboutik, sin costuras ni envíos. Las devoluciones se restan a quien hizo la venta. Se actualiza cada noche${c.at ? ` (última vez ${ago(tsMs(c.at))})` : ''}.</div></div>`;
+}
+function comMover(arg) {
+  const [sid, dir] = arg.split('|'), mes = comMesDe(sid), d = new Date(mes + '-15T12:00:00');
+  d.setMonth(d.getMonth() + (+dir));
+  const nm = d.toISOString().slice(0, 7);
+  if (nm > nowParts().day.slice(0, 7)) return;
+  S.comMes = { ...(S.comMes || {}), [sid]: nm }; render();
+}
+// Lista de vendedores de Hiboutik (para conectar a cada persona). Solo Gerencia.
+async function hibMetaCargar() {
+  if (S.hibMeta || !isAdmin()) return;
+  S.hibMeta = { loading: true };
+  try { const s = await getDoc(D('meta', 'hiboutik')); S.hibMeta = s.exists() ? s.data() : {}; }
+  catch (e) { console.error('hiboutik', e); S.hibMeta = { err: true }; }
+  if (S.sheet && S.sheet.kind === 'user') render();
+}
+function hibSelect(u, sid) {
+  if (!isAdmin() || !sid || isSup(u)) return '';
+  const m = S.hibMeta; if (!m) { hibMetaCargar(); return ''; }
+  const vend = m.vend || {}, cur = u.hib != null ? String(u.hib) : '';
+  const usados = Object.fromEntries(Object.values(S.staff).filter(p => p.id !== sid && p.hib != null && p.hib !== '').map(p => [String(p.hib), p.n]));
+  const fn = norm(first(u.n || '')).trim();
+  const ops = Object.entries(vend).sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${fn && norm(n || '').includes(fn) && !usados[id] ? '⭐ ' : ''}${esc(n || 'Vendedor ' + id)}${usados[id] ? ` (ya es de ${esc(first(usados[id]))})` : ''}</option>`).join('');
+  return `<label class="lbl">💰 Vendedor en Hiboutik <span style="font-weight:400;color:#737373">(para sus comisiones)</span></label>
+  <select id="u_hib" class="fin"><option value="">— Sin conectar —</option>${cur && !vend[cur] ? `<option value="${esc(cur)}" selected>Vendedor ${esc(cur)}</option>` : ''}${ops}</select>
+  <div class="rsmall" style="margin:-4px 0 8px">${m.loading ? 'Cargando vendedores…' : !Object.keys(vend).length ? 'Todavía no hay vendedores: aparecen después de la primera lectura de Hiboutik.' : 'Se guarda al elegir. Sus ventas en Hiboutik se vuelven sus comisiones en Rosita.'}</div>`;
+}
+async function hibGuardar(val) {
+  const sh = S.sheet; if (!sh || !sh.id) return;
+  const cur = S.staff[sh.id];
+  try { await updateDoc(D('staff', sh.id), { hib: val || deleteField() }); if (val) cur.hib = val; else delete cur.hib; sh.u = { ...(sh.u || {}), hib: val || undefined }; S.com = {}; toast(val ? `${first(cur.n)} quedó conectada a Hiboutik` : `${first(cur.n)} quedó sin conectar a Hiboutik`); }
+  catch (e) { console.error(e); toast('No se pudo guardar'); }
+  render();
+}
+// Planilla: comisión sugerida por quincena (en gris) desde Hiboutik
+async function plComCargar(mes) {
+  S.plCom = S.plCom || {};
+  if (S.plCom[mes]) return;
+  S.plCom[mes] = {};
+  try { const qs = await getDocs(query(C('comisiones'), where('mes', '==', mes))); qs.docs.forEach(d => { const x = d.data(); S.plCom[mes][x.sid] = x; }); }
+  catch (e) { console.error('comisiones planilla', e); }
+  rerender();
+}
+const plComSug = (mes, sid, k) => { const x = ((S.plCom || {})[mes] || {})[sid]; if (!x) return null; const v = k === 'com1' ? x.c1 : k === 'com2' ? x.c2 : null; return v ? v : null; };
 
 /* ===== CREAR USUARIOS DE LA HOJA DE PLANILLA de una sola vez =====
    Cada persona recibe un PIN temporal; al entrar la primera vez crea el suyo y completa su perfil. */
@@ -3410,6 +3491,7 @@ function userSheet(sh) {
   <button class="wide" data-usave ${S.busy ? 'disabled' : ''}>${S.busy ? 'Guardando…' : isNew ? 'Crear usuario' : 'Guardar cambios'}</button>
   ${!isNew ? `<button class="wide ghost" data-upin>Restablecer PIN</button>${sh.newpin ? `<div class="note" style="text-align:center">Nuevo PIN de ${esc(first(u.n))}: <b style="font-size:20px;letter-spacing:4px">${sh.newpin}</b></div>` : ''}
   ${isAdmin() && !isSup(u) ? `<button class="wide ghost" data-ugps>${u.sinGps ? '📍 Quitar permiso de marcar sin GPS' : '📍 Dejar marcar sin GPS'}</button><div class="rsmall" style="margin:-4px 0 8px">${u.sinGps ? '<b>Activo:</b> puede marcar aunque su celular la ponga lejos. Su marca sale como "fuera de sitio".' : 'Solo para quien tiene un celular que da mal la ubicación. Su marca sale como "fuera de sitio".'}</div>` : ''}
+  ${hibSelect(u, sh.id)}
   ${sh.id !== S.me.id ? `<button class="wide ghost" data-uactive style="color:${u.active === false ? 'var(--ok)' : 'var(--warn)'}">${u.active === false ? 'Reactivar usuario' : 'Desactivar usuario'}</button>` : ''}` : ''}
   <button class="wide ghost" data-close>Cancelar</button>`);
 }
@@ -4698,6 +4780,7 @@ document.addEventListener('click', async e => {
   if (d.upin !== undefined) return resetPin();
   if (d.uactive !== undefined) return toggleActive();
   if (d.ugps !== undefined) return toggleSinGps();
+  if (d.commes) return comMover(d.commes);
   if (d.libre !== undefined) { S.sheet = { kind: 'libre', g: d.libre || null }; render(); return; }
   if (d.libreok !== undefined) return libreGuardar();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
@@ -4899,6 +4982,7 @@ document.addEventListener('keydown', e => { if (e.target.id === 'c_tx' && e.key 
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
+  if (t.id === 'u_hib') return hibGuardar(t.value);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
   if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) {
       // Cambia de puesto y de lugar a la vez (p. ej. asesora → Oficina): se abre su ficha para confirmar dónde trabaja

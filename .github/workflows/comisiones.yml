@@ -1,0 +1,46 @@
+# Lee de Hiboutik las ventas de los últimos 3 días y arma las comisiones de cada asesora en Rosita Talento.
+# Corre cada noche a las 11:30 p. m. y a las 6:30 a. m. (Guatemala = UTC-6). A mano: pestaña Actions → "Comisiones Hiboutik".
+# Necesita los secretos ROSITA_SERVICE_ACCOUNT (ya existe), HIBOUTIK_USUARIO y HIBOUTIK_CLAVE
+# (los mismos del usuario TABLERO CEO que usa la Arena D'La Rossa).
+# El repositorio es público: el registro muestra solo conteos, sin nombres ni montos.
+name: Comisiones Hiboutik
+on:
+  schedule:
+    - cron: '30 5 * * *'
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: 'Recalcular desde esta fecha (AAAA-MM-DD). Vacío = últimos 3 días'
+        required: false
+      muestra:
+        description: 'Imprimir la forma de una venta (solo llaves, sin datos) para revisar la API'
+        type: boolean
+        default: false
+concurrency:
+  group: comisiones
+  cancel-in-progress: false
+jobs:
+  leer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: avisos
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: avisos/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+        working-directory: avisos
+      - run: node comisiones.js
+        working-directory: avisos
+        env:
+          ROSITA_SERVICE_ACCOUNT: ${{ secrets.ROSITA_SERVICE_ACCOUNT }}
+          HIBOUTIK_CUENTA: regalodd
+          HIBOUTIK_USUARIO: ${{ secrets.HIBOUTIK_USUARIO }}
+          HIBOUTIK_CLAVE: ${{ secrets.HIBOUTIK_CLAVE }}
+          DESDE: ${{ inputs.desde }}
+          MUESTRA: ${{ inputs.muestra && '1' || '' }}
