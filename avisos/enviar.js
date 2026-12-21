@@ -135,7 +135,12 @@ async function hayTrabajo(meta, G, now, addD) {
     const esJefe = p => ["jefe", "admin", "fundador"].includes((p || {}).role);
     const admins = activos.filter(p => p.role === "admin").map(p => p.id);
     const quienDecide = c => { const p = staff[c.sid] || {}; return [...admins, ...(esJefe(p) ? [] : activos.filter(j => j.role === "jefe" && j.dept === p.dept).map(j => j.id))].filter(x => x !== c.sid); };
-    const que = c => c.tipo === "permiso" ? `permiso ${nice(c.rest)} · ${c.medio ? MEDIO[c.medio] : "día completo"}` : `descansa ${nice(c.rest)} y trabaja ${nice(c.work)}`;
+    // Hora "08:00" → "8:00"; los días especiales y cambios de turno (TIPOS_DIA) no son descansos movidos
+    const hh = t => String(t || "").replace(/^0/, ""), rangoC = c => c.ini && c.fin ? `${hh(c.ini)}–${hh(c.fin)}` : "";
+    const que = c => c.tipo === "permiso" ? `permiso ${nice(c.rest)} · ${c.medio ? MEDIO[c.medio] : "día completo"}`
+      : c.tipo === "especial" ? `día especial ${nice(c.rest)} · ${rangoC(c)}`
+      : c.tipo === "turno" ? `cambio de turno ${nice(c.rest)}`
+      : `descansa ${nice(c.rest)} y trabaja ${nice(c.work)}`;
     // Motivos viejos (de antes de dic 2026) que aún están en /cambios: pasarlos a cambiosMot, que solo leen quienes deben
     const viejos = await db.collection("cambios").where("mot", ">", "").get();
     for (let i = 0; i < viejos.docs.length; i += 200) {
@@ -154,10 +159,12 @@ async function hayTrabajo(meta, G, now, addD) {
     // Avisos según el estado (una sola vez por estado; lo viejo se marca sin avisar)
     for (const d of cs.docs) {
       const c = conMot(d); if (c.av === c.estado) continue;
+      // Días especiales: la app ya avisa a cada persona (hesp) y Gerencia es quien los aprobó; no son solicitudes de descanso
+      if (c.tipo === "especial") { await d.ref.update({ av: c.estado }); continue; }
       const fresco = now - ms(c.at) < 48 * 3600e3 || c.estado !== "pendiente";
       if (fresco) {
         const n = nombre(c.sid), link = APP;
-        if (c.estado === "pendiente") await enviar(quienDecide(c), { title: `🙋 ${n} pide ${c.tipo === "permiso" ? "permiso" : "mover su descanso"}`, body: `${que(c)}${c.mot ? ` · “${c.mot}”` : ""} · Apruébalo en Gestión`, link, tag: "c-" + d.id });
+        if (c.estado === "pendiente") await enviar(quienDecide(c), { title: `🙋 ${n} pide ${c.tipo === "permiso" ? "permiso" : c.tipo === "turno" ? "cambiar de turno" : "mover su descanso"}`, body: `${que(c)}${c.mot ? ` · “${c.mot}”` : ""} · Apruébalo en Gestión`, link, tag: "c-" + d.id });
         else {
           const por = c.decidedBy ? nombre(c.decidedBy) : "Gerencia", ok = c.estado === "aprobado";
           if (c.estado === "anulado") {
@@ -177,8 +184,8 @@ async function hayTrabajo(meta, G, now, addD) {
     if (G.h >= 7 && hecho !== G.day) {
       const trab = await db.collection("cambios").where("work", "==", G.day).get();
       const items = [
-        ...cs.docs.map(d => d.data()).filter(c => c.estado === "aprobado" && c.rest === G.day).map(c => ({ c, t: `${nombre(c.sid)}${c.tipo === "permiso" ? ` (${c.medio ? MEDIO[c.medio] : "no viene"})` : " (descansa, movió su descanso)"}` })),
-        ...trab.docs.map(d => d.data()).filter(c => c.estado === "aprobado").map(c => ({ c, t: `${nombre(c.sid)} trabaja hoy en lugar de su descanso` }))];
+        ...cs.docs.map(d => d.data()).filter(c => c.estado === "aprobado" && c.rest === G.day && c.tipo !== "especial").map(c => ({ c, t: `${nombre(c.sid)}${c.tipo === "permiso" ? ` (${c.medio ? MEDIO[c.medio] : "no viene"})` : c.tipo === "turno" ? " (cambió de turno)" : " (descansa, movió su descanso)"}` })),
+        ...trab.docs.map(d => d.data()).filter(c => c.estado === "aprobado" && c.tipo !== "turno").map(c => ({ c, t: c.tipo === "especial" ? `${nombre(c.sid)} trabaja hoy, día especial ${rangoC(c)}` : `${nombre(c.sid)} trabaja hoy en lugar de su descanso` }))];
       const para = {};
       for (const it of items) { const p = staff[it.c.sid] || {}; [...admins, ...activos.filter(j => j.role === "jefe" && j.dept === p.dept).map(j => j.id)].filter(x => x !== it.c.sid).forEach(x => (para[x] = para[x] || []).push(it.t)); }
       for (const [sid, l] of Object.entries(para)) await enviar([sid], { title: `📋 Hoy ${l.length === 1 ? "hay 1 cambio" : `hay ${l.length} cambios`} en el personal`, body: l.join(" · "), link: APP, tag: "aus-" + G.day });
@@ -198,10 +205,10 @@ async function hayTrabajo(meta, G, now, addD) {
         for (const d of cs.docs) {
           const c = conMot(d), quiero = c.estado === "aprobado" && c.rest >= G.day;
           if (quiero && !c.gcal) {
-            const p = staff[c.sid] || {}, per = c.tipo === "permiso";
+            const p = staff[c.sid] || {}, per = c.tipo === "permiso", esp = c.tipo === "especial", tur = c.tipo === "turno";
             const ev = await api(base, "POST", {
-              summary: per ? `📝 ${nombre(c.sid)} · ${c.medio ? MEDIO[c.medio] : "falta todo el día"}` : `🔄 ${nombre(c.sid)} descansa (trabaja el ${nice(c.work)})`,
-              description: [`Tienda/área: ${tienda(p.store) || p.dept || "—"}`, c.mot ? `Motivo: ${c.mot}` : "", per ? "Permiso con descuento" : "Cambio de descanso, sin descuento", `Aprobó: ${c.decidedBy ? nombre(c.decidedBy) : "—"}`, "Rosita · Talento"].filter(Boolean).join("\n"),
+              summary: per ? `📝 ${nombre(c.sid)} · ${c.medio ? MEDIO[c.medio] : "falta todo el día"}` : esp ? `⭐ ${nombre(c.sid)} · día especial ${rangoC(c)}` : tur ? `🔄 ${nombre(c.sid)} cambió de turno` : `🔄 ${nombre(c.sid)} descansa (trabaja el ${nice(c.work)})`,
+              description: [`Tienda/área: ${tienda(p.store) || p.dept || "—"}`, c.mot ? `Motivo: ${c.mot}` : "", per ? "Permiso con descuento" : esp ? "Día especial: trabaja ese día" : tur ? "Cambio de turno con una compañera" : "Cambio de descanso, sin descuento", `Aprobó: ${c.decidedBy ? nombre(c.decidedBy) : "—"}`, "Rosita · Talento"].filter(Boolean).join("\n"),
               start: { date: c.rest }, end: { date: addD(c.rest, 1) }, transparency: "transparent",
               extendedProperties: { private: { rosita: d.id } } });
             await d.ref.update({ gcal: ev.id }); n++;
