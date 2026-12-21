@@ -1,5 +1,5 @@
 # Lee de Hiboutik las ventas de los últimos 3 días y arma las comisiones de cada asesora en Rosita Talento.
-# Corre cada noche a las 11:30 p. m. y a las 6:30 a. m. (Guatemala = UTC-6). A mano: pestaña Actions → "Comisiones Hiboutik".
+# Corre cada 30 minutos de 8:00 a. m. a 10:00 p. m. (últimos 2 días) y a las 11:30 p. m. y 6:30 a. m. (últimos 3 días). Guatemala = UTC-6. A mano: pestaña Actions → "Comisiones Hiboutik".
 # Necesita los secretos ROSITA_SERVICE_ACCOUNT (ya existe), HIBOUTIK_USUARIO y HIBOUTIK_CLAVE
 # (los mismos del usuario TABLERO CEO que usa la Arena D'La Rossa).
 # El repositorio es público: el registro muestra solo conteos, sin nombres ni montos.
@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '30 5 * * *'
     - cron: '30 12 * * *'
+    - cron: '0,30 14-23 * * *'
+    - cron: '0,30 0-4 * * *'
   workflow_dispatch:
     inputs:
       desde:
@@ -43,4 +45,5 @@ jobs:
           HIBOUTIK_USUARIO: ${{ secrets.HIBOUTIK_USUARIO }}
           HIBOUTIK_CLAVE: ${{ secrets.HIBOUTIK_CLAVE }}
           DESDE: ${{ inputs.desde }}
+          DIAS: ${{ github.event.schedule == '30 5 * * *' && '3' || github.event.schedule == '30 12 * * *' && '3' || '2' }}
           MUESTRA: ${{ inputs.muestra && '1' || '' }}
