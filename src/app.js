@@ -2205,12 +2205,14 @@ async function comCargar(sid, mes, force) {
   catch (e) { console.error('comisiones', e); S.com[k] = { err: true }; }
   if (S.sheet ? S.sheet.kind === 'perfil' : S.tab === 'perfil') render();
 }
+// Aviso de prueba (Alan, 20 dic 2026): se ve hasta el 30 de diciembre y desaparece solo el 31
+const comPrueba = () => nowParts().day < '2026-12-31' ? '<div class="comprueba">🧪 Modo prueba · disponible hasta el 1 de enero</div>' : '';
 function comCard(sid) {
   if (!verComDe(sid)) return '';
   const mes = comMesDe(sid), x = (S.com || {})[comK(mes, sid)];
   if (!x) { comCargar(sid, mes); return ''; }
   const hoyMes = nowParts().day.slice(0, 7), yo = sid === S.me.id;
-  let h = `<div class="comc"><div class="comh"><b>💰 ${yo ? 'Mis comisiones' : 'Comisiones'}</b><span class="comnav"><button data-commes="${sid}|-1">‹</button><span>${esc(mesTxt(mes))}</span><button data-commes="${sid}|1" ${mes >= hoyMes ? 'disabled' : ''}>›</button></span></div>`;
+  let h = `<div class="comc">${comPrueba()}<div class="comh"><b>💰 ${yo ? 'Mis comisiones' : 'Comisiones'}</b><span class="comnav"><button data-commes="${sid}|-1">‹</button><span>${esc(mesTxt(mes))}</span><button data-commes="${sid}|1" ${mes >= hoyMes ? 'disabled' : ''}>›</button></span></div>`;
   if (x.loading) return h + '<div class="rsmall">Cargando…</div></div>';
   if (x.err) return h + '<div class="rsmall">No se pudieron cargar. Revisa tu internet.</div></div>';
   const c = x.d;
@@ -2293,6 +2295,7 @@ function viewComisiones() {
   if (meta.ok === false) h += `<div class="note">⚠️ La última lectura de Hiboutik falló: ${esc(meta.err || '')}</div>`;
   if (!x.m) return h + `<div class="note">Todavía no hay ventas de Hiboutik para este mes. Se leen cada noche.</div>`;
   const coms = Object.values(x.coms), c1 = coms.reduce((t, c) => t + (c.c1 || 0), 0), c2 = coms.reduce((t, c) => t + (c.c2 || 0), 0);
+  h += comPrueba();
   h += `<div class="kpis2 plk"><div><b>${QZ(c1)}</b><span>comisiones 1ª quincena</span></div><div><b>${QZ(c2)}</b><span>comisiones 2ª quincena</span></div><div><b>${coms.length}</b><span>asesoras con venta</span></div></div>`;
   // Devoluciones y cancelaciones
   const rev = (x.m.rev || []).slice().sort((a, b) => b.i - a.i);
