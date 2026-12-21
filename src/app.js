@@ -2319,8 +2319,21 @@ function viewComisiones() {
   h += `<div class="h3">👩 Por asesora</div>${filas.length ? `<div class="lcard">${filas.map(({ c, p }) => `<button class="cmrow cmp" data-prof="${p.id}"><div><b>${esc(p.n)}</b><small>${esc(storeN(p.store))} · vendió ${QZ(c.v1 + c.v2)}${c.dv1 + c.dv2 ? ` · devoluciones ${QZ(c.dv1 + c.dv2)}` : ''}</small></div><div class="cmq"><span>1ª ${QZ(c.c1)}</span><span>2ª ${QZ(c.c2)}</span></div></button>`).join('')}</div>` : '<div class="note">Todavía nadie tiene comisión este mes: conecta a cada asesora con su usuario de Hiboutik en Personal → Editar usuario.</div>'}`;
   // Usuarios sin conectar
   const sin = Object.entries(x.m.sin || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-  if (sin.length) h += `<div class="h3">🔌 Usuarios de Hiboutik sin conectar <span>${sin.length}</span></div><div class="rsmall" style="margin:0 2px 8px">Sus ventas no le cuentan a nadie. ${isAdmin() ? 'Conéctalos en Personal → Editar usuario → Vendedor en Hiboutik.' : 'Gerencia los conecta en Personal.'}</div><div class="lcard">${sin.map(([u, v]) => `<div class="cmrow"><div><b>${esc(hibNom(u))}</b></div><div>${QZ(v)}</div></div>`).join('')}</div>`;
+  if (sin.length) h += `<div class="h3">🔌 Usuarios de Hiboutik sin conectar <span>${sin.length}</span></div><div class="rsmall" style="margin:0 2px 8px">Sus ventas no le cuentan a nadie. ${isAdmin() ? 'Conéctalos en Personal → Editar usuario → Vendedor en Hiboutik.' : 'Gerencia los conecta en Personal.'}</div><div class="lcard">${sin.map(([u, v]) => `<div class="cmrow"><div><b>${esc(hibNom(u))}</b><small>vendió ${QZ(v)} este mes</small></div>${isAdmin() ? `<select class="fin cmsel" data-cmcon="${esc(u)}"><option value="">Conectar con…</option>${hibSugeridas(u).map((p, j) => `<option value="${p.id}">${j === 0 && p._s ? '⭐ ' : ''}${esc(p.n)} · ${esc(storeN(p.store))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`;
   return `<div>${h}</div>`;
+}
+// Personas sin usuario de Hiboutik, primero las que se parecen por nombre ("Jenyfer Metroplaza" → Jenyfer)
+function hibSugeridas(u) {
+  const pal = norm(hibNom(u)).split(/\s+/).filter(w => w.length > 2);
+  return Object.values(S.staff).filter(p => p.active !== false && !isSup(p) && !tieneHib(p.id))
+    .map(p => { const ws = norm(p.n).split(/\s+/); const sc = (pal.includes(ws[0]) ? 2 : 0) + ws.slice(1).filter(w => pal.includes(w)).length + (pal.some(w => norm(storeN(p.store)).includes(w)) ? 1 : 0); return { ...p, _s: sc >= 2 ? sc : 0 }; })
+    .sort((a, b) => b._s - a._s || a.n.localeCompare(b.n));
+}
+async function cmConectar(u, sid) {
+  if (!sid || !isAdmin()) return;
+  try { await updateDoc(D('staff', sid), { hib: String(u) }); S.staff[sid].hib = String(u); toast(`${first(S.staff[sid].n)} quedó conectada a ${hibNom(u)}`); }
+  catch (e) { console.error(e); toast('No se pudo guardar'); }
+  render();
 }
 async function cmGuardar(arg, val) {
   const [venta, mes] = arg.split('|'), x = (S.cm || {})[mes];
@@ -5063,6 +5076,7 @@ document.addEventListener('change', async e => {
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'u_hib') return hibGuardar(t.value);
   if (t.dataset && t.dataset.cmaj) return cmGuardar(t.dataset.cmaj, t.value);
+  if (t.dataset && t.dataset.cmcon) return cmConectar(t.dataset.cmcon, t.value);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
   if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) {
       // Cambia de puesto y de lugar a la vez (p. ej. asesora → Oficina): se abre su ficha para confirmar dónde trabaja
