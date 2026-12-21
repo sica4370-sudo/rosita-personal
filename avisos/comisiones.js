@@ -162,6 +162,7 @@ async function armarMes(mes) {
   // Todas las ventas del mes en texto corto (para buscar una por número) y las devoluciones para revisar
   batch.set(db.doc(`comMes/${mes}`), { mes, ventas: compactas.join(";"), rev, sin, at: FieldValue.serverTimestamp() });
   await batch.commit();
+  if (process.env.MUESTRA === "1") console.log("::notice title=Devoluciones " + mes + "::" + rev.map(r => `${r.i}->${r.o || "?"}${r.como ? " (" + r.como + ")" : ""}`).join(", "));
   return { personas: Object.keys(per).length, conectadas: Object.keys(porU).length, sin, movidas, auto, revisar: rev.filter(r => !r.o && !ajustes[String(r.i)]).length };
 }
 

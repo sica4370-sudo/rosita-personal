@@ -46,3 +46,4 @@ jobs:
           HIBOUTIK_CLAVE: ${{ secrets.HIBOUTIK_CLAVE }}
           DESDE: ${{ github.event_name == 'push' && '2026-12-01' || inputs.desde }}
           MUESTRA: ${{ (github.event_name == 'push' || inputs.muestra) && '1' || '' }}
+          SOLO_ARMAR: ${{ github.event_name == 'push' && '1' || '' }}
