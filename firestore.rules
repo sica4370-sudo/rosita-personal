@@ -410,6 +410,39 @@ service cloud.firestore {
         && request.resource.data.sids is list && request.resource.data.sids.size() <= 20;
     }
 
+    // ---------- Comisiones (desde Hiboutik) ----------
+    // Las escribe solo el proceso nocturno (avisos/comisiones.js). Cada persona ve las suyas;
+    // las ven también su jefe de área (canGrant), Gerencia y quienes ven la planilla.
+    match /comisiones/{id} {
+      allow read: if hasMe() && (canVerPlanilla() || isJefeVentas() || resource.data.sid == me().sid || canGrant(resource.data.sid));
+      allow write: if false;
+    }
+    // Resumen por día y vendedor de Hiboutik: solo servidor
+    match /hibDias/{day} {
+      allow read, write: if false;
+    }
+    // Estado de la lectura de Hiboutik y lista de vendedores (para conectar a cada persona)
+    match /meta/hiboutik {
+      allow read: if isAdmin() || canVerPlanilla() || isJefeVentas();
+      allow write: if false;
+    }
+    // Ventas del mes y devoluciones por revisar (Gestión → Comisiones): solo las lee Gerencia y la jefa de Ventas
+    match /comMes/{mes} {
+      allow read: if isAdmin() || isJefeVentas();
+      allow write: if false;
+    }
+    // A quién se le cuenta una venta (devolución que registró otra persona, venta con el usuario equivocado).
+    // id = número de venta de Hiboutik; sid vacío = a nadie. Lo aplica la siguiente lectura nocturna.
+    match /comAjustes/{venta} {
+      allow read: if isAdmin() || isJefeVentas();
+      allow create, update: if (isAdmin() || isJefeVentas()) && venta.matches('^[0-9]{1,9}$')
+        && request.resource.data.keys().hasOnly(['mes', 'sid', 'por', 'en', 'nota'])
+        && request.resource.data.mes is string && request.resource.data.mes.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')
+        && request.resource.data.sid is string && request.resource.data.sid.size() <= 60
+        && request.resource.data.por == me().sid;
+      allow delete: if isAdmin() || isJefeVentas();
+    }
+
     // Estado del envío de avisos (lo maneja solo el servidor)
     match /meta/push {
       allow read, write: if false;
