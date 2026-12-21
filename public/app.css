@@ -1129,3 +1129,4 @@ img.e3.big{width:52px;height:52px}
 .cmrow .cmsel{width:auto;max-width:46%;margin:0;font-size:13px;padding:6px 8px}.cmrow b.w{color:#b15a00}
 .cmp{cursor:pointer}.cmq{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;color:#1f7a3f;font-weight:600}
 @media (max-width:560px){.cmrow{flex-direction:column;align-items:stretch}.cmrow .cmsel{max-width:none}}
+.comprueba{display:inline-block;background:#efe7ff;color:#5b3bb5;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;margin:0 0 8px}
