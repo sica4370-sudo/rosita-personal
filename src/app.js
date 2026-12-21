@@ -3181,6 +3181,11 @@ async function saveDarSal() {
 }
 /* ====== Novedades de la app: aviso que cada persona ve una sola vez al abrir la app ====== */
 const NOVEDADES = [
+  // Comisiones (20 dic 2026): aviso a la gente de tienda mientras están en prueba (hasta el 30 dic)
+  { id: 'comisiones-pronto-2026-12', ic: '💰', t: '¡Pronto podrás ver tus comisiones!', hasta: '2026-12-30',
+    tx: 'Muy pronto vas a ver en tu perfil cuánto llevas de <b>comisión</b> en cada quincena, calculada con tus ventas de Hiboutik.',
+    tx2: 'Para que cada venta te cuente a ti, vende siempre con <b>tu propio usuario</b> de Hiboutik.',
+    para: p => !isSup(p) && !esOficina(p) },
   { id: 'talento-2026-12', ic: '🌷', t: 'Ahora somos Rosita Talento',
     tx: 'La app del equipo cambió de nombre: ahora se llama <b>Rosita Talento</b>.',
     tx2: 'Todo sigue igual: tu marcaje, tus rachas, tus reconocimientos y el muro del equipo.' },
@@ -3217,7 +3222,7 @@ const NOVEDADES = [
 // Puestos que avisan a la persona (campana y celular) cuando se los asignan
 const PTO_AVISA = new Set(['encargada', 'marsab', 'planilla', 'jventas', 'jmercadeo', 'joperaciones', 'contadora', 'auxiliar', 'sistemas']);
 const novVista = id => !!((S.novVistas || {})[id]) || (() => { try { return !!localStorage.getItem('rp_nov_' + S.me.id + '_' + id); } catch (e) { return false; } })();
-const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && (!n.desde || nowParts().day >= n.desde) && !novVista(n.id)) : null;
+const novPend = () => S.novVistas ? NOVEDADES.find(n => (!n.para || n.para(S.me)) && (!n.desde || nowParts().day >= n.desde) && (!n.hasta || nowParts().day <= n.hasta) && !novVista(n.id)) : null;
 function novSheet(sh) {
   const n = NOVEDADES.find(x => x.id === sh.id) || {};
   return sheetWrap(`<div style="text-align:center"><div style="font-size:46px">${n.ic || '📣'}</div><h4>${esc(n.t || 'Novedades')}</h4></div>
