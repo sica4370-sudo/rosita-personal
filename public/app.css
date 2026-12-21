@@ -1124,3 +1124,8 @@ img.e3.big{width:52px;height:52px}
 .comd{margin-top:8px;font-size:13px}.comd summary{cursor:pointer;color:#8a5a00;font-weight:600;padding:4px 0}
 .comrow{display:grid;grid-template-columns:1.3fr 1fr 1fr .8fr;gap:6px;padding:6px 2px;border-bottom:1px solid #f3e7c6}.comrow span:nth-child(n+2),.comrow b{text-align:right}.comrow b{color:#1f7a3f}
 .pfx .comc{margin:12px 16px 0}
+.cmrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid #f0f0f0;text-align:left;width:100%;background:none;border-left:0;border-right:0;border-top:0;font:inherit;color:inherit}
+.cmrow:last-child{border-bottom:0}.cmrow>div:first-child{flex:1;min-width:0;font-size:13.5px}.cmrow small{display:block;font-size:12px;color:#666;margin-top:3px}
+.cmrow .cmsel{width:auto;max-width:46%;margin:0;font-size:13px;padding:6px 8px}.cmrow b.w{color:#b15a00}
+.cmp{cursor:pointer}.cmq{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;color:#1f7a3f;font-weight:600}
+@media (max-width:560px){.cmrow{flex-direction:column;align-items:stretch}.cmrow .cmsel{max-width:none}}

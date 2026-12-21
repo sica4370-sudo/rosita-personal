@@ -2231,11 +2231,11 @@ function comMover(arg) {
 }
 // Lista de vendedores de Hiboutik (para conectar a cada persona). Solo Gerencia.
 async function hibMetaCargar() {
-  if (S.hibMeta || !isAdmin()) return;
+  if (S.hibMeta || !(isAdmin() || isJefeVentas() || canVerPlanilla())) return;
   S.hibMeta = { loading: true };
   try { const s = await getDoc(D('meta', 'hiboutik')); S.hibMeta = s.exists() ? s.data() : {}; }
   catch (e) { console.error('hiboutik', e); S.hibMeta = { err: true }; }
-  if (S.sheet && S.sheet.kind === 'user') render();
+  if (S.sheet && S.sheet.kind === 'user') render(); else rerender();
 }
 function hibSelect(u, sid) {
   if (!isAdmin() || !sid || isSup(u)) return '';
@@ -2253,6 +2253,82 @@ async function hibGuardar(val) {
   const cur = S.staff[sh.id];
   try { await updateDoc(D('staff', sh.id), { hib: val || deleteField() }); if (val) cur.hib = val; else delete cur.hib; sh.u = { ...(sh.u || {}), hib: val || undefined }; S.com = {}; toast(val ? `${first(cur.n)} quedó conectada a Hiboutik` : `${first(cur.n)} quedó sin conectar a Hiboutik`); }
   catch (e) { console.error(e); toast('No se pudo guardar'); }
+  render();
+}
+/* Gestión → Comisiones (Gerencia y jefa de Ventas): resumen por asesora, devoluciones por revisar
+   y pasar una venta a otra asesora. Lee comMes/{mes}, comisiones del mes y comAjustes del mes. */
+const canComis = () => isAdmin() || isJefeVentas();
+async function cmCargar(mes, force) {
+  S.cm = S.cm || {};
+  if (S.cm[mes] && !force) return;
+  S.cm[mes] = { loading: true };
+  hibMetaCargar();
+  try {
+    const [m, cs, as] = await Promise.all([getDoc(D('comMes', mes)), getDocs(query(C('comisiones'), where('mes', '==', mes))), getDocs(query(C('comAjustes'), where('mes', '==', mes)))]);
+    const coms = {}; cs.docs.forEach(d => { const x = d.data(); coms[x.sid] = x; });
+    const aj = {}; as.docs.forEach(d => aj[d.id] = d.data());
+    S.cm[mes] = { m: m.exists() ? m.data() : null, coms, aj };
+  } catch (e) { console.error('comisiones', e); S.cm[mes] = { err: e.code || e.message }; }
+  rerender();
+}
+const hibNom = u => ((S.hibMeta || {}).vend || {})[u] || `Usuario ${u}`;
+const hibTienda = t => ((S.hibMeta || {}).tiendas || {})[t] || `Tienda ${t}`;
+const sidDeHib = u => (Object.values(S.staff).find(p => p.hib != null && String(p.hib) === String(u)) || {}).id || null;
+const cmGente = () => Object.values(S.staff).filter(p => p.active !== false && tieneHib(p.id)).sort((a, b) => a.n.localeCompare(b.n));
+function cmSelect(venta, mes, cur) {
+  return `<select class="fin cmsel" data-cmaj="${venta}|${mes}"><option value="__auto" ${cur === undefined ? 'selected' : ''}>Automático</option><option value="" ${cur === '' ? 'selected' : ''}>A nadie</option>${cmGente().map(p => `<option value="${p.id}" ${cur === p.id ? 'selected' : ''}>${esc(p.n)} · ${esc(storeN(p.store))}</option>`).join('')}</select>`;
+}
+function cmVentaLinea(v) {
+  const [i, t, u, b, dd, k] = v;
+  return `<b>Venta ${i}</b> · ${esc(hibTienda(t))} · ${+dd} · ${esc(hibNom(u))} · <b class="${+b < 0 ? 'w' : ''}">${QZ(+b)}</b>${k === 'c' ? ' · cambio' : k === 'd' ? ' · devolución' : ''}`;
+}
+function viewComisiones() {
+  const hoyMes = nowParts().day.slice(0, 7), mes = S.cmMes || hoyMes;
+  cmCargar(mes);
+  const x = S.cm[mes];
+  let h = `<div class="plmes" style="margin:0 0 10px"><button data-cmmes="-1">‹</button><div><b>${mesTxt(mes)}</b><small>1ª quincena: 1–15 · 2ª: 16–${finMes(mes).slice(8)}</small></div><button data-cmmes="1" ${mes >= hoyMes ? 'disabled' : ''}>›</button></div>`;
+  if (!x || x.loading) return h + loadView();
+  if (x.err) return h + `<div class="note">No se pudieron cargar las comisiones (${esc(x.err)}).</div>`;
+  const meta = S.hibMeta || {};
+  if (meta.ok === false) h += `<div class="note">⚠️ La última lectura de Hiboutik falló: ${esc(meta.err || '')}</div>`;
+  if (!x.m) return h + `<div class="note">Todavía no hay ventas de Hiboutik para este mes. Se leen cada noche.</div>`;
+  const coms = Object.values(x.coms), c1 = coms.reduce((t, c) => t + (c.c1 || 0), 0), c2 = coms.reduce((t, c) => t + (c.c2 || 0), 0);
+  h += `<div class="kpis2 plk"><div><b>${QZ(c1)}</b><span>comisiones 1ª quincena</span></div><div><b>${QZ(c2)}</b><span>comisiones 2ª quincena</span></div><div><b>${coms.length}</b><span>asesoras con venta</span></div></div>`;
+  // Devoluciones y cancelaciones
+  const rev = (x.m.rev || []).slice().sort((a, b) => b.i - a.i);
+  const pend = rev.filter(r => !r.o && x.aj[r.i] === undefined);
+  h += `<div class="h3">↩️ Devoluciones y cancelaciones <span>${rev.length}</span></div>`;
+  h += `<div class="rsmall" style="margin:0 2px 8px">Se le restan solas a la asesora que vendió cuando la app encuentra la venta original (mismo monto en la misma tienda, o el número de venta escrito en la nota de Hiboutik). ${pend.length ? `<b class="w">${pend.length} sin amarrar</b>: elige a quién se le resta.` : 'Todas están amarradas ✅'}</div>`;
+  h += rev.length ? `<div class="lcard">${rev.map(r => {
+    const a = x.aj[r.i], st = a ? (a.sid ? `Se le resta a <b>${esc((S.staff[a.sid] || {}).n || '—')}</b> (lo eligió ${esc(first(dirP(a.por).n || ''))})` : 'No se le cuenta a nadie')
+      : r.o ? `Se le restó a <b>${esc(sidDeHib(r.ou) ? S.staff[sidDeHib(r.ou)].n : hibNom(r.ou))}</b> · venta original ${r.o} (${esc(r.como)})`
+      : `<b class="w">⚠️ Sin amarrar</b>: ${sidDeHib(r.u) ? `se le resta a ${esc(S.staff[sidDeHib(r.u)].n)}, que la registró` : 'no se le resta a nadie'}`;
+    return `<div class="cmrow"><div>${cmVentaLinea([r.i, r.t, r.u, r.b, r.d.slice(8), 'd'])}${r.h ? ` · ${esc(r.h)}` : ''}<small>${st}</small></div>${cmSelect(r.i, mes, a ? a.sid : undefined)}</div>`;
+  }).join('')}</div>` : '<div class="note">No hay devoluciones este mes.</div>';
+  // Pasar una venta a otra asesora
+  const ventas = (x.m.ventas || '').split(';').filter(Boolean).map(s => s.split('|'));
+  const q = (S.cmBusca || '').trim(), hall = q ? ventas.find(v => v[0] === q) : null;
+  h += `<div class="h3">🔁 Pasar una venta a otra asesora</div><div class="rsmall" style="margin:0 2px 8px">Para una venta que se hizo con el usuario equivocado. Escribe el número de venta de Hiboutik.</div>
+    <div style="display:flex;gap:8px"><input id="cm_q" class="fin" inputmode="numeric" placeholder="Ej.: 41104" value="${esc(q)}" style="flex:1"><button class="ghost" data-cmbusca style="padding:0 16px">Buscar</button></div>`;
+  if (q) h += hall ? `<div class="lcard"><div class="cmrow"><div>${cmVentaLinea(hall)}<small>${x.aj[hall[0]] ? (x.aj[hall[0]].sid ? `Cuenta para <b>${esc((S.staff[x.aj[hall[0]].sid] || {}).n || '—')}</b>` : 'No cuenta para nadie') : sidDeHib(hall[2]) ? `Cuenta para ${esc(S.staff[sidDeHib(hall[2])].n)}` : 'Su usuario no está conectado a nadie'}</small></div>${cmSelect(hall[0], mes, x.aj[hall[0]] ? x.aj[hall[0]].sid : undefined)}</div></div>` : `<div class="note">No encontré la venta ${esc(q)} en ${esc(mesTxt(mes))}.</div>`;
+  const movidas = Object.entries(x.aj).filter(([id]) => !rev.some(r => String(r.i) === id));
+  if (movidas.length) h += `<div class="lcard" style="margin-top:8px">${movidas.map(([id, a]) => { const v = ventas.find(w => w[0] === id); return `<div class="cmrow"><div>${v ? cmVentaLinea(v) : `<b>Venta ${esc(id)}</b>`}<small>${a.sid ? `Pasada a <b>${esc((S.staff[a.sid] || {}).n || '—')}</b>` : 'No cuenta para nadie'}</small></div>${cmSelect(id, mes, a.sid)}</div>`; }).join('')}</div>`;
+  h += `<div class="rsmall" style="margin:6px 2px 0">Lo que cambies aquí se aplica en la siguiente lectura de Hiboutik (11:30 p. m. y 6:30 a. m.).</div>`;
+  // Por asesora
+  const filas = coms.map(c => ({ c, p: S.staff[c.sid] })).filter(f => f.p).sort((a, b) => (b.c.v1 + b.c.v2) - (a.c.v1 + a.c.v2));
+  h += `<div class="h3">👩 Por asesora</div>${filas.length ? `<div class="lcard">${filas.map(({ c, p }) => `<button class="cmrow cmp" data-prof="${p.id}"><div><b>${esc(p.n)}</b><small>${esc(storeN(p.store))} · vendió ${QZ(c.v1 + c.v2)}${c.dv1 + c.dv2 ? ` · devoluciones ${QZ(c.dv1 + c.dv2)}` : ''}</small></div><div class="cmq"><span>1ª ${QZ(c.c1)}</span><span>2ª ${QZ(c.c2)}</span></div></button>`).join('')}</div>` : '<div class="note">Todavía nadie tiene comisión este mes: conecta a cada asesora con su usuario de Hiboutik en Personal → Editar usuario.</div>'}`;
+  // Usuarios sin conectar
+  const sin = Object.entries(x.m.sin || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  if (sin.length) h += `<div class="h3">🔌 Usuarios de Hiboutik sin conectar <span>${sin.length}</span></div><div class="rsmall" style="margin:0 2px 8px">Sus ventas no le cuentan a nadie. ${isAdmin() ? 'Conéctalos en Personal → Editar usuario → Vendedor en Hiboutik.' : 'Gerencia los conecta en Personal.'}</div><div class="lcard">${sin.map(([u, v]) => `<div class="cmrow"><div><b>${esc(hibNom(u))}</b></div><div>${QZ(v)}</div></div>`).join('')}</div>`;
+  return `<div>${h}</div>`;
+}
+async function cmGuardar(arg, val) {
+  const [venta, mes] = arg.split('|'), x = (S.cm || {})[mes];
+  try {
+    if (val === '__auto') { await deleteDoc(D('comAjustes', venta)); if (x) delete x.aj[venta]; }
+    else { const d = { mes, sid: val, por: S.me.id, en: serverTimestamp() }; await setDoc(D('comAjustes', venta), d); if (x) x.aj[venta] = d; }
+    toast(val === '__auto' ? `Venta ${venta}: vuelve a automático` : val ? `Venta ${venta}: cuenta para ${first(S.staff[val].n)}` : `Venta ${venta}: no cuenta para nadie`);
+  } catch (e) { console.error(e); toast('No se pudo guardar'); }
   render();
 }
 // Planilla: comisión sugerida por quincena (en gris) desde Hiboutik
@@ -2951,6 +3027,7 @@ function gestionTabs() {
   if (canPersonal()) t.push(['personal', 'Personal']);
   if (canAsig()) t.push(['asig', 'Horarios']);
   if (canVerPlanilla()) t.push(['planilla', 'Planilla 💰']);
+  if (canComis()) t.push(['comis', 'Comisiones 💵']);
   if (canVerVisitas()) t.push(['visitas', 'Visitas 🏬']);
   if (isAdmin()) t.push(['ajustes', 'Ajustes ⚙️']);
   return t;
@@ -2964,7 +3041,7 @@ function viewGestion() {
   if (!S.sub || !tabs.some(t => t[0] === S.sub)) S.sub = tabs[0][0];
   const nAp = aprobarCount();
   let h = `<div class="gtabs">${tabs.map(([k, l]) => `<button data-sub="${k}" class="${S.sub === k ? 'on' : ''}">${l}${k === 'aprobar' && nAp ? ` <i>${nAp}</i>` : ''}</button>`).join('')}</div><div class="gbody">`;
-  h += ({ live: viewHoy, aprobar: viewAprobar, personal: viewPersonal, planilla: viewPlanilla, asig: viewAsig, visitas: viewVisitas, ajustes: viewAjustes })[S.sub]();
+  h += ({ live: viewHoy, aprobar: viewAprobar, personal: viewPersonal, planilla: viewPlanilla, asig: viewAsig, visitas: viewVisitas, ajustes: viewAjustes, comis: viewComisiones })[S.sub]();
   return h + `</div>`;
 }
 // Hoy: quién llegó (En vivo) y, abajo, las rachas
@@ -4781,6 +4858,8 @@ document.addEventListener('click', async e => {
   if (d.uactive !== undefined) return toggleActive();
   if (d.ugps !== undefined) return toggleSinGps();
   if (d.commes) return comMover(d.commes);
+  if (d.cmmes) { const m = new Date((S.cmMes || nowParts().day.slice(0, 7)) + '-15T12:00:00'); m.setMonth(m.getMonth() + (+d.cmmes)); const nm = m.toISOString().slice(0, 7); if (nm <= nowParts().day.slice(0, 7)) { S.cmMes = nm; render(); } return; }
+  if (d.cmbusca !== undefined) { S.cmBusca = ($('#cm_q') || {}).value || ''; render(); return; }
   if (d.libre !== undefined) { S.sheet = { kind: 'libre', g: d.libre || null }; render(); return; }
   if (d.libreok !== undefined) return libreGuardar();
   if (d.hnew !== undefined) { S.sheet = { kind: 'hor' }; render(); return; }
@@ -4983,6 +5062,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.classList && t.classList.contains('plc')) return t.dataset.plsal ? plSalario(t) : t.dataset.pldia ? plDia(t) : t.dataset.plw ? plSem(t) : plCelda(t);
   if (t.id === 'u_hib') return hibGuardar(t.value);
+  if (t.dataset && t.dataset.cmaj) return cmGuardar(t.dataset.cmaj, t.value);
   if (t.id === 'h_delto' && S.sheet) S.sheet.delTo = t.value;
   if (t.dataset && t.dataset.ptosel) { const p = S.staff[t.dataset.ptosel]; if (p && ptoEditable(p) && ptoOpciones().includes(t.value)) {
       // Cambia de puesto y de lugar a la vez (p. ej. asesora → Oficina): se abre su ficha para confirmar dónde trabaja
