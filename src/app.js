@@ -2313,12 +2313,14 @@ function viewComisiones() {
   if (q) h += hall ? `<div class="lcard"><div class="cmrow"><div>${cmVentaLinea(hall)}<small>${x.aj[hall[0]] ? (x.aj[hall[0]].sid ? `Cuenta para <b>${esc((S.staff[x.aj[hall[0]].sid] || {}).n || '—')}</b>` : 'No cuenta para nadie') : sidDeHib(hall[2]) ? `Cuenta para ${esc(S.staff[sidDeHib(hall[2])].n)}` : 'Su usuario no está conectado a nadie'}</small></div>${cmSelect(hall[0], mes, x.aj[hall[0]] ? x.aj[hall[0]].sid : undefined)}</div></div>` : `<div class="note">No encontré la venta ${esc(q)} en ${esc(mesTxt(mes))}.</div>`;
   const movidas = Object.entries(x.aj).filter(([id]) => !rev.some(r => String(r.i) === id));
   if (movidas.length) h += `<div class="lcard" style="margin-top:8px">${movidas.map(([id, a]) => { const v = ventas.find(w => w[0] === id); return `<div class="cmrow"><div>${v ? cmVentaLinea(v) : `<b>Venta ${esc(id)}</b>`}<small>${a.sid ? `Pasada a <b>${esc((S.staff[a.sid] || {}).n || '—')}</b>` : 'No cuenta para nadie'}</small></div>${cmSelect(id, mes, a.sid)}</div>`; }).join('')}</div>`;
-  h += `<div class="rsmall" style="margin:6px 2px 0">Lo que cambies aquí se aplica en la siguiente lectura de Hiboutik (11:30 p. m. y 6:30 a. m.).</div>`;
+  h += `<div class="rsmall" style="margin:6px 2px 0">Lo que cambies aquí se aplica en la siguiente lectura de Hiboutik (cada 30 minutos de 8 a. m. a 10 p. m.).</div>`;
   // Por asesora
   const filas = coms.map(c => ({ c, p: S.staff[c.sid] })).filter(f => f.p).sort((a, b) => (b.c.v1 + b.c.v2) - (a.c.v1 + a.c.v2));
   h += `<div class="h3">👩 Por asesora</div>${filas.length ? `<div class="lcard">${filas.map(({ c, p }) => `<button class="cmrow cmp" data-prof="${p.id}"><div><b>${esc(p.n)}</b><small>${esc(storeN(p.store))} · vendió ${QZ(c.v1 + c.v2)}${c.dv1 + c.dv2 ? ` · devoluciones ${QZ(c.dv1 + c.dv2)}` : ''}</small></div><div class="cmq"><span>1ª ${QZ(c.c1)}</span><span>2ª ${QZ(c.c2)}</span></div></button>`).join('')}</div>` : '<div class="note">Todavía nadie tiene comisión este mes: conecta a cada asesora con su usuario de Hiboutik en Personal → Editar usuario.</div>'}`;
   // Usuarios sin conectar
-  const sin = Object.entries(x.m.sin || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+  const sin = Object.entries(x.m.sin || {}).filter(([u, v]) => v && !sidDeHib(u)).sort((a, b) => b[1] - a[1]);
+  const recien = Object.keys(x.m.sin || {}).filter(u => sidDeHib(u));
+  if (recien.length) h += `<div class="h3">✅ Conectados, esperando la siguiente lectura <span>${recien.length}</span></div><div class="rsmall" style="margin:0 2px 8px">Sus comisiones aparecen en su perfil en la próxima lectura de Hiboutik (cada 30 minutos de 8 a. m. a 10 p. m.).</div><div class="lcard">${recien.map(u => `<div class="cmrow"><div><b>${esc(hibNom(u))}</b><small>→ ${esc(S.staff[sidDeHib(u)].n)}</small></div>${isAdmin() ? `<button class="ghost" data-cmdes="${sidDeHib(u)}" style="padding:6px 12px">Quitar</button>` : ''}</div>`).join('')}</div>`;
   if (sin.length) h += `<div class="h3">🔌 Usuarios de Hiboutik sin conectar <span>${sin.length}</span></div><div class="rsmall" style="margin:0 2px 8px">Sus ventas no le cuentan a nadie. ${isAdmin() ? 'Conéctalos en Personal → Editar usuario → Vendedor en Hiboutik.' : 'Gerencia los conecta en Personal.'}</div><div class="lcard">${sin.map(([u, v]) => `<div class="cmrow"><div><b>${esc(hibNom(u))}</b><small>vendió ${QZ(v)} este mes</small></div>${isAdmin() ? `<select class="fin cmsel" data-cmcon="${esc(u)}"><option value="">Conectar con…</option>${hibSugeridas(u).map((p, j) => `<option value="${p.id}">${j === 0 && p._s ? '⭐ ' : ''}${esc(p.n)} · ${esc(storeN(p.store))}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`;
   return `<div>${h}</div>`;
 }
@@ -2331,7 +2333,7 @@ function hibSugeridas(u) {
 }
 async function cmConectar(u, sid) {
   if (!sid || !isAdmin()) return;
-  try { await updateDoc(D('staff', sid), { hib: String(u) }); S.staff[sid].hib = String(u); toast(`${first(S.staff[sid].n)} quedó conectada a ${hibNom(u)}`); }
+  try { await updateDoc(D('staff', sid), { hib: String(u) }); S.staff[sid].hib = String(u); S.com = {}; toast(`${first(S.staff[sid].n)} quedó conectada a ${hibNom(u)}`); }
   catch (e) { console.error(e); toast('No se pudo guardar'); }
   render();
 }
@@ -4872,6 +4874,7 @@ document.addEventListener('click', async e => {
   if (d.ugps !== undefined) return toggleSinGps();
   if (d.commes) return comMover(d.commes);
   if (d.cmmes) { const m = new Date((S.cmMes || nowParts().day.slice(0, 7)) + '-15T12:00:00'); m.setMonth(m.getMonth() + (+d.cmmes)); const nm = m.toISOString().slice(0, 7); if (nm <= nowParts().day.slice(0, 7)) { S.cmMes = nm; render(); } return; }
+  if (d.cmdes) { (async () => { try { await updateDoc(D('staff', d.cmdes), { hib: deleteField() }); delete S.staff[d.cmdes].hib; toast('Conexión quitada'); } catch (e) { console.error(e); toast('No se pudo guardar'); } render(); })(); return; }
   if (d.cmbusca !== undefined) { S.cmBusca = ($('#cm_q') || {}).value || ''; render(); return; }
   if (d.libre !== undefined) { S.sheet = { kind: 'libre', g: d.libre || null }; render(); return; }
   if (d.libreok !== undefined) return libreGuardar();
