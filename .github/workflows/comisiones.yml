@@ -5,6 +5,8 @@
 # El repositorio es público: el registro muestra solo conteos, sin nombres ni montos.
 name: Comisiones Hiboutik
 on:
+  push:  # TEMPORAL: prueba con ventas reales desde la rama; se quita antes de unir
+    branches: [comisiones-hiboutik]
   schedule:
     - cron: '30 5 * * *'
     - cron: '30 12 * * *'
@@ -42,5 +44,5 @@ jobs:
           HIBOUTIK_CUENTA: regalodd
           HIBOUTIK_USUARIO: ${{ secrets.HIBOUTIK_USUARIO }}
           HIBOUTIK_CLAVE: ${{ secrets.HIBOUTIK_CLAVE }}
-          DESDE: ${{ inputs.desde }}
-          MUESTRA: ${{ inputs.muestra && '1' || '' }}
+          DESDE: ${{ github.event_name == 'push' && '2026-12-01' || inputs.desde }}
+          MUESTRA: ${{ (github.event_name == 'push' || inputs.muestra) && '1' || '' }}

@@ -82,7 +82,7 @@ async function resumenDia(day, tiendas, stats) {
     for (const s0 of ventas) {
       const s = s0.line_items ? s0 : await venta(s0.sale_id);
       if (!s) continue;
-      if (process.env.MUESTRA === "1" && !stats.muestra) { stats.muestra = true; console.log("Forma de una venta:", JSON.stringify(forma(s))); }
+      if (process.env.MUESTRA === "1" && !stats.muestra) { stats.muestra = true; console.log("::notice title=Forma de una venta::" + JSON.stringify(forma(s))); }
       const caja = String(s.vendor_id ?? "0");
       if (s.vendor_first_name || s.vendor_last_name) nombres[caja] = `${s.vendor_first_name || ""} ${s.vendor_last_name || ""}`.trim();
       const lineas = lista(s.line_items);
@@ -165,9 +165,9 @@ async function resumenDia(day, tiendas, stats) {
     }
     const antes = (await meta.get()).data() || {};
     await meta.set({ ...antes, ok: true, err: null, at: admin.firestore.FieldValue.serverTimestamp(), desde, hasta: hoy, vend: { ...(antes.vend || {}), ...todosNombres }, sin: sinConectar, stats });
-    console.log(`Listo: ${desde} a ${hoy}, ${tiendas.length} tiendas, ${stats.ventas} ventas, ${stats.cambios} cambios, ${stats.dev} devoluciones (${stats.devOrig} a la vendedora original), ${stats.dif} ventas cuyo total no cuadra con sus líneas, ${Object.keys(porVend).length} personas conectadas, ${Object.keys(sinConectar).length} vendedores sin conectar, ${llamadas} llamadas a Hiboutik.`);
+    console.log(`::notice title=Comisiones::Listo: ${desde} a ${hoy}, ${tiendas.length} tiendas, ${stats.ventas} ventas, ${stats.cambios} cambios, ${stats.dev} devoluciones (${stats.devOrig} a la vendedora original), ${stats.dif} ventas cuyo total no cuadra con sus líneas, ${Object.keys(porVend).length} personas conectadas, ${Object.keys(sinConectar).length} vendedores sin conectar, ${llamadas} llamadas a Hiboutik.`);
   } catch (e) {
-    console.error("Error:", e.message);
+    console.log("::error title=Comisiones::" + e.message);
     await meta.set({ ok: false, err: String(e.message).slice(0, 200), at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     process.exit(1);
   }
