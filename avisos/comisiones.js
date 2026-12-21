@@ -84,6 +84,10 @@ async function resumenDia(day, tiendas, stats) {
       if (!s) continue;
       if (process.env.MUESTRA === "1" && !stats.muestra) { stats.muestra = true; console.log("::notice title=Forma de una venta::" + JSON.stringify(forma(s))); }
       const caja = String(s.vendor_id ?? "0");
+      if (process.env.MUESTRA === "1" && lista(s.line_items).some(l => num(l.item_total_gross) < 0)) {
+        stats.neg = stats.neg || [];
+        if (stats.neg.length < 40) stats.neg.push([s.sale_id, s.store_id, s.vendor_id, lista(s.line_items).map(l => [Math.sign(num(l.item_total_gross)), l.line_item_id_return, l.credit_note, l.credit_note_id].join(":")).join(" ")].join(" | "));
+      }
       if (s.vendor_first_name || s.vendor_last_name) nombres[caja] = `${s.vendor_first_name || ""} ${s.vendor_last_name || ""}`.trim();
       const lineas = lista(s.line_items);
       let base = 0, ex = 0, nuevas = 0;
@@ -165,6 +169,8 @@ async function resumenDia(day, tiendas, stats) {
     }
     const antes = (await meta.get()).data() || {};
     await meta.set({ ...antes, ok: true, err: null, at: admin.firestore.FieldValue.serverTimestamp(), desde, hasta: hoy, vend: { ...(antes.vend || {}), ...todosNombres }, sin: sinConectar, stats });
+    if (stats.neg) console.log("::notice title=Ventas con lineas negativas::" + stats.neg.join(" ;; "));
+    delete stats.neg;
     console.log(`::notice title=Comisiones::Listo: ${desde} a ${hoy}, ${tiendas.length} tiendas, ${stats.ventas} ventas, ${stats.cambios} cambios, ${stats.dev} devoluciones (${stats.devOrig} a la vendedora original), ${stats.dif} ventas cuyo total no cuadra con sus líneas, ${Object.keys(porVend).length} personas conectadas, ${Object.keys(sinConectar).length} vendedores sin conectar, ${llamadas} llamadas a Hiboutik.`);
   } catch (e) {
     console.log("::error title=Comisiones::" + e.message);
